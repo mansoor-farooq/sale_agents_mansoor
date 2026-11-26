@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+import time
+from typing import Any
+
+import redis
+import structlog
+
+from config import settings
+
+logger = structlog.get_logger()
+
+SECONDS_PER_DAY = 86400
+
+CACHE_TTL_DAYS: dict[str, int] = {
+    "company_profile": 30,
+    "dm_research": 30,
+    "email_verification": 75,
+    "phone_verification": 60,
+    "website_analysis": 21,
+    "social_analysis": 14,
+    "job_signals": 7,
+    "fbr_atl": 7,
+    "search_results": 3,
+    "b2b_provider": 30,
+    "chamber_directory": 7,
+}
+
+
+class CacheManager:
+    """Hybrid Redis + in-memory TTL cache with spec-defined domain TTLs."""
+
+    def __init__(self, redis_url: str | None = None, prefix: str = "infa:cache") -> None:
+        self.redis_url = redis_url or settings.REDIS_URL
+        self.prefix = prefix
+        self._memory: dict[str, tuple[float, Any]] = {}
+        self._redis_client: redis.Redis | None = None
+        self._redis_available: bool | None = None
+
+    def _get_redis(self) -> redis.Redis | None:
+        if self._redis_available is False:
+            return None
+        if self._redis_client is None and self.redis_url:
+            try:
+                client = redis.Redis.from_url(
+                    self.redis_url,
+                    decode_responses=True,
+                    socket_connect_timeout=0.4,
+                    socket_timeout=0.4,
+                )
+                client.ping()
+                self._redis_client = client
+                self._redis_available = True
+            except Exception as exc:
+                logger.debug("cache_redis_unavailable_using_memory", error=str(exc))
+                self._redis_available = False
+                self._redis_client = None
+        return self._redis_client
+
+    def _full_key(self, namespace: str, key: str) -> str:
+        return f"{self.prefix}:{namespace}:{key}"
+
+    def get_ttl_seconds(self, namespace: str, ttl_seconds: int | None = None) -> int:
+        if ttl_seconds is not None:
+            return ttl_seconds
+        days = CACHE_TTL_DAYS.get(namespace, 7)
+        return days * SECONDS_PER_DAY
+
+    def get(self, namespace: str, key: str) -> Any | None:
+        full_key = self._full_key(namespace, key)
+        client = self._get_redis()
+        if client is not None:
+            try:
+                raw = client.get(full_key)
+                if raw is not None:
+                    return json.loads(raw)
+            except Exception as exc:
+                logger.debug("cache_redis_get_failed", key=full_key, error=str(exc))
+                self._redis_available = False
+
+        entry = self._memory.get(full_key)
+        if entry is None:
+            return None
+        expires_at, value = entry
+        if time.time() > expires_at:
+            self._memory.pop(full_key, None)
+            return None
+        return value
+
+    def set(
+        self,
+        namespace: str,
+        key: str,
+        value: Any,
+        ttl_seconds: int | None = None,
+    ) -> None:
+        full_key = self._full_key(namespace, key)
+        ttl = self.get_ttl_seconds(namespace, ttl_seconds)
+        self._memory[full_key] = (time.time() + ttl, value)
+
+        client = self._get_redis()
+        if client is not None:
+            try:
+                client.setex(full_key, ttl, json.dumps(value, default=str))
+            except Exception as exc:
+                logger.debug("cache_redis_set_failed", key=full_key, error=str(exc))
+                self._redis_available = False
+
+    def delete(self, namespace: str, key: str) -> None:
+        full_key = self._full_key(namespace, key)
+        self._memory.pop(full_key, None)
+        client = self._get_redis()
+        if client is not None:
+            try:
+                client.delete(full_key)
+            except Exception:
+                self._redis_available = False
+
+    @staticmethod
+    def should_refresh_company(
+        company_or_timestamp: dict[str, Any] | datetime | str | None,
+        ttl_days: int | None = None,
+    ) -> bool:
+        """Return True if company profile is missing or older than company_profile TTL."""
+        ttl = ttl_days if ttl_days is not None else CACHE_TTL_DAYS["company_profile"]
+        if company_or_timestamp is None:
+            return True
+
+        ts: Any = company_or_timestamp
+        if isinstance(company_or_timestamp, dict):
+            ts = (
+                company_or_timestamp.get("last_researched_at")
+                or company_or_timestamp.get("lastResearchedAt")
+            )
+
+        if ts is None:
+            return True
+
+        if isinstance(ts, str):
+            try:
+                ts = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            except ValueError:
+                return True
+
+        if not isinstance(ts, datetime):
+            return True
+
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+
+        age = datetime.now(timezone.utc) - ts
+        return age >= timedelta(days=ttl)

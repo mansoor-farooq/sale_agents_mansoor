@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from config import settings
+from models.company import EnrichedCompany, RawCompany
+from models.evidence import BusinessSignal
+from sources.base import BaseSource
+from tools.identity_matcher import extract_domain, normalize_name
+from tools.query_builder import QueryBuilder
+
+SERPER_ENDPOINT = "https://google.serper.dev/search"
+BRAVE_ENDPOINT = "https://api.search.brave.com/res/v1/web/search"
+
+
+class SearchEngineSource(BaseSource):
+    """Layer E (Layer 5): Serper.dev Google Search + Brave Search backup with rate limiter & 3-day cache."""
+
+    code = "LAYER_E_SEARCH"
+    name = "Web Search Intelligence (Serper & Brave Search)"
+    layer = 5
+    reliability = 0.80
+
+    def __init__(self, query_builder: QueryBuilder | None = None, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.query_builder = query_builder or QueryBuilder()
+
+    async def search(self, query: str, num: int = 10) -> list[dict[str, Any]]:
+        cache_key = f"{query.lower().strip()}:{num}"
+        cached = self.cache.get("search_results", cache_key)
+        if cached is not None:
+            return cached
+
+        results: list[dict[str, Any]] = []
+        serper_key = settings.SERPER_API_KEY.strip()
+        brave_key = settings.BRAVE_SEARCH_API_KEY.strip()
+
+        if serper_key:
+            await self.rate_limiter.acquire("serper", settings.SERPER_REQUESTS_PER_MINUTE)
+            try:
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    resp = await client.post(
+                        SERPER_ENDPOINT,
+                        headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
+                        json={"q": query, "gl": "pk", "hl": "en", "num": num},
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    for item in data.get("organic", []):
+                        if item.get("link"):
+                            results.append(
+                                {
+                                    "title": item.get("title", ""),
+                                    "link": item.get("link", ""),
+                                    "snippet": item.get("snippet", ""),
+                                    "provider": "serper",
+                                }
+                            )
+            except Exception as exc:
+                self.logger.warning("serper_search_failed", query=query, error=str(exc))
+
+        if not results and brave_key:
+            await self.rate_limiter.acquire("brave", settings.BRAVE_REQUESTS_PER_MINUTE)
+            try:
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    resp = await client.get(
+                        BRAVE_ENDPOINT,
+                        headers={"X-Subscription-Token": brave_key, "Accept": "application/json"},
+                        params={"q": query, "count": num},
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    for item in data.get("web", {}).get("results", []):
+                        if item.get("url"):
+                            results.append(
+                                {
+                                    "title": item.get("title", ""),
+                                    "link": item.get("url", ""),
+                                    "snippet": item.get("description", ""),
+                                    "provider": "brave",
+                                }
+                            )
+            except Exception as exc:
+                self.logger.warning("brave_search_failed", query=query, error=str(exc))
+
+        if results:
+            self.cache.set("search_results", cache_key, results)
+        return results
+
+    async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
+        queries = query_params.get("queries") or self.query_builder.discovery_queries(
+            industry=query_params.get("industry"),
+            city=query_params.get("city"),
+            area=query_params.get("area"),
+            keywords=query_params.get("keywords"),
+            service_focus=query_params.get("service_focus"),
+        )
+        limit = int(query_params.get("limit") or 10)
+        discovered: list[RawCompany] = []
+        seen_domains: set[str] = set()
+
+        for q in queries[:3]:
+            hits = await self.search(q, num=limit)
+            for hit in hits:
+                link = hit.get("link", "").strip()
+                if not link:
+                    continue
+                domain = extract_domain(link)
+                if not domain or domain in seen_domains:
+                    continue
+                seen_domains.add(domain)
+                title = (hit.get("title") or domain).split("|")[0].split("-")[0].strip()
+                discovered.append(
+                    RawCompany(
+                        name=title,
+                        normalized_name=normalize_name(title),
+                        domain=domain,
+                        website=f"https://{domain}",
+                        industry=query_params.get("industry"),
+                        city=query_params.get("city"),
+                        area=query_params.get("area"),
+                        primary_source=self.code,
+                        source_url=link,
+                        source_urls=[link],
+                        source_reliability=self.reliability,
+                        raw_data={"search_snippet": hit.get("snippet", ""), "query": q},
+                    )
+                )
+                if len(discovered) >= limit:
+                    return discovered
+
+        return discovered
+
+    async def enrich(self, company: EnrichedCompany) -> tuple[EnrichedCompany, list[BusinessSignal]]:
+        hits = await self.search(f'"{company.name}" {company.city or "Pakistan"}', num=5)
+        signals: list[BusinessSignal] = []
+        for hit in hits[:3]:
+            link = hit.get("link", "").strip()
+            snippet = hit.get("snippet", "").strip()
+            if not link or not snippet:
+                continue
+            signals.append(
+                BusinessSignal(
+                    signal=snippet[:220],
+                    signal_type="WEB_SEARCH_MENTION",
+                    source_url=link,
+                    source_type=self.code,
+                    source_layer=self.layer,
+                    source_reliability=self.reliability,
+                    raw_text=snippet,
+                )
+            )
+        return company, signals

@@ -1,0 +1,814 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  // Local PostgreSQL 18 on Windows uses pg_trgm + uuid-ossp (enable pgvector in Sprint 8 when pgvector extension is installed)
+  extensions = [pg_trgm, uuid_ossp(map: "uuid-ossp")]
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  SALES_MANAGER
+  RESEARCHER
+  SALES_REP
+  READ_ONLY
+}
+
+enum CampaignStatus {
+  PENDING
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum DiscoveryMode {
+  INDUSTRY_DISCOVERY
+  SERVICE_OPPORTUNITY
+  GEOGRAPHIC
+  SOURCE_IMPORT
+  CROSS_SELL
+  SIMILAR_COMPANY
+}
+
+enum AgentStage {
+  DISCOVERY
+  IDENTITY_RESOLUTION
+  RESEARCH
+  OPPORTUNITY_ANALYSIS
+  DM_FINDER
+  CONTACT_ENRICHMENT
+  VERIFICATION
+  LEAD_SCORING
+  SALES_INTELLIGENCE
+  COMPLETED
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  FAILED_REVIEW_REQUIRED
+  SKIPPED_DUPLICATE
+}
+
+enum EmailStatus {
+  VERIFIED
+  LIKELY_VALID
+  CATCH_ALL
+  UNVERIFIED
+  INVALID
+}
+
+enum PhoneSource {
+  VERIFIED_BUSINESS
+  PUBLICLY_LISTED
+  B2B_PROVIDER
+  UNVERIFIED
+}
+
+enum PersonStatus {
+  VERIFIED
+  PROBABLE_MATCH
+  UNVERIFIED
+}
+
+enum LeadCategory {
+  HOT
+  STRONG
+  POTENTIAL
+  LOW_PRIORITY
+}
+
+enum LeadStatus {
+  DISCOVERED
+  RESEARCHING
+  QUALIFIED
+  NEEDS_REVIEW
+  VERIFIED
+  APPROVED
+  ASSIGNED
+  CONTACTED
+  REPLIED
+  INTERESTED
+  MEETING_SCHEDULED
+  PROPOSAL_SENT
+  NEGOTIATION
+  WON
+  LOST
+  FOLLOW_UP
+}
+
+enum NoteType {
+  GENERAL
+  CALL_LOG
+  MEETING
+  FOLLOW_UP
+  SYSTEM
+}
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  settings  Json     @default("{}")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users               User[]
+  campaigns           Campaign[]
+  savedIcps           SavedIcp[]
+  companies           Company[]
+  companySignals      CompanySignal[]
+  leads               Lead[]
+  services            ServiceConfig[]
+  sourceConfigs       SourceConfig[]
+  sourceIncidents     SourceIncident[]
+  sourceSyncHistories SourceSyncHistory[]
+  waterfallDefs       WaterfallDefinition[]
+  providerBudgets     ProviderBudget[]
+  enrichmentRuns      EnrichmentRun[]
+  salesTasks          SalesTask[]
+  deals               Deal[]
+  suppressionEntries  SuppressionEntry[]
+  auditLogs           AuditLog[]
+}
+
+model User {
+  id                     String    @id @default(uuid()) @db.Uuid
+  orgId                  String    @db.Uuid
+  email                  String
+  passwordHash           String
+  name                   String
+  role                   UserRole  @default(SALES_REP)
+  isActive               Boolean   @default(true)
+  lastLoginAt            DateTime?
+  passwordResetToken     String?
+  passwordResetExpiresAt DateTime?
+  mfaEnabled             Boolean   @default(false)
+  mfaSecret              String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  org                     Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  campaigns               Campaign[]
+  savedIcps               SavedIcp[]
+  assignedLeads           Lead[]           @relation("AssignedLeads")
+  approvedLeads           Lead[]           @relation("ApprovedLeads")
+  leadNotes               LeadNote[]
+  auditLogs               AuditLog[]
+  resolvedSourceIncidents SourceIncident[]      @relation("ResolvedSourceIncidents")
+  createdWaterfalls       WaterfallDefinition[] @relation("CreatedWaterfalls")
+  triggeredEnrichments    EnrichmentRun[]       @relation("TriggeredEnrichments")
+  assignedTasks           SalesTask[]           @relation("AssignedTasks")
+  createdTasks            SalesTask[]           @relation("CreatedTasks")
+  ownedDeals              Deal[]                @relation("OwnedDeals")
+  createdSuppressions     SuppressionEntry[]    @relation("CreatedSuppressions")
+
+  @@unique([email, orgId])
+  @@index([orgId])
+  @@index([passwordResetToken])
+}
+
+model ServiceConfig {
+  id                 String   @id @default(uuid()) @db.Uuid
+  orgId              String   @db.Uuid
+  code               String
+  name               String
+  description        String?
+  signals            Json     @default("[]")
+  dmRoles            Json     @default("[]")
+  qualificationRules Json     @default("{}")
+  isActive           Boolean  @default(true)
+  sortOrder          Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([code, orgId])
+  @@index([orgId, isActive])
+}
+
+model SourceConfig {
+  id                  String    @id @default(uuid()) @db.Uuid
+  orgId               String    @db.Uuid
+  code                String
+  name                String
+  layer               Int
+  sourceType          String    @default("PUBLIC_WEB")
+  permissionStatus    String    @default("APPROVED")
+  healthStatus        String    @default("HEALTHY")
+  killSwitch          Boolean   @default(false)
+  reliabilityScore    Float     @default(0.7)
+  rateLimit           Json      @default("{}")
+  concurrencyLimit    Int       @default(2)
+  cadenceMinutes      Int       @default(60)
+  isActive            Boolean   @default(true)
+  apiKeyRef           String?
+  lastCheckedAt       DateTime?
+  lastSuccessAt       DateTime?
+  lastError           String?
+  pausedReason        String?
+  pausedAt            DateTime?
+  retryAfterAt        DateTime?
+  consecutiveFailures Int       @default(0)
+  circuitOpenUntil    DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  org           Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  incidents     SourceIncident[]
+  syncHistories SourceSyncHistory[]
+
+  @@unique([code, orgId])
+  @@index([orgId, layer])
+  @@index([orgId, healthStatus])
+}
+
+model SourceIncident {
+  id             String    @id @default(cuid())
+  orgId          String    @db.Uuid
+  sourceId       String    @db.Uuid
+  sourceCode     String
+  httpStatus     Int?
+  incidentType   String
+  summary        String
+  retryAfterSec  Int?
+  status         String    @default("OPEN")
+  resolvedById   String?   @db.Uuid
+  resolvedAt     DateTime?
+  resolutionNote String?
+  createdAt      DateTime  @default(now())
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  source     SourceConfig @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  resolvedBy User?        @relation("ResolvedSourceIncidents", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status, createdAt])
+  @@index([sourceId, status])
+}
+
+model SourceSyncHistory {
+  id             String    @id @default(cuid())
+  orgId          String    @db.Uuid
+  sourceId       String    @db.Uuid
+  sourceCode     String
+  status         String
+  recordsFetched Int       @default(0)
+  durationMs     Int?
+  errorSummary   String?
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  source SourceConfig @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, startedAt])
+  @@index([sourceId, startedAt])
+}
+
+model ScoringConfig {
+  id         String   @id @default(cuid())
+  orgId      String   @db.Uuid
+  weights    Json
+  thresholds Json
+  updatedAt  DateTime @updatedAt
+
+  @@unique([orgId])
+}
+
+model SavedIcp {
+  id               String        @id @default(uuid()) @db.Uuid
+  orgId            String        @db.Uuid
+  createdById      String        @db.Uuid
+  name             String
+  description      String?
+  isTemplate       Boolean       @default(false)
+  industries       String[]      @default([])
+  cities           String[]      @default([])
+  provinces        String[]      @default([])
+  companySizes     String[]      @default([])
+  businessTypes    String[]      @default([])
+  technologies     String[]      @default([])
+  buyingSignals    String[]      @default([])
+  targetServices   String[]      @default([])
+  discoveryMode    DiscoveryMode @default(INDUSTRY_DISCOVERY)
+  lastMatchedCount Int           @default(0)
+  lastUsedAt       DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy User         @relation(fields: [createdById], references: [id])
+  campaigns Campaign[]
+
+  @@index([orgId, isTemplate])
+  @@index([orgId, updatedAt])
+}
+
+model Campaign {
+  id              String         @id @default(uuid()) @db.Uuid
+  orgId           String         @db.Uuid
+  userId          String         @db.Uuid
+  icpId           String?        @db.Uuid
+  name            String
+  description     String?
+  mode            DiscoveryMode  @default(INDUSTRY_DISCOVERY)
+  status          CampaignStatus @default(PENDING)
+  config          Json           @default("{}")
+  totalDiscovered Int            @default(0)
+  totalResearched Int            @default(0)
+  totalQualified  Int            @default(0)
+  totalFailed     Int            @default(0)
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  org        Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy  User            @relation(fields: [userId], references: [id])
+  icp        SavedIcp?       @relation(fields: [icpId], references: [id], onDelete: SetNull)
+  jobBatches AgentJobBatch[]
+  leads      Lead[]
+
+  @@index([orgId, status])
+  @@index([userId])
+  @@index([icpId])
+}
+
+model AgentJobBatch {
+  id            String    @id @default(cuid())
+  orgId         String    @db.Uuid
+  campaignId    String    @db.Uuid
+  status        JobStatus @default(PENDING)
+  totalJobs     Int       @default(0)
+  completedJobs Int       @default(0)
+  failedJobs    Int       @default(0)
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  campaign Campaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  jobs     AgentJob[]
+
+  @@index([orgId, campaignId])
+}
+
+model AgentJob {
+  id           String     @id @default(cuid())
+  orgId        String     @db.Uuid
+  batchId      String
+  companyId    String?    @db.Uuid
+  currentStage AgentStage @default(DISCOVERY)
+  status       JobStatus  @default(PENDING)
+  retryCount   Int        @default(0)
+  maxRetries   Int        @default(3)
+  stageResults Json       @default("{}")
+  errorLog     Json       @default("[]")
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  batch   AgentJobBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  company Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, status])
+  @@index([batchId])
+  @@index([companyId])
+}
+model Company {
+  id                    String                       @id @default(uuid()) @db.Uuid
+  orgId                 String                       @db.Uuid
+  name                  String
+  normalizedName        String
+  domain                String?
+  website               String?
+  hasWebsite            Boolean                      @default(false)
+  ntn                   String?
+  secp_id               String?
+  industry              String?
+  subIndustry           String?
+  businessType          String?
+  companySize           String?
+  estimatedEmployees    Int?
+  products              String[]                     @default([])
+  brands                String[]                     @default([])
+  branchCount           Int?
+  city                  String?
+  area                  String?
+  province              String?
+  country               String                       @default("Pakistan")
+  fullAddress           String?
+  coordinates           Float[]                      @default([])
+  websiteHasEcommerce   Boolean                      @default(false)
+  websiteLastAnalyzed   DateTime?
+  linkedinUrl           String?
+  facebookUrl           String?
+  instagramUrl          String?
+  twitterUrl            String?
+  youtubeUrl            String?
+  hasFacebookBusiness   Boolean                      @default(false)
+  hasInstagramBusiness  Boolean                      @default(false)
+  hasWhatsappBusiness   Boolean                      @default(false)
+  whatsappNumber        String?
+  existingERP           String?
+  existingPOS           String?
+  existingEcommerce     String?
+  techStackSignals      String[]                     @default([])
+  hasWarehouse          Boolean                      @default(false)
+  warehouseCount        Int?
+  hasDistributorNetwork Boolean                      @default(false)
+  hasFieldSalesTeam     Boolean                      @default(false)
+  hasMultipleBranches   Boolean                      @default(false)
+  mainPhone             String?
+  mainEmail             String?
+  isSalesTaxRegistered  Boolean                      @default(false)
+  fbr_status            String?
+  sourceUrls            String[]                     @default([])
+  primarySource         String?
+  sourceReliability     Float?
+  firstDiscoveredAt     DateTime                     @default(now())
+  lastResearchedAt      DateTime?
+  lastVerifiedAt        DateTime?
+  nextVerificationDue   DateTime?
+  sourcesLastChecked    Json                         @default("{}")
+  profileEmbedding      Float[]                      @default([])
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+
+  org            Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  decisionMakers DecisionMaker[]
+  leads          Lead[]
+  evidences      Evidence[]
+  signals        CompanySignal[]
+  deals          Deal[]
+  agentJobs      AgentJob[]
+  mergedFrom     CompanyMerge[]  @relation("MergedFromCompany")
+  mergedTo       CompanyMerge[]  @relation("MergedToCompany")
+
+  @@unique([domain, orgId])
+  @@unique([ntn, orgId])
+  @@index([normalizedName])
+  @@index([orgId, city])
+  @@index([orgId, industry])
+}
+
+model CompanyMerge {
+  id           String   @id @default(uuid()) @db.Uuid
+  mergedFromId String   @db.Uuid
+  mergedToId   String   @db.Uuid
+  reason       String?
+  confidence   Float?
+  mergedAt     DateTime @default(now())
+
+  mergedFrom Company @relation("MergedFromCompany", fields: [mergedFromId], references: [id], onDelete: Cascade)
+  mergedTo   Company @relation("MergedToCompany", fields: [mergedToId], references: [id], onDelete: Cascade)
+
+  @@index([mergedFromId])
+  @@index([mergedToId])
+}
+
+model DecisionMaker {
+  id                  String       @id @default(uuid()) @db.Uuid
+  companyId           String       @db.Uuid
+  fullName            String?
+  normalizedName      String?
+  jobTitle            String?
+  department          String?
+  seniority           String?
+  linkedinUrl         String?
+  linkedinId          String?
+  businessEmail       String?
+  emailStatus         EmailStatus  @default(UNVERIFIED)
+  emailVerifiedAt     DateTime?
+  workPhone           String?
+  businessMobile      String?
+  whatsappBusiness    String?
+  phoneSource         PhoneSource  @default(UNVERIFIED)
+  personStatus        PersonStatus @default(UNVERIFIED)
+  sourceUrl           String?
+  sourceType          String?
+  sourceReliability   Float?
+  dateFound           DateTime     @default(now())
+  lastVerifiedAt      DateTime?
+  nextVerificationDue DateTime?
+  confidenceScore     Float        @default(0.5)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  company Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leads   LeadDecisionMaker[]
+
+  @@index([companyId])
+  @@index([businessEmail])
+}
+
+model Lead {
+  id                       String        @id @default(uuid()) @db.Uuid
+  orgId                    String        @db.Uuid
+  companyId                String        @db.Uuid
+  campaignId               String?       @db.Uuid
+  primaryService           String?
+  secondaryService         String?
+  crossSellService         String?
+  serviceOpportunities     Json          @default("[]")
+  leadScore                Float         @default(0)
+  leadCategory             LeadCategory?
+  scoringBreakdown         Json          @default("{}")
+  salesIntelligenceSummary String?
+  whyThisCompany           String?
+  whatToSell               String?
+  whoToContact             String?
+  recommendedOpeningPitch  String?
+  status                   LeadStatus    @default(DISCOVERED)
+  reviewedAt               DateTime?
+  approvedById             String?       @db.Uuid
+  assignedToId             String?       @db.Uuid
+  assignedAt               DateTime?
+  lastContactedAt          DateTime?
+  nextFollowUpAt           DateTime?
+  firstDiscoveredAt        DateTime      @default(now())
+  lastResearchedAt         DateTime?
+  lastVerifiedAt           DateTime?
+  createdAt                DateTime      @default(now())
+  updatedAt                DateTime      @updatedAt
+
+  org            Organization        @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  company        Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  campaign       Campaign?           @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  approvedBy     User?               @relation("ApprovedLeads", fields: [approvedById], references: [id], onDelete: SetNull)
+  assignedTo     User?               @relation("AssignedLeads", fields: [assignedToId], references: [id], onDelete: SetNull)
+  decisionMakers LeadDecisionMaker[]
+  evidences      Evidence[]
+  notes          LeadNote[]
+  tasks          SalesTask[]
+  deals          Deal[]
+
+  @@index([orgId, status])
+  @@index([orgId, leadCategory])
+  @@index([companyId])
+  @@index([campaignId])
+  @@index([assignedToId])
+}
+
+model CompanySignal {
+  id             String    @id @default(cuid())
+  orgId          String    @db.Uuid
+  companyId      String    @db.Uuid
+  signalCategory String
+  title          String
+  summary        String?
+  sourceCode     String
+  evidenceUrl    String
+  confidence     Float     @default(0.75)
+  observedAt     DateTime  @default(now())
+  expiresAt      DateTime?
+  isVerified     Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, companyId, observedAt])
+  @@index([orgId, signalCategory])
+}
+
+model Evidence {
+  id                String    @id @default(cuid())
+  companyId         String    @db.Uuid
+  leadId            String?   @db.Uuid
+  service           String?
+  signal            String
+  signalType        String
+  sourceUrl         String
+  sourceType        String
+  sourceLayer       Int?
+  sourceReliability Float?
+  rawText           String?
+  dateFound         DateTime  @default(now())
+  expiresAt         DateTime?
+  isVerified        Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead    Lead?   @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([leadId])
+}
+
+model LeadDecisionMaker {
+  leadId             String   @db.Uuid
+  decisionMakerId    String   @db.Uuid
+  priority           Int      @default(1)
+  relevanceToService String?
+  createdAt          DateTime @default(now())
+
+  lead          Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  decisionMaker DecisionMaker @relation(fields: [decisionMakerId], references: [id], onDelete: Cascade)
+
+  @@id([leadId, decisionMakerId])
+  @@index([decisionMakerId])
+}
+
+model LeadNote {
+  id        String   @id @default(cuid())
+  leadId    String   @db.Uuid
+  userId    String?  @db.Uuid
+  noteType  NoteType @default(GENERAL)
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lead Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([leadId])
+}
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  orgId         String   @db.Uuid
+  userId        String?  @db.Uuid
+  action        String
+  entityType    String
+  entityId      String
+  previousValue Json?
+  newValue      Json?
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime @default(now())
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt])
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model WaterfallDefinition {
+  id               String   @id @default(uuid()) @db.Uuid
+  orgId            String   @db.Uuid
+  createdById      String   @db.Uuid
+  code             String
+  name             String
+  targetField      String
+  version          Int      @default(1)
+  isActive         Boolean  @default(true)
+  isReusable       Boolean  @default(true)
+  stopCriteria     String   @default("VERIFIED")
+  maxCreditsPerRun Int      @default(50)
+  steps            Json     @default("[]")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  org       Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy User            @relation("CreatedWaterfalls", fields: [createdById], references: [id])
+  runs      EnrichmentRun[]
+
+  @@unique([orgId, code, version])
+  @@index([orgId, targetField, isActive])
+}
+
+model ProviderBudget {
+  id                  String   @id @default(cuid())
+  orgId               String   @db.Uuid
+  sourceCode          String
+  monthlyLimitCredits Int      @default(1000)
+  usedCredits         Int      @default(0)
+  dailyLimitCalls     Int      @default(500)
+  usedCallsToday      Int      @default(0)
+  resetAt             DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, sourceCode])
+  @@index([orgId])
+}
+
+model EnrichmentRun {
+  id                String    @id @default(cuid())
+  orgId             String    @db.Uuid
+  waterfallId       String    @db.Uuid
+  triggeredById     String?   @db.Uuid
+  companyId         String?   @db.Uuid
+  isDryRun          Boolean   @default(false)
+  status            String    @default("COMPLETED")
+  totalCreditsUsed  Int       @default(0)
+  recordsProcessed  Int       @default(0)
+  winningSourceCode String?
+  startedAt         DateTime  @default(now())
+  completedAt       DateTime?
+
+  org         Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  waterfall   WaterfallDefinition  @relation(fields: [waterfallId], references: [id], onDelete: Cascade)
+  triggeredBy User?                @relation("TriggeredEnrichments", fields: [triggeredById], references: [id], onDelete: SetNull)
+  fieldLogs   EnrichmentFieldLog[]
+
+  @@index([orgId, startedAt])
+  @@index([waterfallId, startedAt])
+}
+
+model EnrichmentFieldLog {
+  id            String   @id @default(cuid())
+  orgId         String   @db.Uuid
+  runId         String
+  companyId     String?  @db.Uuid
+  targetField   String
+  stepOrder     Int
+  sourceCode    String
+  status        String
+  qualityStatus String?
+  confidence    Float?
+  creditsUsed   Int      @default(0)
+  failureReason String?
+  createdAt     DateTime @default(now())
+
+  run EnrichmentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@index([runId, stepOrder])
+}
+
+model SalesTask {
+  id           String    @id @default(cuid())
+  orgId        String    @db.Uuid
+  leadId       String    @db.Uuid
+  assignedToId String    @db.Uuid
+  createdById  String?   @db.Uuid
+  title        String
+  taskType     String    @default("FOLLOW_UP")
+  priority     String    @default("MEDIUM")
+  status       String    @default("OPEN")
+  dueAt        DateTime
+  completedAt  DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lead       Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedTo User         @relation("AssignedTasks", fields: [assignedToId], references: [id])
+  createdBy  User?        @relation("CreatedTasks", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([orgId, assignedToId, status, dueAt])
+  @@index([leadId])
+}
+
+model Deal {
+  id              String    @id @default(uuid()) @db.Uuid
+  orgId           String    @db.Uuid
+  leadId          String    @db.Uuid
+  companyId       String    @db.Uuid
+  ownerId         String    @db.Uuid
+  title           String
+  stage           String    @default("DISCOVERY")
+  valuePkr        Float     @default(0)
+  expectedCloseAt DateTime?
+  nextStep        String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  lead    Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  owner   User         @relation("OwnedDeals", fields: [ownerId], references: [id])
+
+  @@index([orgId, ownerId, stage])
+  @@index([leadId])
+}
+
+model SuppressionEntry {
+  id          String   @id @default(cuid())
+  orgId       String   @db.Uuid
+  entryType   String
+  value       String
+  reason      String   @default("OPT_OUT")
+  notes       String?
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy User?        @relation("CreatedSuppressions", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, entryType, value])
+  @@index([orgId, entryType])
+}

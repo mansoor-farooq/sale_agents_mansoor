@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from agents.base import BaseAgent
+from models.enums import AgentStage, JobStatus, NeedStatus
+from models.lead import ServiceOpportunity
+from tools.llm import LLMClient
+
+DIRECT_CONFIRMED_SIGNAL_TYPES = frozenset(
+    {
+        "TENDER_RFP",
+        "JOB_POSTING_SPECIFIC",
+        "DIRECT_STATEMENT",
+        "NEWS_ANNOUNCEMENT",
+        "DIRECT_CONVERSATION",
+    }
+)
+
+DEFAULT_SERVICE_CATALOG: list[dict[str, Any]] = [
+    {
+        "code": "FBR_INVOICING",
+        "name": "FBR Digital Invoicing & Tax Compliance",
+        "keywords": ["fbr", "sales tax", "invoicing", "tax", "atl", "tally", "erp"],
+    },
+    {
+        "code": "ECOMMERCE",
+        "name": "B2B & D2C E-Commerce Platform",
+        "keywords": ["ecommerce", "e-commerce", "manual ordering", "dm", "whatsapp", "shop", "catalog"],
+    },
+    {
+        "code": "WMS",
+        "name": "Warehouse Management System (WMS)",
+        "keywords": ["warehouse", "inventory", "depot", "cold chain", "batch", "supply chain"],
+    },
+    {
+        "code": "ORDER_BOOKING",
+        "name": "Field Sales & Order Booking App",
+        "keywords": ["order booker", "field sales", "distributor", "dealer", "territory sales"],
+    },
+    {
+        "code": "ERP_INTEGRATION",
+        "name": "ERP Implementation & Integration",
+        "keywords": ["erp", "sap", "odoo", "oracle", "tally", "integration"],
+    },
+    {
+        "code": "WEBSITE_DEV",
+        "name": "Corporate Web Platform & Lead Portal",
+        "keywords": ["website", "no corporate website", "legacy", "portal", "web"],
+    },
+    {
+        "code": "MOBILE_APP",
+        "name": "Enterprise & Customer Mobile Applications",
+        "keywords": ["mobile", "flutter", "android", "ios", "app"],
+    },
+    {
+        "code": "CLOUD_INFRA",
+        "name": "Cloud Migration, DevOps & Security",
+        "keywords": ["cloud", "aws", "azure", "devops", "server"],
+    },
+    {
+        "code": "CUSTOM_SOFTWARE",
+        "name": "Bespoke Enterprise Software & AI Automation",
+        "keywords": ["software", "automation", "workflow", "portal", "custom"],
+    },
+]
+
+
+def enforce_need_status(proposed_status: NeedStatus, signal_types: list[str]) -> NeedStatus:
+    """Rule 2: CONFIRMED allowed ONLY for direct-evidence signal types."""
+    has_direct = any(st in DIRECT_CONFIRMED_SIGNAL_TYPES for st in signal_types)
+    if proposed_status == NeedStatus.CONFIRMED and not has_direct:
+        return NeedStatus.PROBABLE if signal_types else NeedStatus.POSSIBLE
+    if has_direct:
+        return NeedStatus.CONFIRMED
+    return proposed_status
+
+
+class ServiceOpportunityAgent(BaseAgent):
+    """A4: Evaluates ALL active ServiceConfigs (Rule 6), enforces Rule 2 NeedStatus & Rule 8 evidence-only reasoning."""
+
+    name = "opportunity"
+    stage = AgentStage.OPPORTUNITY_ANALYSIS
+
+    def __init__(self, llm: LLMClient | None = None, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.llm = llm or LLMClient()
+
+    def _evaluate_service_for_company(
+        self,
+        service: dict[str, Any],
+        company: dict[str, Any],
+        evidences: list[dict[str, Any]],
+    ) -> ServiceOpportunity | None:
+        code = service.get("code", "")
+        name = service.get("name", code)
+        keywords = list(service.get("keywords") or [])
+        for sig_text in service.get("signals") or []:
+            keywords.extend(w.lower() for w in str(sig_text).split() if len(w) > 3)
+
+        matched_evs: list[dict[str, Any]] = []
+        for ev in evidences:
+            if ev.get("service") == code:
+                matched_evs.append(ev)
+                continue
+            haystack = f"{ev.get('signal', '')} {ev.get('raw_text', '')}".lower()
+            if any(kw.lower() in haystack for kw in keywords):
+                matched_evs.append(ev)
+
+        # Structural profile hints (still strictly derived from observed company attributes)
+        profile_hits: list[str] = []
+        if code == "FBR_INVOICING" and company.get("is_sales_tax_registered"):
+            profile_hits.append("Sales tax / FBR ATL active")
+        if code == "ECOMMERCE" and not company.get("website_has_ecommerce"):
+            if company.get("has_facebook_business") or company.get("has_whatsapp_business"):
+                profile_hits.append("Active social/WhatsApp channels without online checkout")
+        if code == "WEBSITE_DEV" and not company.get("has_website"):
+            profile_hits.append("No corporate website observed")
+        if code == "WMS" and company.get("has_warehouse"):
+            profile_hits.append("Warehouse operations observed")
+        if code == "ORDER_BOOKING" and (company.get("has_field_sales_team") or company.get("has_distributor_network")):
+            profile_hits.append("Field sales or distributor network observed")
+
+        if not matched_evs and not profile_hits:
+            return None
+
+        signal_types = [str(ev.get("signal_type", "")) for ev in matched_evs if ev.get("signal_type")]
+        evidence_urls = list(dict.fromkeys(ev["source_url"] for ev in matched_evs if ev.get("source_url")))
+
+        if any(st in DIRECT_CONFIRMED_SIGNAL_TYPES for st in signal_types):
+            raw_status = NeedStatus.CONFIRMED
+            confidence = min(0.95, 0.78 + 0.05 * len(matched_evs))
+        elif matched_evs:
+            raw_status = NeedStatus.PROBABLE
+            confidence = min(0.84, 0.60 + 0.06 * len(matched_evs))
+        else:
+            raw_status = NeedStatus.POSSIBLE
+            confidence = 0.45
+
+        final_status = enforce_need_status(raw_status, signal_types)
+        rationale_parts = [ev.get("signal", "") for ev in matched_evs[:2]] + profile_hits[:2]
+        rationale = "; ".join(p for p in rationale_parts if p) or "Observed structural signal match."
+
+        return ServiceOpportunity(
+            service=code,
+            service_name=name,
+            need_status=final_status,
+            confidence=round(confidence, 2),
+            rationale=rationale,
+            supporting_signal_types=list(dict.fromkeys(signal_types)),
+            evidence_urls=evidence_urls,
+        )
+
+    async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:
+        companies = list(state.get("enriched_companies") or [])
+        evidences_by_company = dict(state.get("evidences_by_company") or {})
+        service_configs = list(state.get("service_configs") or []) or list(DEFAULT_SERVICE_CATALOG)
+
+        opportunities_by_company: dict[str, list[dict[str, Any]]] = {}
+        flat_opportunities: list[dict[str, Any]] = []
+
+        for comp in companies:
+            key = comp.get("_company_key") or (comp.get("domain") or comp.get("name", "")).lower()
+            comp_evs = evidences_by_company.get(key, [])
+            opps: list[ServiceOpportunity] = []
+
+            for svc in service_configs:
+                opp = self._evaluate_service_for_company(svc, comp, comp_evs)
+                if opp is not None:
+                    opps.append(opp)
+
+            # Sort highest confidence & CONFIRMED first
+            status_rank = {
+                NeedStatus.CONFIRMED: 3,
+                NeedStatus.PROBABLE: 2,
+                NeedStatus.POSSIBLE: 1,
+                NeedStatus.UNKNOWN: 0,
+            }
+            opps.sort(key=lambda o: (status_rank[o.need_status], o.confidence), reverse=True)
+            serialized = [o.model_dump(mode="json") for o in opps]
+            opportunities_by_company[key] = serialized
+            flat_opportunities.extend(serialized)
+
+        stage_results = dict(state.get("stage_results") or {})
+        stage_results[self.name] = {
+            "stage": self.stage.value,
+            "status": JobStatus.COMPLETED.value,
+            "services_evaluated": len(service_configs),
+            "opportunities_found": len(flat_opportunities),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        return {
+            "current_stage": self.stage.value,
+            "status": JobStatus.RUNNING.value,
+            "opportunities_by_company": opportunities_by_company,
+            "opportunities": flat_opportunities,
+            "stage_results": stage_results,
+            "errors": list(state.get("errors") or []),
+        }

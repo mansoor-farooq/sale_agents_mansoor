@@ -1,0 +1,1043 @@
+import { AuthUser } from '@infa/shared-types';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { LeadStatus, NoteType, Prisma, UserRole } from '@prisma/client';
+import { AgentsGateway } from '../agents/agents.gateway';
+import { AuditService } from '../audit/audit.service';
+import { ExportableLead, ExportService } from '../export/export.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { matchSuppressionReasons } from '../workbench/workbench.service';
+import {
+  AssignLeadDto,
+  BulkApproveLeadsDto,
+  BulkAssignLeadsDto,
+  CreateLeadNoteDto,
+  ExportLeadsQueryDto,
+  ExportSelectedLeadsDto,
+  QueryLeadsDto,
+  ResolveLeadReviewDto,
+  UpdateLeadStatusDto,
+} from './dto/lead.dto';
+
+const CONTACTED_STATUSES = new Set<LeadStatus>([
+  LeadStatus.CONTACTED,
+  LeadStatus.REPLIED,
+  LeadStatus.INTERESTED,
+  LeadStatus.MEETING_SCHEDULED,
+  LeadStatus.PROPOSAL_SENT,
+  LeadStatus.NEGOTIATION,
+]);
+
+const AUTO_ASSIGN_TRANSITION_STATUSES = new Set<LeadStatus>([
+  LeadStatus.DISCOVERED,
+  LeadStatus.QUALIFIED,
+  LeadStatus.VERIFIED,
+  LeadStatus.APPROVED,
+]);
+
+export interface RequestMeta {
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
+@Injectable()
+export class LeadsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+    private readonly exportService: ExportService,
+    @Optional() private readonly agentsGateway?: AgentsGateway,
+  ) {}
+
+  private ensureCanAccessLeads(user: AuthUser): void {
+    if (user.role === UserRole.READ_ONLY) {
+      throw new ForbiddenException('READ_ONLY users do not have access to leads');
+    }
+  }
+
+  private ensureCanManageLeads(user: AuthUser): void {
+    this.ensureCanAccessLeads(user);
+    if (
+      user.role !== UserRole.SUPER_ADMIN &&
+      user.role !== UserRole.SALES_MANAGER
+    ) {
+      throw new ForbiddenException(
+        'Only SUPER_ADMIN or SALES_MANAGER can perform this action',
+      );
+    }
+  }
+
+  private ensureCanReadLead(user: AuthUser, lead: { assignedToId: string | null }): void {
+    this.ensureCanAccessLeads(user);
+    if (user.role === UserRole.SALES_REP && lead.assignedToId !== user.id) {
+      throw new ForbiddenException('You can only access leads assigned to you');
+    }
+  }
+
+  private ensureCanMutateLead(user: AuthUser, lead: { assignedToId: string | null }): void {
+    this.ensureCanAccessLeads(user);
+    if (user.role === UserRole.RESEARCHER) {
+      throw new ForbiddenException('RESEARCHER has read-only access to leads');
+    }
+    if (user.role === UserRole.SALES_REP && lead.assignedToId !== user.id) {
+      throw new ForbiddenException('You can only modify leads assigned to you');
+    }
+  }
+
+  private buildWhereClause(user: AuthUser, query: QueryLeadsDto): Prisma.LeadWhereInput {
+    const andConditions: Prisma.LeadWhereInput[] = [{ orgId: user.orgId }];
+
+    if (user.role === UserRole.SALES_REP) {
+      andConditions.push({ assignedToId: user.id });
+    } else if (query.assignedToId) {
+      andConditions.push({ assignedToId: query.assignedToId });
+    }
+
+    if (query.search) {
+      const s = query.search.trim();
+      andConditions.push({
+        OR: [
+          { company: { name: { contains: s, mode: 'insensitive' } } },
+          { company: { domain: { contains: s, mode: 'insensitive' } } },
+          { primaryService: { contains: s, mode: 'insensitive' } },
+          { salesIntelligenceSummary: { contains: s, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    const companyFilter: Prisma.CompanyWhereInput = {};
+    if (query.city) companyFilter.city = { equals: query.city.trim(), mode: 'insensitive' };
+    if (query.area) companyFilter.area = { contains: query.area.trim(), mode: 'insensitive' };
+    if (query.province) {
+      companyFilter.province = { equals: query.province.trim(), mode: 'insensitive' };
+    }
+    if (query.industry) {
+      companyFilter.industry = { equals: query.industry.trim(), mode: 'insensitive' };
+    }
+    if (query.businessType) {
+      companyFilter.businessType = { equals: query.businessType.trim(), mode: 'insensitive' };
+    }
+    if (query.hasWebsite !== undefined) {
+      companyFilter.hasWebsite = query.hasWebsite;
+    }
+    if (query.hasFacebook !== undefined) {
+      companyFilter.hasFacebookBusiness = query.hasFacebook;
+    }
+    if (Object.keys(companyFilter).length > 0) {
+      andConditions.push({ company: companyFilter });
+    }
+
+    if (query.service) {
+      const svc = query.service.trim();
+      andConditions.push({
+        OR: [
+          { primaryService: svc },
+          { secondaryService: svc },
+          { crossSellService: svc },
+        ],
+      });
+    }
+
+    if (query.needStatus) {
+      const matchObj = query.service
+        ? { service: query.service.trim(), needStatus: query.needStatus.trim() }
+        : { needStatus: query.needStatus.trim() };
+      andConditions.push({
+        serviceOpportunities: {
+          array_contains: [matchObj],
+        },
+      });
+    }
+
+    if (query.minScore !== undefined || query.maxScore !== undefined) {
+      andConditions.push({
+        leadScore: {
+          ...(query.minScore !== undefined ? { gte: query.minScore } : {}),
+          ...(query.maxScore !== undefined ? { lte: query.maxScore } : {}),
+        },
+      });
+    }
+
+    if (query.hasDm === true) {
+      andConditions.push({ decisionMakers: { some: {} } });
+    } else if (query.hasDm === false) {
+      andConditions.push({ decisionMakers: { none: {} } });
+    }
+
+    if (query.hasPhone === true) {
+      andConditions.push({
+        decisionMakers: {
+          some: {
+            decisionMaker: {
+              OR: [
+                { workPhone: { not: null } },
+                { businessMobile: { not: null } },
+              ],
+            },
+          },
+        },
+      });
+    }
+
+    if (query.hasEmail === true) {
+      andConditions.push({
+        decisionMakers: {
+          some: {
+            decisionMaker: { businessEmail: { not: null } },
+          },
+        },
+      });
+    }
+
+    if (query.hasWhatsapp === true) {
+      andConditions.push({
+        OR: [
+          { company: { hasWhatsappBusiness: true } },
+          {
+            decisionMakers: {
+              some: {
+                decisionMaker: { whatsappBusiness: { not: null } },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    if (query.verified === true) {
+      andConditions.push({
+        OR: [
+          { status: LeadStatus.VERIFIED },
+          {
+            decisionMakers: {
+              some: {
+                decisionMaker: { emailStatus: 'VERIFIED' },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    if (query.status) {
+      andConditions.push({ status: query.status });
+    }
+
+    if (query.fromDate || query.toDate) {
+      andConditions.push({
+        createdAt: {
+          ...(query.fromDate ? { gte: new Date(query.fromDate) } : {}),
+          ...(query.toDate ? { lte: new Date(query.toDate) } : {}),
+        },
+      });
+    }
+
+    return { AND: andConditions };
+  }
+
+  async findAll(user: AuthUser, query: QueryLeadsDto) {
+    this.ensureCanAccessLeads(user);
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+    const where = this.buildWhereClause(user, query);
+
+    const sortBy = query.sortBy ?? 'leadScore';
+    const sortOrder = query.sortOrder ?? 'desc';
+
+    const [rows, total] = await Promise.all([
+      this.prisma.lead.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { [sortBy]: sortOrder },
+        include: {
+          company: true,
+          assignedTo: { select: { id: true, name: true, email: true } },
+          approvedBy: { select: { id: true, name: true } },
+          decisionMakers: {
+            include: { decisionMaker: true },
+            orderBy: { priority: 'asc' },
+          },
+          _count: {
+            select: {
+              evidences: true,
+              notes: true,
+            },
+          },
+        },
+      }),
+      this.prisma.lead.count({ where }),
+    ]);
+
+    const items = rows.map((row) => ({
+      ...row,
+      _count: {
+        evidence: row._count.evidences,
+        evidences: row._count.evidences,
+        notes: row._count.notes,
+      },
+    }));
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
+  async findOne(user: AuthUser, id: string) {
+    this.ensureCanAccessLeads(user);
+
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+      include: {
+        company: true,
+        campaign: true,
+        assignedTo: { select: { id: true, name: true, email: true } },
+        approvedBy: { select: { id: true, name: true } },
+        decisionMakers: {
+          include: { decisionMaker: true },
+          orderBy: { priority: 'asc' },
+        },
+        evidences: {
+          orderBy: { dateFound: 'desc' },
+        },
+        notes: {
+          orderBy: { createdAt: 'desc' },
+          include: {
+            user: { select: { id: true, name: true, role: true } },
+          },
+        },
+      },
+    });
+
+    if (!lead) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+
+    this.ensureCanReadLead(user, lead);
+
+    return {
+      ...lead,
+      evidence: lead.evidences,
+    };
+  }
+
+  async updateStatus(
+    user: AuthUser,
+    id: string,
+    dto: UpdateLeadStatusDto,
+    meta?: RequestMeta,
+  ) {
+    this.ensureCanAccessLeads(user);
+
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+    });
+
+    if (!lead) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+
+    this.ensureCanMutateLead(user, lead);
+
+    const previousStatus = lead.status;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.lead.update({
+        where: { id },
+        data: {
+          status: dto.status,
+          ...(CONTACTED_STATUSES.has(dto.status)
+            ? { lastContactedAt: new Date() }
+            : {}),
+          ...(dto.nextFollowUpAt
+            ? { nextFollowUpAt: new Date(dto.nextFollowUpAt) }
+            : {}),
+        },
+      });
+
+      await tx.leadNote.create({
+        data: {
+          leadId: id,
+          userId: user.id,
+          noteType: NoteType.SYSTEM,
+          content: dto.note
+            ? `Status changed from ${previousStatus} to ${dto.status}: ${dto.note}`
+            : `Status changed from ${previousStatus} to ${dto.status}`,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          orgId: user.orgId,
+          userId: user.id,
+          action: 'LEAD_STATUS_UPDATED',
+          entityType: 'Lead',
+          entityId: id,
+          previousValue: { status: previousStatus },
+          newValue: { status: dto.status, note: dto.note ?? null },
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+        },
+      });
+
+      return next;
+    });
+
+    this.agentsGateway?.emitLeadStatusChanged(user.orgId, {
+      leadId: id,
+      status: updated.status,
+      previousStatus,
+      updatedById: user.id,
+    });
+
+    return updated;
+  }
+
+  async approve(user: AuthUser, id: string, meta?: RequestMeta) {
+    this.ensureCanManageLeads(user);
+
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+    });
+
+    if (!lead) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+
+    const previousStatus = lead.status;
+    const updated = await this.prisma.lead.update({
+      where: { id },
+      data: {
+        status: LeadStatus.APPROVED,
+        approvedById: user.id,
+        reviewedAt: new Date(),
+      },
+    });
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'LEAD_APPROVED',
+      entityType: 'Lead',
+      entityId: id,
+      previousValue: { status: previousStatus, approvedById: lead.approvedById },
+      newValue: { status: LeadStatus.APPROVED, approvedById: user.id },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    this.agentsGateway?.emitLeadStatusChanged(user.orgId, {
+      leadId: id,
+      status: updated.status,
+      previousStatus,
+      updatedById: user.id,
+    });
+
+    return updated;
+  }
+
+  async assign(
+    user: AuthUser,
+    id: string,
+    dto: AssignLeadDto,
+    meta?: RequestMeta,
+  ) {
+    this.ensureCanManageLeads(user);
+
+    const [lead, assignee] = await Promise.all([
+      this.prisma.lead.findFirst({ where: { id, orgId: user.orgId } }),
+      this.prisma.user.findFirst({
+        where: { id: dto.assignedToId, orgId: user.orgId, isActive: true },
+      }),
+    ]);
+
+    if (!lead) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+    if (!assignee) {
+      throw new BadRequestException(
+        `Target assignee ${dto.assignedToId} not found or inactive in organization`,
+      );
+    }
+
+    const nextStatus = AUTO_ASSIGN_TRANSITION_STATUSES.has(lead.status)
+      ? LeadStatus.ASSIGNED
+      : lead.status;
+
+    const updated = await this.prisma.lead.update({
+      where: { id },
+      data: {
+        assignedToId: assignee.id,
+        assignedAt: new Date(),
+        status: nextStatus,
+      },
+    });
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'LEAD_ASSIGNED',
+      entityType: 'Lead',
+      entityId: id,
+      previousValue: {
+        assignedToId: lead.assignedToId,
+        status: lead.status,
+      },
+      newValue: {
+        assignedToId: assignee.id,
+        status: nextStatus,
+      },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return updated;
+  }
+
+  async addNote(user: AuthUser, id: string, dto: CreateLeadNoteDto, meta?: RequestMeta) {
+    this.ensureCanAccessLeads(user);
+
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+    });
+
+    if (!lead) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+
+    this.ensureCanMutateLead(user, lead);
+
+    const note = await this.prisma.leadNote.create({
+      data: {
+        leadId: id,
+        userId: user.id,
+        noteType: dto.noteType ?? NoteType.GENERAL,
+        content: dto.content,
+      },
+      include: {
+        user: { select: { id: true, name: true, role: true } },
+      },
+    });
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'LEAD_NOTE_ADDED',
+      entityType: 'Lead',
+      entityId: id,
+      newValue: { noteId: note.id, noteType: note.noteType },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return note;
+  }
+
+  async getNotes(user: AuthUser, id: string) {
+    this.ensureCanAccessLeads(user);
+
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+      select: { id: true, assignedToId: true },
+    });
+
+    if (!lead) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+
+    this.ensureCanReadLead(user, lead);
+
+    return this.prisma.leadNote.findMany({
+      where: { leadId: id },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { id: true, name: true, role: true } },
+      },
+    });
+  }
+
+  async getAudit(user: AuthUser, id: string) {
+    if (user.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Only SUPER_ADMIN can view lead audit trails');
+    }
+
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+      select: { id: true, assignedToId: true },
+    });
+
+    if (!lead) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+
+    return this.prisma.auditLog.findMany({
+      where: {
+        orgId: user.orgId,
+        entityType: 'Lead',
+        entityId: id,
+      },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { id: true, name: true, email: true, role: true } },
+      },
+    });
+  }
+
+  async bulkApprove(user: AuthUser, dto: BulkApproveLeadsDto, meta?: RequestMeta) {
+    this.ensureCanManageLeads(user);
+
+    const now = new Date();
+    const result = await this.prisma.lead.updateMany({
+      where: {
+        id: { in: dto.leadIds },
+        orgId: user.orgId,
+      },
+      data: {
+        status: LeadStatus.APPROVED,
+        approvedById: user.id,
+        reviewedAt: now,
+      },
+    });
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'LEADS_BULK_APPROVED',
+      entityType: 'Lead',
+      entityId: user.orgId,
+      newValue: { leadIds: dto.leadIds, updatedCount: result.count },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return { updatedCount: result.count };
+  }
+
+  async bulkAssign(user: AuthUser, dto: BulkAssignLeadsDto, meta?: RequestMeta) {
+    this.ensureCanManageLeads(user);
+
+    const assignee = await this.prisma.user.findFirst({
+      where: { id: dto.assignedToId, orgId: user.orgId, isActive: true },
+    });
+
+    if (!assignee) {
+      throw new BadRequestException(
+        `Target assignee ${dto.assignedToId} not found or inactive in organization`,
+      );
+    }
+
+    const now = new Date();
+    const [assignedTransition, existingStageUpdate] = await this.prisma.$transaction([
+      this.prisma.lead.updateMany({
+        where: {
+          id: { in: dto.leadIds },
+          orgId: user.orgId,
+          status: { in: Array.from(AUTO_ASSIGN_TRANSITION_STATUSES) },
+        },
+        data: {
+          assignedToId: assignee.id,
+          assignedAt: now,
+          status: LeadStatus.ASSIGNED,
+        },
+      }),
+      this.prisma.lead.updateMany({
+        where: {
+          id: { in: dto.leadIds },
+          orgId: user.orgId,
+          status: { notIn: Array.from(AUTO_ASSIGN_TRANSITION_STATUSES) },
+        },
+        data: {
+          assignedToId: assignee.id,
+          assignedAt: now,
+        },
+      }),
+    ]);
+
+    const updatedCount = assignedTransition.count + existingStageUpdate.count;
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'LEADS_BULK_ASSIGNED',
+      entityType: 'Lead',
+      entityId: user.orgId,
+      newValue: {
+        leadIds: dto.leadIds,
+        assignedToId: assignee.id,
+        updatedCount,
+      },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return { updatedCount };
+  }
+
+  async exportFiltered(
+    user: AuthUser,
+    query: ExportLeadsQueryDto,
+    meta?: RequestMeta,
+  ) {
+    this.ensureCanManageLeads(user);
+
+    const where = this.buildWhereClause(user, query);
+    const [rawLeads, suppressions] = await Promise.all([
+      this.prisma.lead.findMany({
+        where,
+        orderBy: { leadScore: 'desc' },
+        take: 5000,
+        include: {
+          company: true,
+          assignedTo: { select: { id: true, name: true, email: true } },
+          decisionMakers: {
+            include: { decisionMaker: true },
+            orderBy: { priority: 'asc' },
+          },
+          evidences: true,
+        },
+      }),
+      this.prisma.suppressionEntry.findMany({
+        where: { orgId: user.orgId },
+        select: { entryType: true, value: true, reason: true },
+      }),
+    ]);
+
+    const leads = rawLeads.filter(
+      (l) => matchSuppressionReasons(l, suppressions).length === 0,
+    );
+    const suppressedExcludedCount = rawLeads.length - leads.length;
+
+    const format = query.format ?? 'xlsx';
+    const exported = await this.exportService.exportLeads(
+      leads as unknown as ExportableLead[],
+      format,
+    );
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'LEADS_EXPORTED',
+      entityType: 'Lead',
+      entityId: user.orgId,
+      newValue: {
+        count: leads.length,
+        suppressedExcludedCount,
+        format,
+        mode: 'filtered',
+      },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return exported;
+  }
+
+  async exportSelected(
+    user: AuthUser,
+    dto: ExportSelectedLeadsDto,
+    meta?: RequestMeta,
+  ) {
+    this.ensureCanManageLeads(user);
+
+    const [rawLeads, suppressions] = await Promise.all([
+      this.prisma.lead.findMany({
+        where: {
+          id: { in: dto.leadIds },
+          orgId: user.orgId,
+        },
+        orderBy: { leadScore: 'desc' },
+        include: {
+          company: true,
+          assignedTo: { select: { id: true, name: true, email: true } },
+          decisionMakers: {
+            include: { decisionMaker: true },
+            orderBy: { priority: 'asc' },
+          },
+          evidences: true,
+        },
+      }),
+      this.prisma.suppressionEntry.findMany({
+        where: { orgId: user.orgId },
+        select: { entryType: true, value: true, reason: true },
+      }),
+    ]);
+
+    const leads = rawLeads.filter(
+      (l) => matchSuppressionReasons(l, suppressions).length === 0,
+    );
+    const suppressedExcludedCount = rawLeads.length - leads.length;
+
+    const format = dto.format ?? 'xlsx';
+    const exported = await this.exportService.exportLeads(
+      leads as unknown as ExportableLead[],
+      format,
+    );
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'LEADS_EXPORTED',
+      entityType: 'Lead',
+      entityId: user.orgId,
+      newValue: {
+        count: leads.length,
+        suppressedExcludedCount,
+        leadIds: dto.leadIds,
+        format,
+        mode: 'selected',
+      },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return exported;
+  }
+
+  async getReviewQueue(user: AuthUser) {
+    this.ensureCanAccessLeads(user);
+
+    const [reviewLeads, companies] = await Promise.all([
+      this.prisma.lead.findMany({
+        where: { orgId: user.orgId, status: LeadStatus.NEEDS_REVIEW },
+        orderBy: [{ leadScore: 'desc' }, { updatedAt: 'desc' }],
+        take: 40,
+        include: {
+          company: {
+            select: {
+              id: true,
+              name: true,
+              domain: true,
+              website: true,
+              city: true,
+              industry: true,
+              mainPhone: true,
+            },
+          },
+          evidences: {
+            orderBy: { dateFound: 'desc' },
+            take: 5,
+          },
+        },
+      }),
+      this.prisma.company.findMany({
+        where: { orgId: user.orgId },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        select: {
+          id: true,
+          name: true,
+          normalizedName: true,
+          domain: true,
+          mainPhone: true,
+          city: true,
+          industry: true,
+          _count: { select: { leads: true, decisionMakers: true } },
+        },
+      }),
+    ]);
+
+    const now = Date.now();
+    const staleCutoff = now - 90 * 24 * 60 * 60 * 1000;
+
+    const leadsWithReasons = reviewLeads.map((lead) => {
+      const reasons: string[] = [];
+      if (lead.evidences.length === 0) reasons.push('Missing supporting evidence');
+      if (
+        lead.evidences.length > 0 &&
+        lead.evidences.every((e) => (e.expiresAt ? e.expiresAt.getTime() < now : e.dateFound.getTime() < staleCutoff))
+      ) {
+        reasons.push('All supporting evidence is stale (>90d)');
+      }
+      if (lead.company.domain && lead.company.website && !lead.company.website.toLowerCase().includes(lead.company.domain.toLowerCase())) {
+        reasons.push('Domain vs website mismatch');
+      }
+      if (lead.leadScore < 60) {
+        reasons.push(`Low composite score (${Math.round(lead.leadScore)})`);
+      }
+      return {
+        ...lead,
+        reviewReasons: reasons.length > 0 ? reasons : ['Routed for human verification'],
+      };
+    });
+
+    // Detect duplicate company candidates within the same organization
+    const duplicatePairs: Array<{
+      reason: string;
+      primary: (typeof companies)[number];
+      duplicate: (typeof companies)[number];
+    }> = [];
+    const seenPairs = new Set<string>();
+    for (let i = 0; i < companies.length; i++) {
+      for (let j = i + 1; j < companies.length; j++) {
+        const a = companies[i];
+        const b = companies[j];
+        let reason: string | null = null;
+        if (a.domain && b.domain && a.domain.toLowerCase() === b.domain.toLowerCase()) {
+          reason = 'SAME_DOMAIN';
+        } else if (a.normalizedName && b.normalizedName && a.normalizedName === b.normalizedName) {
+          reason = 'SAME_NORMALIZED_NAME';
+        } else if (a.mainPhone && b.mainPhone && a.mainPhone === b.mainPhone) {
+          reason = 'SAME_PHONE';
+        }
+        if (reason) {
+          const pairKey = `${a.id}:${b.id}`;
+          if (!seenPairs.has(pairKey)) {
+            seenPairs.add(pairKey);
+            duplicatePairs.push({ reason, primary: a, duplicate: b });
+          }
+        }
+        if (duplicatePairs.length >= 20) break;
+      }
+      if (duplicatePairs.length >= 20) break;
+    }
+
+    return {
+      reviewLeads: leadsWithReasons,
+      duplicatePairs,
+    };
+  }
+
+  async getExplanation(user: AuthUser, id: string) {
+    this.ensureCanAccessLeads(user);
+
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+      include: {
+        company: {
+          include: {
+            signals: { orderBy: { observedAt: 'desc' }, take: 10 },
+          },
+        },
+        evidences: { orderBy: { dateFound: 'desc' } },
+        decisionMakers: { include: { decisionMaker: true } },
+      },
+    });
+    if (!lead) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+    this.ensureCanReadLead(user, lead);
+
+    const now = Date.now();
+    const staleCutoff = now - 90 * 24 * 60 * 60 * 1000;
+    const freshEvidences = lead.evidences.filter((e) =>
+      e.expiresAt ? e.expiresAt.getTime() >= now : e.dateFound.getTime() >= staleCutoff,
+    );
+    const verifiedDms = lead.decisionMakers.filter(
+      (l) => l.decisionMaker.emailStatus === 'VERIFIED' || l.decisionMaker.emailStatus === 'LIKELY_VALID',
+    );
+
+    const rawBreakdown = (lead.scoringBreakdown ?? {}) as Record<string, number>;
+    const factors = [
+      {
+        factor: 'Company Fit',
+        score: rawBreakdown.businessFit ?? 0,
+        detail: [lead.company.industry, lead.company.city, lead.company.companySize].filter(Boolean).join(' • ') || 'Incomplete firmographics',
+      },
+      {
+        factor: 'Evidence Quality',
+        score: rawBreakdown.dataConfidence ?? rawBreakdown.needEvidence ?? 0,
+        detail: `${lead.evidences.length} evidence record(s), ${lead.company.signals.length} signal(s)`,
+      },
+      {
+        factor: 'Freshness',
+        score: rawBreakdown.freshness ?? (freshEvidences.length > 0 ? 85 : 35),
+        detail: `${freshEvidences.length} fresh vs ${lead.evidences.length - freshEvidences.length} stale`,
+      },
+      {
+        factor: 'DM Reachability',
+        score: rawBreakdown.contactAvailability ?? rawBreakdown.dmAvailability ?? 0,
+        detail: `${lead.decisionMakers.length} DM(s), ${verifiedDms.length} verified email(s)`,
+      },
+    ];
+
+    return {
+      leadId: lead.id,
+      leadScore: lead.leadScore,
+      leadCategory: lead.leadCategory,
+      status: lead.status,
+      whyThisCompany: lead.whyThisCompany,
+      factors,
+      evidences: lead.evidences.map((e) => ({
+        id: e.id,
+        signal: e.signal,
+        signalType: e.signalType,
+        sourceUrl: e.sourceUrl,
+        sourceType: e.sourceType,
+        dateFound: e.dateFound,
+        isStale: e.expiresAt ? e.expiresAt.getTime() < now : e.dateFound.getTime() < staleCutoff,
+      })),
+    };
+  }
+
+  async resolveReview(
+    user: AuthUser,
+    id: string,
+    dto: ResolveLeadReviewDto,
+    meta?: RequestMeta,
+  ) {
+    this.ensureCanManageLeads(user);
+
+    const existing = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+    });
+    if (!existing) {
+      throw new NotFoundException(`Lead ${id} not found`);
+    }
+
+    const note = dto.resolutionNote?.trim();
+    if (!note || note.length < 3) {
+      throw new BadRequestException('resolutionNote is required');
+    }
+
+    const nextStatus =
+      dto.decision === 'APPROVE'
+        ? LeadStatus.APPROVED
+        : dto.decision === 'DISCARD'
+          ? LeadStatus.LOST
+          : LeadStatus.DISCOVERED;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const lead = await tx.lead.update({
+        where: { id },
+        data: {
+          status: nextStatus,
+          reviewedAt: new Date(),
+          ...(dto.decision === 'APPROVE' ? { approvedById: user.id } : {}),
+        },
+      });
+      await tx.leadNote.create({
+        data: {
+          leadId: id,
+          userId: user.id,
+          noteType: NoteType.SYSTEM,
+          content: `Review resolved (${dto.decision}): ${note}`,
+        },
+      });
+      return lead;
+    });
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'LEAD_REVIEW_RESOLVED',
+      entityType: 'Lead',
+      entityId: id,
+      previousValue: { status: existing.status },
+      newValue: { status: updated.status, decision: dto.decision, resolutionNote: note },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return updated;
+  }
+}

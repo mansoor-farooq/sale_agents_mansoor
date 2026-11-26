@@ -1,0 +1,125 @@
+import { Mail, Phone, MessageSquare, ExternalLink, UserCheck, AlertTriangle } from 'lucide-react';
+import type { DecisionMakerItem } from '@/lib/types';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+
+export function DecisionMakerCard({
+  dm,
+  priority,
+  relevance,
+  onVerify,
+}: {
+  dm: DecisionMakerItem;
+  priority?: number;
+  relevance?: string | null;
+  onVerify?: (id: string) => void;
+}) {
+  const emailBadgeClass =
+    dm.emailStatus === 'VERIFIED'
+      ? 'bg-emerald-100 text-emerald-800'
+      : dm.emailStatus === 'LIKELY_VALID'
+        ? 'bg-amber-100 text-amber-800'
+        : dm.emailStatus === 'INVALID'
+          ? 'bg-red-100 text-red-800'
+          : 'bg-slate-100 text-slate-700';
+
+  const isFallback = !dm.fullName;
+
+  return (
+    <Card className="h-full flex flex-col">
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <CardTitle className="text-base">
+              {dm.fullName || 'Fallback Contact Route'}
+            </CardTitle>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {dm.jobTitle || 'Role Unverified'}
+              {dm.department ? ` • ${dm.department}` : ''}
+            </p>
+          </div>
+          {priority && <Badge variant="secondary">DM #{priority}</Badge>}
+        </div>
+        {relevance && (
+          <p className="text-xs text-primary/90 mt-1">{relevance}</p>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-2.5 text-xs flex-1">
+        {isFallback && (
+          <div className="flex items-center gap-1.5 rounded bg-amber-50 p-2 text-amber-800">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>No named DM verified — using official company contact route</span>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            <Mail className="h-3.5 w-3.5" />
+            <span className="truncate text-foreground">
+              {dm.businessEmail || 'NOT FOUND'}
+            </span>
+          </span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${emailBadgeClass}`}>
+            {dm.emailStatus}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 text-muted-foreground">
+          <Phone className="h-3.5 w-3.5" />
+          <span className="text-foreground">
+            {dm.workPhone || dm.businessMobile || 'NOT FOUND'}
+          </span>
+          <Badge variant="outline" className="ml-auto text-[10px]">
+            {dm.phoneSource}
+          </Badge>
+        </div>
+
+        {dm.whatsappBusiness && (
+          <div className="flex items-center gap-1.5 text-muted-foreground">
+            <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
+            <span className="text-foreground">WhatsApp: {dm.whatsappBusiness}</span>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between pt-2 border-t text-muted-foreground">
+          <span>{dm.sourceType || 'Source'}</span>
+          <div className="flex items-center gap-2">
+            {dm.linkedinUrl && (
+              <a
+                href={dm.linkedinUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                LinkedIn <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+            {dm.sourceUrl && (
+              <a
+                href={dm.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                Source <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
+        </div>
+
+        {onVerify && dm.personStatus !== 'VERIFIED' && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="w-full mt-2 gap-1.5"
+            onClick={() => onVerify(dm.id)}
+          >
+            <UserCheck className="h-3.5 w-3.5" />
+            Mark Verified
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

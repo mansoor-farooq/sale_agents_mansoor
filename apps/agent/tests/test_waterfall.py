@@ -1,0 +1,97 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+
+import openpyxl
+
+from models.company import EnrichedCompany, RawCompany
+from models.enums import DiscoveryMode
+from sources.layer_b_fbr import assess_fbr_invoicing_need, parse_fbr_atl_xlsx
+from sources.layer_c_chambers import import_directory_rows
+from sources.layer_f_social import analyze_ordering_method
+from sources.layer_h_jobs import map_job_text_to_signals
+from sources.waterfall import SourceWaterfall
+from tools.cache_manager import CACHE_TTL_DAYS, CacheManager
+from tools.query_builder import QueryBuilder
+from tools.rate_limiter import RateLimiter
+
+
+def test_cache_manager_ttls_and_refresh_check():
+    assert CACHE_TTL_DAYS["company_profile"] == 30
+    assert CACHE_TTL_DAYS["email_verification"] == 75
+    assert CACHE_TTL_DAYS["fbr_atl"] == 7
+    assert CACHE_TTL_DAYS["search_results"] == 3
+
+    cache = CacheManager(redis_url="redis://127.0.0.1:59999")
+    cache.set("search_results", "k1", {"hits": 2})
+    assert cache.get("search_results", "k1") == {"hits": 2}
+
+    fresh = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+    stale = (datetime.now(timezone.utc) - timedelta(days=35)).isoformat()
+    assert CacheManager.should_refresh_company(fresh) is False
+    assert CacheManager.should_refresh_company(stale) is True
+    assert CacheManager.should_refresh_company(None) is True
+
+
+def test_rate_limiter_in_memory_acquire():
+    rl = RateLimiter(redis_url="redis://127.0.0.1:59999")
+    asyncio.run(rl.acquire("serper", rpm=60))
+
+
+def test_query_builder_pakistan_hubs():
+    qb = QueryBuilder()
+    queries = qb.discovery_queries(industry="Pharmaceuticals", city="Karachi", area="Korangi")
+    assert any("Korangi" in q and "Karachi" in q for q in queries)
+    job_queries = qb.job_intent_queries("Indus Care", "Karachi")
+    assert any("rozee.pk" in q for q in job_queries)
+
+
+def test_fbr_xlsx_parser_and_need_assessment():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["NTN", "Business Name", "ATL Status", "STRN"])
+    ws.append(["4128903-4", "Indus Care Pharma", "ACTIVE", "3277876123456"])
+    buf = BytesIO()
+    wb.save(buf)
+
+    rows = parse_fbr_atl_xlsx(buf.getvalue())
+    assert len(rows) == 1
+    assert rows[0].ntn == "4128903-4"
+    assert rows[0].is_sales_tax_registered is True
+
+    sig = assess_fbr_invoicing_need(rows[0], EnrichedCompany(name="Indus Care Pharma", source_url="https://indus.pk"))
+    assert sig is not None
+    assert sig.service == "FBR_INVOICING"
+    assert sig.signal_type == "TAX_REGISTRY"
+
+
+def test_social_ordering_and_job_signal_map():
+    assert analyze_ordering_method("DM to order or WhatsApp 0300-1234567") == "MANUAL_DM_WHATSAPP"
+    assert analyze_ordering_method("Shop now add to cart online") == "WEBSITE_ECOMMERCE"
+
+    sigs = map_job_text_to_signals(
+        "Looking for FBR e-invoicing and Warehouse Manager",
+        source_url="https://www.rozee.pk/job/999",
+    )
+    services = {s.service for s in sigs}
+    assert "FBR_INVOICING" in services
+    assert "WMS" in services
+    assert all(s.signal_type == "JOB_POSTING_SPECIFIC" for s in sigs)
+
+
+def test_waterfall_source_import_and_enrichment():
+    imported = import_directory_rows(
+        [{"name": "Korangi Logistics Pvt Ltd", "city": "Karachi", "phone": "0300-8241901"}]
+    )
+    assert len(imported) == 1
+    assert imported[0].main_phone == "+923008241901"
+
+    wf = SourceWaterfall()
+    discovered = asyncio.run(
+        wf.discover_companies(
+            DiscoveryMode.SOURCE_IMPORT,
+            {"import_rows": [{"name": "Korangi Logistics", "city": "Karachi"}], "limit": 5},
+        )
+    )
+    assert len(discovered) == 1
+    assert isinstance(discovered[0], RawCompany)
