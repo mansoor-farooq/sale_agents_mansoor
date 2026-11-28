@@ -8,6 +8,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   Min,
   MinLength,
@@ -24,6 +25,10 @@ export type AuditCategory =
 export type AuditResult = 'SUCCESS' | 'FAILURE' | 'DENIED';
 
 export class QueryAuditDto {
+  @IsOptional()
+  @IsUUID()
+  orgId?: string;
+
   @IsOptional()
   @IsString()
   search?: string;

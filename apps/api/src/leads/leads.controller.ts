@@ -15,6 +15,7 @@ import {
 import { UserRole } from '@prisma/client';
 import { Request, Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   AssignLeadDto,
@@ -30,6 +31,7 @@ import {
 import { LeadsService, RequestMeta } from './leads.service';
 
 @Controller('leads')
+@RequireModule('leads')
 @Roles(
   UserRole.SUPER_ADMIN,
   UserRole.SALES_MANAGER,
@@ -54,6 +56,7 @@ export class LeadsController {
   }
 
   @Get('review-queue')
+  @RequireModule('leads', 'review-queue')
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER)
   getReviewQueue(@CurrentUser() user: AuthUser) {
     return this.leadsService.getReviewQueue(user);
@@ -104,6 +107,7 @@ export class LeadsController {
   }
 
   @Post('bulk-approve')
+  @RequireModule('leads', 'review-queue')
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER)
   bulkApprove(
@@ -136,6 +140,7 @@ export class LeadsController {
   }
 
   @Post(':id/resolve-review')
+  @RequireModule('leads', 'review-queue')
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER)
   resolveReview(
@@ -159,6 +164,7 @@ export class LeadsController {
   }
 
   @Post(':id/approve')
+  @RequireModule('leads', 'review-queue')
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER)
   approve(
@@ -198,7 +204,7 @@ export class LeadsController {
   }
 
   @Get(':id/audit')
-  @Roles(UserRole.SUPER_ADMIN)
+  @Roles(UserRole.PLATFORM_ADMIN)
   getAudit(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.leadsService.getAudit(user, id);
   }

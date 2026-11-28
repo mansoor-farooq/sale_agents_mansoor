@@ -55,41 +55,56 @@ async def verify_email(
     if cached is not None:
         return cached
 
-    api_key = settings.ZEROBOUNCE_API_KEY.strip()
-    if api_key:
+    zb_keys = [
+        k.strip()
+        for k in (
+            settings.ZEROBOUNCE_API_KEY,
+            settings.ZEROBOUNCE_API_KEY_FALLBACK,
+        )
+        if k and k.strip()
+    ]
+    if zb_keys:
         rl = rate_limiter or RateLimiter()
-        await rl.acquire("zerobounce", settings.ZEROBOUNCE_REQUESTS_PER_MINUTE)
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.get(
-                    "https://api.zerobounce.net/v2/validate",
-                    params={"api_key": api_key, "email": normalized},
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                zb_status = str(data.get("status", "")).lower()
-                mapped = {
-                    "valid": EmailStatus.VERIFIED.value,
-                    "catch-all": EmailStatus.CATCH_ALL.value,
-                    "invalid": EmailStatus.INVALID.value,
-                    "spamtrap": EmailStatus.INVALID.value,
-                    "abuse": EmailStatus.INVALID.value,
-                    "do_not_mail": EmailStatus.INVALID.value,
-                    "unknown": EmailStatus.UNVERIFIED.value,
-                }.get(zb_status, EmailStatus.UNVERIFIED.value)
+        for idx, api_key in enumerate(zb_keys):
+            await rl.acquire("zerobounce", settings.ZEROBOUNCE_REQUESTS_PER_MINUTE)
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.get(
+                        "https://api.zerobounce.net/v2/validate",
+                        params={"api_key": api_key, "email": normalized},
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    if data.get("error"):
+                        raise RuntimeError(str(data["error"]))
+                    zb_status = str(data.get("status", "")).lower()
+                    mapped = {
+                        "valid": EmailStatus.VERIFIED.value,
+                        "catch-all": EmailStatus.CATCH_ALL.value,
+                        "invalid": EmailStatus.INVALID.value,
+                        "spamtrap": EmailStatus.INVALID.value,
+                        "abuse": EmailStatus.INVALID.value,
+                        "do_not_mail": EmailStatus.INVALID.value,
+                        "unknown": EmailStatus.UNVERIFIED.value,
+                    }.get(zb_status, EmailStatus.UNVERIFIED.value)
 
-                result = {
-                    "email": normalized,
-                    "status": mapped,
-                    "sub_status": data.get("sub_status") or zb_status,
-                    "mx_found": bool(data.get("mx_found", True)),
-                    "provider": "zerobounce",
-                    "checked_at": now_iso,
-                }
-                cache_mgr.set("email_verification", normalized, result)
-                return result
-        except Exception as exc:
-            logger.warning("zerobounce_verification_failed", email=normalized, error=str(exc))
+                    result = {
+                        "email": normalized,
+                        "status": mapped,
+                        "sub_status": data.get("sub_status") or zb_status,
+                        "mx_found": bool(data.get("mx_found", True)),
+                        "provider": "zerobounce",
+                        "checked_at": now_iso,
+                    }
+                    cache_mgr.set("email_verification", normalized, result)
+                    return result
+            except Exception as exc:
+                logger.warning(
+                    "zerobounce_verification_failed",
+                    email=normalized,
+                    key_index=idx,
+                    error=str(exc),
+                )
 
     domain = normalized.split("@", 1)[1]
     mx_found, reason = _check_mx_sync(domain)

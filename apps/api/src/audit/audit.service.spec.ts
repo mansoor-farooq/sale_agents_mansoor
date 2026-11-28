@@ -6,14 +6,15 @@ import { AuditService, sanitizeAuditValue } from './audit.service';
 describe('AuditService (Super Admin Audit Center)', () => {
   const orgId = '11111111-1111-1111-1111-111111111111';
   const superAdmin: AuthUser = {
-    id: 'super-1',
-    email: 'super@infotech.com.pk',
-    name: 'Tariq Mahmood',
-    role: 'SUPER_ADMIN',
+    id: 'platform-1',
+    email: 'superadmin@infotech.com.pk',
+    name: 'Platform Super Admin',
+    role: 'PLATFORM_ADMIN',
     orgId,
     isActive: true,
   };
   const nonAdmins: AuthUser[] = [
+    { ...superAdmin, id: 'co-1', role: 'SUPER_ADMIN' },
     { ...superAdmin, id: 'mgr-1', role: 'SALES_MANAGER' },
     { ...superAdmin, id: 'res-1', role: 'RESEARCHER' },
     { ...superAdmin, id: 'rep-1', role: 'SALES_REP' },
@@ -29,6 +30,7 @@ describe('AuditService (Super Admin Audit Center)', () => {
         count: jest.fn().mockResolvedValue(0),
         deleteMany: jest.fn().mockResolvedValue({ count: 3 }),
       },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
       systemSetting: {
         findUnique: jest.fn().mockResolvedValue(null),
         upsert: jest.fn().mockResolvedValue({ updatedAt: new Date() }),
@@ -150,6 +152,26 @@ describe('AuditService (Super Admin Audit Center)', () => {
         data: expect.objectContaining({ action: 'AUDIT_EXPORTED' }),
       }),
     );
+  });
+
+  it('lets Platform Super Admin query audit events across tenants and filter one tenant', async () => {
+    const prisma = createMockPrisma();
+    const service = new AuditService(prisma as unknown as PrismaService);
+
+    await service.findAll(superAdmin, {});
+    expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { AND: [] } }),
+    );
+
+    await service.findAll(superAdmin, { orgId: '22222222-2222-2222-2222-222222222222' });
+    expect(prisma.auditLog.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { AND: [{ orgId: '22222222-2222-2222-2222-222222222222' }] },
+      }),
+    );
+
+    await service.getAuditUsers(superAdmin);
+    expect(prisma.user.findMany).toHaveBeenCalled();
   });
 
   it('validates retention bounds and sets app.audit_retention_purge during transaction purge', async () => {

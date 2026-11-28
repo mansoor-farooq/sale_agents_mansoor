@@ -21,7 +21,7 @@ export default function PipelinePage() {
   }
 
   const canMove = Boolean(
-    user && ['SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'].includes(user.role),
+    user && ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'].includes(user.role),
   );
 
   return (

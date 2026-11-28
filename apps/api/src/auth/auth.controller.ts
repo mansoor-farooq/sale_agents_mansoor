@@ -14,6 +14,7 @@ import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@prisma/client';
 import { Request, Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { AllowPasswordChangeRequired } from '../common/decorators/allow-password-change.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AuthService, RequestMeta } from './auth.service';
@@ -157,6 +158,7 @@ export class AuthController {
   }
 
   @Post('change-password')
+  @AllowPasswordChangeRequired()
   @HttpCode(HttpStatus.OK)
   async changePassword(
     @CurrentUser() user: AuthUser,
@@ -210,6 +212,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @AllowPasswordChangeRequired()
   @HttpCode(HttpStatus.OK)
   async logout(
     @CurrentUser() user: AuthUser,
@@ -239,6 +242,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @AllowPasswordChangeRequired()
   async getMe(@CurrentUser() user: AuthUser) {
     return this.authService.getMe(user.id);
   }

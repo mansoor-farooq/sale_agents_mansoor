@@ -26,9 +26,20 @@ class DecisionMakerFinderAgent(BaseAgent):
     def _extract_from_team_snippets(
         snippets: list[str],
         company_id: str | None,
+        preferred_roles: list[str] | None = None,
     ) -> list[RawDecisionMaker]:
         found: list[RawDecisionMaker] = []
         seen_names: set[str] = set()
+        custom_roles = [str(role).strip() for role in (preferred_roles or []) if str(role).strip()]
+        role_pattern = ROLE_PATTERN
+        if custom_roles:
+            role_options = sorted(set(custom_roles), key=len, reverse=True)
+            role_pattern = re.compile(
+                r"([A-Z][a-z]+\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s*(?:-|–|,|\(|is)\s*("
+                + "|".join(re.escape(role) for role in role_options)
+                + r")\b",
+                re.IGNORECASE,
+            )
         for entry in snippets:
             if "::" in entry:
                 src_url, text = entry.split("::", 1)
@@ -37,7 +48,7 @@ class DecisionMakerFinderAgent(BaseAgent):
                 continue
             if not src_url:
                 continue
-            for match in ROLE_PATTERN.finditer(text):
+            for match in role_pattern.finditer(text):
                 full_name = match.group(1).strip()
                 job_title = match.group(2).strip()
                 norm = normalize_name(full_name)
@@ -70,10 +81,16 @@ class DecisionMakerFinderAgent(BaseAgent):
             comp_id = comp.get("id")
             raw_data = comp.get("raw_data") or {}
             candidates: list[RawDecisionMaker] = []
+            service_opportunities = (state.get("opportunities_by_company") or {}).get(key, [])
+            preferred_roles = [
+                str(role)
+                for opportunity in service_opportunities
+                for role in (opportunity.get("dm_roles") or [])
+            ]
 
             # 1. Website leadership/team pages
             team_snippets = raw_data.get("website_team_snippets") or []
-            candidates.extend(self._extract_from_team_snippets(team_snippets, comp_id))
+            candidates.extend(self._extract_from_team_snippets(team_snippets, comp_id, preferred_roles))
 
             # 2. Chamber representative
             rep = raw_data.get("chamber_representative")

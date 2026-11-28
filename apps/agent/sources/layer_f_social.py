@@ -75,8 +75,9 @@ class SocialBusinessSource(BaseSource):
         ig_url = company.instagram_url if is_public_business_page(company.instagram_url or "") else None
 
         if not fb_url and not ig_url:
-            for q in self.query_builder.social_business_queries(company.name, company.city):
-                hits = await self.search_source.search(q, num=3)
+            country = getattr(company, "country", None) or "Pakistan"
+            for q in self.query_builder.social_business_queries(company.name, company.city, country):
+                hits = await self.search_source.search(q, num=3, country_code=country)
                 for hit in hits:
                     link = hit.get("link", "")
                     if not is_public_business_page(link):

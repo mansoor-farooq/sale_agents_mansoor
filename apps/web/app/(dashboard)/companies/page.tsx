@@ -64,7 +64,7 @@ export default function CompaniesPage() {
   }
 
   const canImport =
-    user && ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'].includes(user.role);
+    user && ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'].includes(user.role);
 
   if (user?.role === 'READ_ONLY') {
     return (

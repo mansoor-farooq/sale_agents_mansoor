@@ -112,5 +112,13 @@ describe('Auth Security Boundaries', () => {
       );
       expect(guard.canActivate(context)).toBe(true);
     });
+
+    it('does not treat Platform Super Admin as a Company Admin on tenant routes', () => {
+      const { guard, context } = createContext(
+        { id: 'platform-1', role: UserRole.PLATFORM_ADMIN, isActive: true },
+        [UserRole.SUPER_ADMIN],
+      );
+      expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    });
   });
 });

@@ -17,6 +17,7 @@ describe('AuthService', () => {
     user: {
       findUnique: jest.Mock;
       findFirst: jest.Mock;
+      findMany: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
     };
@@ -48,6 +49,7 @@ describe('AuthService', () => {
       user: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
+        findMany: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -114,6 +116,8 @@ describe('AuthService', () => {
         role: UserRole.SALES_REP,
         orgId: mockOrg.id,
         isActive: true,
+        mustChangePassword: false,
+        enabledModules: undefined,
       });
       expect(result.accessToken).toBe('mock-access-token');
       expect(result.refreshToken).toBe('mock-refresh-token');
@@ -158,7 +162,7 @@ describe('AuthService', () => {
   describe('login', () => {
     it('validates password, updates lastLoginAt, logs USER_LOGIN, and returns tokens', async () => {
       const passwordHash = await bcrypt.hash('Sales123!', 10);
-      prisma.user.findFirst.mockResolvedValue({
+      prisma.user.findMany.mockResolvedValue([{
         id: 'user-1',
         email: 'sales@infotech.com.pk',
         name: 'Hamza Khan',
@@ -167,7 +171,7 @@ describe('AuthService', () => {
         isActive: true,
         passwordHash,
         org: mockOrg,
-      });
+      }]);
       prisma.user.update.mockResolvedValue({});
 
       const result = await service.login({
@@ -196,7 +200,7 @@ describe('AuthService', () => {
 
     it('rejects invalid password with UnauthorizedException, updates no lastLoginAt, and records USER_LOGIN_FAILED', async () => {
       const passwordHash = await bcrypt.hash('Sales123!', 10);
-      prisma.user.findFirst.mockResolvedValue({
+      prisma.user.findMany.mockResolvedValue([{
         id: 'user-1',
         email: 'sales@infotech.com.pk',
         name: 'Hamza Khan',
@@ -206,7 +210,7 @@ describe('AuthService', () => {
         mfaEnabled: false,
         passwordHash,
         org: mockOrg,
-      });
+      }]);
 
       await expect(
         service.login({ email: 'sales@infotech.com.pk', password: 'WrongPassword!' }),
@@ -221,7 +225,7 @@ describe('AuthService', () => {
 
     it('rejects inactive user with UnauthorizedException', async () => {
       const passwordHash = await bcrypt.hash('Sales123!', 10);
-      prisma.user.findFirst.mockResolvedValue({
+      prisma.user.findMany.mockResolvedValue([{
         id: 'user-1',
         email: 'sales@infotech.com.pk',
         name: 'Hamza Khan',
@@ -230,11 +234,24 @@ describe('AuthService', () => {
         isActive: false,
         passwordHash,
         org: mockOrg,
-      });
+      }]);
 
       await expect(
         service.login({ email: 'sales@infotech.com.pk', password: 'Sales123!' }),
       ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('requires an organization slug when the same email exists in multiple tenants', async () => {
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'one', orgId: mockOrg.id },
+        { id: 'two', orgId: '22222222-2222-2222-2222-222222222222' },
+      ]);
+
+      await expect(
+        service.login({ email: 'same@company.com', password: 'Password123!' }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.auditLog.create).toHaveBeenCalledTimes(2);
     });
   });
 

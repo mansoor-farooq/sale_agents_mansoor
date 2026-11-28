@@ -2,10 +2,12 @@ import { AuthUser } from '@infa/shared-types';
 import { Controller, Get } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { AnalyticsService } from './analytics.service';
 
 @Controller('analytics')
+@RequireModule('analytics')
 @Roles(
   UserRole.SUPER_ADMIN,
   UserRole.SALES_MANAGER,

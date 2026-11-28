@@ -112,10 +112,15 @@ export interface MfaChallengeResponse {
 
 export const api = {
   // Auth & MFA
-  login(email: string, password: string, totpCode?: string) {
+  login(email: string, password: string, totpCode?: string, orgSlug?: string) {
     return request<LoginResponse | MfaChallengeResponse>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify(totpCode ? { email, password, totpCode } : { email, password }),
+      body: JSON.stringify({
+        email,
+        password,
+        ...(totpCode ? { totpCode } : {}),
+        ...(orgSlug ? { orgSlug } : {}),
+      }),
     });
   },
   verifyMfaLogin(challengeToken: string, totpCode: string) {
@@ -336,6 +341,50 @@ export const api = {
     });
   },
 
+  // Platform Organizations (PLATFORM_ADMIN only)
+  getOrganizations() {
+    return request<import('./types').OrganizationRecord[]>('/api/organizations');
+  },
+  createOrganization(data: {
+    name: string;
+    slug?: string;
+    market?: 'PAKISTAN' | 'INTERNATIONAL';
+    customServices?: string;
+    enabledModules?: string[];
+    adminName?: string;
+    adminEmail?: string;
+    adminPassword?: string;
+  }) {
+    return request<{ org: import('./types').OrganizationRecord; orgAdmin: unknown }>(
+      '/api/organizations',
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      },
+    );
+  },
+  updateOrganization(
+    id: string,
+    data: { name?: string; isActive?: boolean; enabledModules?: string[] },
+  ) {
+    return request<import('./types').OrganizationRecord>(`/api/organizations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+  createOrganizationAdmin(
+    orgId: string,
+    data: { name: string; email: string; password: string },
+  ) {
+    return request<{ id: string; email: string; name: string; role: string }>(
+      `/api/organizations/${orgId}/admins`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      },
+    );
+  },
+
   // Companies
   getCompanies(params: Record<string, string | number | boolean | undefined | null> = {}) {
     return request<PaginatedResponse<CompanyRecord>>(`/api/companies${toQueryString(params)}`);
@@ -412,6 +461,25 @@ export const api = {
   },
   getCampaigns(params: Record<string, string | number | boolean | undefined | null> = {}) {
     return request<PaginatedResponse<CampaignRecord>>(`/api/campaigns${toQueryString(params)}`);
+  },
+  getCampaign(id: string) {
+    return request<
+      CampaignRecord & {
+        discoveredCompanies?: Array<{
+          id: string;
+          name: string;
+          domain: string | null;
+          website: string | null;
+          city: string | null;
+          industry: string | null;
+          primarySource: string;
+          sourceUrls: string[];
+          bestScore: number;
+          leadCount: number;
+        }>;
+        sourcesUsed?: Array<{ sourceCode: string; count: number }>;
+      }
+    >(`/api/campaigns/${id}`);
   },
   createCampaign(data: {
     name: string;
@@ -617,6 +685,15 @@ export const api = {
   getAuditOverview() {
     return request<AuditOverviewResponse>('/api/audit/overview');
   },
+  getAuditUsers() {
+    return request<Array<{
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      org: { id: string; name: string; slug: string };
+    }>>('/api/audit/users');
+  },
   getAuditLogs(params: Record<string, string | number | boolean | undefined | null> = {}) {
     return request<PaginatedResponse<AuditLogItem>>(`/api/audit${toQueryString(params)}`);
   },
@@ -641,6 +718,7 @@ export const api = {
     result?: string;
     fromDate?: string;
     toDate?: string;
+    orgId?: string;
   }): Promise<{ blob: Blob; filename: string }> {
     const res = await fetch(`${getApiBase()}/api/audit/export`, {
       method: 'POST',

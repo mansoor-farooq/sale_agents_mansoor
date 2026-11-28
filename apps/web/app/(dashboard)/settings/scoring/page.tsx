@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 export default function ScoringSettingsPage() {
   const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
-  const isAdmin = user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'PLATFORM_ADMIN';
 
   const scoringQuery = useQuery({
     queryKey: ['settings', 'scoring'],

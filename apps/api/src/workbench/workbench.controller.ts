@@ -13,6 +13,7 @@ import {
 import { UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   CreateDealDto,
@@ -24,6 +25,7 @@ import {
 import { WorkbenchService } from './workbench.service';
 
 @Controller('workbench')
+@RequireModule('workbench')
 @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.SALES_REP)
 export class WorkbenchController {
   constructor(private readonly workbenchService: WorkbenchService) {}
@@ -62,6 +64,7 @@ export class WorkbenchController {
   }
 
   @Post('deals')
+  @RequireModule('workbench', 'pipeline')
   createDeal(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateDealDto,
@@ -71,6 +74,7 @@ export class WorkbenchController {
   }
 
   @Patch('deals/:id')
+  @RequireModule('workbench', 'pipeline')
   updateDeal(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

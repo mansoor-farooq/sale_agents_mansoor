@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkPlus, CheckCircle2, Eye, Plus, Radio, Sparkles, Trash2 } from 'lucide-react';
@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { useCampaigns, useCreateCampaign } from '@/hooks/useCampaign';
 import { useAgentSocket } from '@/hooks/useSocket';
-import type { CampaignRecord, IcpMatchPreviewResponse, SavedIcpItem } from '@/lib/types';
+import type { CampaignRecord, IcpMatchPreviewResponse, SavedIcpItem, ServiceConfigItem } from '@/lib/types';
 import { CampaignCard } from '@/components/campaigns/CampaignCard';
 import { AgentProgressBar } from '@/components/campaigns/AgentProgressBar';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +24,16 @@ function splitCsv(val: string): string[] {
     .filter(Boolean);
 }
 
+function serviceKeywordsFor(service: ServiceConfigItem | undefined): string[] {
+  const values: unknown[] = [];
+  if (Array.isArray(service?.signals)) values.push(...service.signals);
+  if (service?.qualificationRules && typeof service.qualificationRules === 'object') {
+    const keywords = (service.qualificationRules as { keywords?: unknown }).keywords;
+    if (Array.isArray(keywords)) values.push(...keywords);
+  }
+  return Array.from(new Set([...values, service?.description].filter((value): value is string => typeof value === 'string' && Boolean(value.trim())).map((value) => value.trim())));
+}
+
 export default function CampaignsPage() {
   const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
@@ -31,9 +41,10 @@ export default function CampaignsPage() {
   const [name, setName] = useState('');
   const [mode, setMode] = useState('INDUSTRY_DISCOVERY');
   const [city, setCity] = useState('Karachi');
+  const [country, setCountry] = useState('Pakistan');
   const [area, setArea] = useState('SITE');
   const [industry, setIndustry] = useState('Pharmaceuticals');
-  const [service, setService] = useState('FBR_INVOICING');
+  const [service, setService] = useState('');
   const [companySize, setCompanySize] = useState('');
   const [businessType, setBusinessType] = useState('');
   const [technologies, setTechnologies] = useState('');
@@ -46,6 +57,17 @@ export default function CampaignsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const campaignsQuery = useCampaigns();
+  const servicesQuery = useQuery({
+    queryKey: ['settings', 'services'],
+    queryFn: api.getServicesSettings,
+  });
+  const activeServices = (servicesQuery.data ?? []).filter((item) => item.isActive);
+  const selectedService = activeServices.find((item) => item.code === service) ?? activeServices[0];
+  const campaignDetailQuery = useQuery({
+    queryKey: ['campaign', selectedCampaign?.id],
+    queryFn: () => api.getCampaign(selectedCampaign!.id),
+    enabled: Boolean(selectedCampaign?.id),
+  });
   const icpsQuery = useQuery({
     queryKey: ['icps'],
     queryFn: api.getIcps,
@@ -53,6 +75,10 @@ export default function CampaignsPage() {
   });
   const createMutation = useCreateCampaign();
   const socketState = useAgentSocket(selectedCampaign?.id);
+
+  useEffect(() => {
+    if (!service && activeServices.length > 0) setService(activeServices[0].code);
+  }, [activeServices, service]);
 
   const saveIcpMutation = useMutation({
     mutationFn: () =>
@@ -65,7 +91,7 @@ export default function CampaignsPage() {
         businessTypes: splitCsv(businessType),
         technologies: splitCsv(technologies),
         buyingSignals: splitCsv(buyingSignals),
-        targetServices: service ? [service] : [],
+        targetServices: selectedService ? [selectedService.code] : [],
         discoveryMode: mode,
       }),
     onSuccess: (icp) => {
@@ -98,7 +124,10 @@ export default function CampaignsPage() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['campaigns'] }),
   });
 
-  const canManage = user?.role === 'SUPER_ADMIN' || user?.role === 'SALES_MANAGER';
+  const canManage =
+    user?.role === 'PLATFORM_ADMIN' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'SALES_MANAGER';
   const canAuthorIcp = canManage || user?.role === 'RESEARCHER';
 
   if (user?.role === 'READ_ONLY') {
@@ -136,9 +165,12 @@ export default function CampaignsPage() {
         ...(selectedIcpId ? { icpId: selectedIcpId } : {}),
         config: {
           city,
+          country,
           area,
           industry,
-          service,
+          service: selectedService?.code ?? '',
+          service_focus: selectedService?.name ?? '',
+          serviceKeywords: serviceKeywordsFor(selectedService),
           companySizes: splitCsv(companySize),
           businessTypes: splitCsv(businessType),
           technologies: splitCsv(technologies),
@@ -149,12 +181,18 @@ export default function CampaignsPage() {
       },
       {
         onSuccess: (created) => {
+          const payload = created as unknown as {
+            campaign?: CampaignRecord;
+            agentDispatchWarning?: string | null;
+          } & CampaignRecord;
+          const createdCampaign = payload.campaign ?? payload;
+          const warning = payload.agentDispatchWarning;
           setName('');
-          setSelectedCampaign(created);
+          setSelectedCampaign(createdCampaign);
           setNotice(
-            created.agentDispatchWarning
-              ? `Campaign created (${created.status}). Note: ${created.agentDispatchWarning}`
-              : `Campaign "${created.name}" created and dispatched.`,
+            warning
+              ? `Campaign "${createdCampaign.name}" created (${createdCampaign.status}). Note: ${warning}`
+              : `Campaign "${createdCampaign.name}" created and dispatched.`,
           );
         },
       },
@@ -239,25 +277,34 @@ export default function CampaignsPage() {
                 <Label>Service Focus</Label>
                 <select
                   className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
-                  value={service}
+                  value={selectedService?.code ?? ''}
                   onChange={(e) => setService(e.target.value)}
+                  disabled={servicesQuery.isLoading || activeServices.length === 0}
                 >
-                  {[
-                    'FBR_INVOICING',
-                    'ECOMMERCE',
-                    'WMS',
-                    'ORDER_BOOKING',
-                    'ERP_INTEGRATION',
-                    'WEBSITE_DEV',
-                    'MOBILE_APP',
-                    'CLOUD_INFRA',
-                    'CUSTOM_SOFTWARE',
-                  ].map((s) => (
-                    <option key={s} value={s}>
-                      {s}
+                  {activeServices.map((item) => (
+                    <option key={item.id} value={item.code}>
+                      {item.name}
                     </option>
                   ))}
                 </select>
+                {activeServices.length === 0 && (
+                  <p className="text-xs text-destructive">Add and enable at least one service in Settings → Services.</p>
+                )}
+              </div>
+              <div className="space-y-1">
+                <Label>Country / Market</Label>
+                <Input
+                  value={country}
+                  onChange={(e) => {
+                    const nextCountry = e.target.value;
+                    setCountry(nextCountry);
+                    if (nextCountry.trim().toLowerCase() !== 'pakistan') {
+                      if (city.trim().toLowerCase() === 'karachi') setCity('');
+                      if (area.trim().toLowerCase() === 'site') setArea('');
+                    }
+                  }}
+                  placeholder="Pakistan, United Arab Emirates"
+                />
               </div>
               <div className="space-y-1">
                 <Label>City / Geography</Label>
@@ -298,7 +345,7 @@ export default function CampaignsPage() {
                 <Input value={buyingSignals} onChange={(e) => setBuyingSignals(e.target.value)} placeholder="HIRING, TECH_CHANGE" />
               </div>
               <div className="md:col-span-4 flex flex-wrap items-center gap-2 pt-1">
-                <Button type="submit" disabled={createMutation.isPending}>
+                <Button type="submit" disabled={createMutation.isPending || servicesQuery.isLoading || activeServices.length === 0}>
                   <Plus className="mr-1.5 h-4 w-4" /> Launch Campaign
                 </Button>
                 {canAuthorIcp && (
@@ -463,9 +510,65 @@ export default function CampaignsPage() {
                   failed={selectedCampaign.totalFailed}
                   total={Number(selectedCampaign.config?.maxCompanies || 50)}
                 />
-                <pre className="rounded bg-muted p-2 text-[11px] overflow-auto">
-                  {JSON.stringify(selectedCampaign.config, null, 2)}
-                </pre>
+                {(campaignDetailQuery.data?.sourcesUsed?.length ?? 0) > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-semibold text-[11px] text-muted-foreground uppercase">
+                      Sources Used
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {campaignDetailQuery.data!.sourcesUsed!.map((src) => (
+                        <Badge key={src.sourceCode} variant="secondary" className="text-[10px]">
+                          {src.sourceCode} ({src.count})
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {(campaignDetailQuery.data?.discoveredCompanies?.length ?? 0) > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="font-semibold text-[11px] text-muted-foreground uppercase">
+                      Discovered Companies ({campaignDetailQuery.data!.discoveredCompanies!.length})
+                    </p>
+                    <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                      {campaignDetailQuery.data!.discoveredCompanies!.map((comp) => (
+                        <div key={comp.id} className="rounded border p-2 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <Link
+                              href={`/companies/${comp.id}`}
+                              className="font-semibold text-primary hover:underline truncate"
+                            >
+                              {comp.name}
+                            </Link>
+                            <Badge variant="outline" className="text-[10px] shrink-0">
+                              Score {Math.round(comp.bestScore)}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                            <span className="truncate">{comp.domain || comp.city || comp.primarySource}</span>
+                            {(comp.website || comp.sourceUrls[0]) && (
+                              <a
+                                href={comp.website || comp.sourceUrls[0]}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-blue-600 hover:underline shrink-0"
+                              >
+                                Source ↗
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <details className="text-[11px]">
+                  <summary className="cursor-pointer text-muted-foreground font-medium">
+                    Target Config
+                  </summary>
+                  <pre className="mt-1 rounded bg-muted p-2 overflow-auto">
+                    {JSON.stringify(selectedCampaign.config, null, 2)}
+                  </pre>
+                </details>
               </>
             ) : (
               <p className="text-muted-foreground">

@@ -25,7 +25,7 @@ import {
 } from './dto/audit.dto';
 
 @Controller('audit')
-@Roles(UserRole.SUPER_ADMIN)
+@Roles(UserRole.PLATFORM_ADMIN)
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
@@ -46,6 +46,11 @@ export class AuditController {
   @Get('overview')
   getOverview(@CurrentUser() user: AuthUser, @Req() req: Request) {
     return this.auditService.getOverview(user, this.extractMeta(req));
+  }
+
+  @Get('users')
+  getAuditUsers(@CurrentUser() user: AuthUser) {
+    return this.auditService.getAuditUsers(user);
   }
 
   @Get('retention')

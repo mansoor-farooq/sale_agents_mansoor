@@ -8,6 +8,8 @@ import { AuthModule } from './auth/auth.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
 import { ForbiddenAuditFilter } from './common/filters/forbidden-audit.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { ModuleAccessGuard } from './common/guards/module-access.guard';
+import { PasswordChangeGuard } from './common/guards/password-change.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
 import { CompaniesModule } from './companies/companies.module';
@@ -18,6 +20,7 @@ import { ExportModule } from './export/export.module';
 import { HealthController } from './health/health.controller';
 import { IcpsModule } from './icps/icps.module';
 import { LeadsModule } from './leads/leads.module';
+import { OrganizationsModule } from './organizations/organizations.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SettingsModule } from './settings/settings.module';
 import { UsersModule } from './users/users.module';
@@ -44,6 +47,7 @@ import { WorkbenchModule } from './workbench/workbench.module';
     IcpsModule,
     WaterfallsModule,
     WorkbenchModule,
+    OrganizationsModule,
     SettingsModule,
     UsersModule,
   ],
@@ -55,7 +59,15 @@ import { WorkbenchModule } from './workbench/workbench.module';
     },
     {
       provide: APP_GUARD,
+      useClass: PasswordChangeGuard,
+    },
+    {
+      provide: APP_GUARD,
       useClass: RolesGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ModuleAccessGuard,
     },
     {
       provide: APP_INTERCEPTOR,

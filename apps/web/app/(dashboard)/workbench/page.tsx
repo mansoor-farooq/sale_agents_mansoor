@@ -47,8 +47,11 @@ export default function SalesWorkbenchPage() {
   const [supValue, setSupValue] = useState('');
   const [supReason, setSupReason] = useState('OPT_OUT');
 
-  const canAccess = user && ['SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'].includes(user.role);
-  const canManage = user?.role === 'SUPER_ADMIN' || user?.role === 'SALES_MANAGER';
+  const canAccess = user && ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'].includes(user.role);
+  const canManage =
+    user?.role === 'PLATFORM_ADMIN' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'SALES_MANAGER';
 
   const workbenchQuery = useQuery({
     queryKey: ['workbench', repFilter],
@@ -219,7 +222,7 @@ export default function SalesWorkbenchPage() {
           >
             <option value="">All Team Reps</option>
             {(usersQuery.data?.items ?? [])
-              .filter((u) => ['SALES_REP', 'SALES_MANAGER', 'SUPER_ADMIN'].includes(u.role))
+              .filter((u) => ['SALES_REP', 'SALES_MANAGER', 'SUPER_ADMIN', 'PLATFORM_ADMIN'].includes(u.role))
               .map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name} ({u.role})

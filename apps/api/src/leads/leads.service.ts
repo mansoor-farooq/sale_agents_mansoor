@@ -63,6 +63,7 @@ export class LeadsService {
   private ensureCanManageLeads(user: AuthUser): void {
     this.ensureCanAccessLeads(user);
     if (
+      user.role !== UserRole.PLATFORM_ADMIN &&
       user.role !== UserRole.SUPER_ADMIN &&
       user.role !== UserRole.SALES_MANAGER
     ) {
@@ -111,6 +112,9 @@ export class LeadsService {
     }
 
     const companyFilter: Prisma.CompanyWhereInput = {};
+    if (query.country) {
+      companyFilter.country = { contains: query.country.trim(), mode: 'insensitive' };
+    }
     if (query.city) companyFilter.city = { equals: query.city.trim(), mode: 'insensitive' };
     if (query.area) companyFilter.area = { contains: query.area.trim(), mode: 'insensitive' };
     if (query.province) {
@@ -567,12 +571,12 @@ export class LeadsService {
   }
 
   async getAudit(user: AuthUser, id: string) {
-    if (user.role !== UserRole.SUPER_ADMIN) {
-      throw new ForbiddenException('Only SUPER_ADMIN can view lead audit trails');
+    if (user.role !== UserRole.PLATFORM_ADMIN) {
+      throw new ForbiddenException('Only PLATFORM_ADMIN can view audit trails');
     }
 
     const lead = await this.prisma.lead.findFirst({
-      where: { id, orgId: user.orgId },
+      where: { id },
       select: { id: true, assignedToId: true },
     });
 
@@ -582,7 +586,6 @@ export class LeadsService {
 
     return this.prisma.auditLog.findMany({
       where: {
-        orgId: user.orgId,
         entityType: 'Lead',
         entityId: id,
       },

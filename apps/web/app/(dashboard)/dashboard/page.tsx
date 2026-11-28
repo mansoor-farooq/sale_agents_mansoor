@@ -83,7 +83,7 @@ export default function DashboardPage() {
   ];
 
   const canQuickEdit =
-    user && ['SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'].includes(user.role);
+    user && ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'].includes(user.role);
 
   return (
     <div className="space-y-6">

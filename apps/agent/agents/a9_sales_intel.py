@@ -26,12 +26,20 @@ class SalesIntelligenceAgent(BaseAgent):
         dms: list[dict[str, Any]],
         evidences: list[dict[str, Any]],
     ) -> SalesIntelligence:
+        opportunities = lead.get("service_opportunities") or []
+        service_names = {
+            str(item.get("service")): item.get("service_name")
+            for item in opportunities
+            if item.get("service") and item.get("service_name")
+        }
+        primary_code = lead.get("primary_service") or "Enterprise Software"
+        primary_service = service_names.get(primary_code, primary_code)
         if not evidences:
             msg = "Insufficient evidence to generate pitch"
             return SalesIntelligence(
                 salesIntelligenceSummary=msg,
                 whyThisCompany=msg,
-                whatToSell=lead.get("primary_service") or msg,
+                whatToSell=primary_service if primary_service != "Enterprise Software" else msg,
                 whoToContact=dms[0].get("full_name") or dms[0].get("job_title") if dms else msg,
                 recommendedOpeningPitch=msg,
                 evidence_count=0,
@@ -55,7 +63,6 @@ class SalesIntelligenceAgent(BaseAgent):
                 grounded_in_evidence=False,
             )
 
-        primary_service = lead.get("primary_service") or "Enterprise Software"
         company_name = company.get("name", "Target Company")
         who_parts = []
         for dm in dms[:2]:
@@ -67,7 +74,8 @@ class SalesIntelligenceAgent(BaseAgent):
         why_str = "; ".join(ev.get("signal", "") for ev in evidences[:3] if ev.get("signal"))
         what_str = primary_service
         if lead.get("secondary_service"):
-            what_str += f" + {lead['secondary_service']}"
+            secondary_code = lead["secondary_service"]
+            what_str += f" + {service_names.get(secondary_code, secondary_code)}"
 
         pitch_prompt = (
             f"Write a concise 2-sentence B2B opening pitch for {company_name} regarding {what_str}. "

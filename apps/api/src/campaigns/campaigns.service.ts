@@ -201,7 +201,83 @@ export class CampaignsService {
       throw new NotFoundException(`Campaign ${id} not found`);
     }
 
-    return campaign;
+    const campaignLeads = await this.prisma.lead.findMany({
+      where: { orgId: user.orgId, campaignId: id },
+      orderBy: { leadScore: 'desc' },
+      take: 30,
+      select: {
+        id: true,
+        status: true,
+        leadScore: true,
+        leadCategory: true,
+        company: {
+          select: {
+            id: true,
+            name: true,
+            domain: true,
+            website: true,
+            city: true,
+            industry: true,
+            primarySource: true,
+            sourceUrls: true,
+          },
+        },
+      },
+    });
+
+    const companyMap = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        domain: string | null;
+        website: string | null;
+        city: string | null;
+        industry: string | null;
+        primarySource: string;
+        sourceUrls: string[];
+        bestScore: number;
+        leadCount: number;
+      }
+    >();
+    const sourceCounts = new Map<string, number>();
+
+    for (const lead of campaignLeads) {
+      const c = lead.company;
+      if (!c) continue;
+      if (!companyMap.has(c.id)) {
+        const urls = Array.isArray(c.sourceUrls)
+          ? c.sourceUrls.map((u: unknown) => String(u))
+          : [];
+        const srcKey = c.primarySource ?? 'UNKNOWN';
+        companyMap.set(c.id, {
+          id: c.id,
+          name: c.name,
+          domain: c.domain,
+          website: c.website,
+          city: c.city,
+          industry: c.industry,
+          primarySource: srcKey,
+          sourceUrls: urls,
+          bestScore: Number(lead.leadScore ?? 0),
+          leadCount: 1,
+        });
+        sourceCounts.set(srcKey, (sourceCounts.get(srcKey) ?? 0) + 1);
+      } else {
+        const entry = companyMap.get(c.id)!;
+        entry.leadCount += 1;
+        entry.bestScore = Math.max(entry.bestScore, Number(lead.leadScore ?? 0));
+      }
+    }
+
+    return {
+      ...campaign,
+      discoveredCompanies: Array.from(companyMap.values()),
+      sourcesUsed: Array.from(sourceCounts.entries()).map(([sourceCode, count]) => ({
+        sourceCode,
+        count,
+      })),
+    };
   }
 
   async getProgress(user: AuthUser, id: string) {

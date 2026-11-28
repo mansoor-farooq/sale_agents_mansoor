@@ -3,6 +3,7 @@ import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   CreateWaterfallDto,
@@ -12,6 +13,7 @@ import {
 import { WaterfallsService } from './waterfalls.service';
 
 @Controller('waterfalls')
+@RequireModule('settings')
 @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER)
 export class WaterfallsController {
   constructor(private readonly waterfallsService: WaterfallsService) {}

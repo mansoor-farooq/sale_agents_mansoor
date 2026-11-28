@@ -1,4 +1,5 @@
 export type UserRole =
+  | 'PLATFORM_ADMIN'
   | 'SUPER_ADMIN'
   | 'SALES_MANAGER'
   | 'RESEARCHER'
@@ -27,6 +28,20 @@ export type LeadStatus =
 
 export type NeedStatus = 'CONFIRMED' | 'PROBABLE' | 'POSSIBLE' | 'UNKNOWN';
 
+export const TENANT_MODULES = [
+  'dashboard',
+  'workbench',
+  'leads',
+  'companies',
+  'campaigns',
+  'pipeline',
+  'review-queue',
+  'analytics',
+  'settings',
+] as const;
+
+export type TenantModule = (typeof TENANT_MODULES)[number];
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -34,6 +49,8 @@ export interface AuthUser {
   role: UserRole;
   orgId: string;
   isActive: boolean;
+  mustChangePassword?: boolean;
+  enabledModules?: string[];
 }
 
 export interface LeadSummary {

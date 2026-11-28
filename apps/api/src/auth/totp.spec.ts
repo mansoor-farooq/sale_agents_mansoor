@@ -49,6 +49,7 @@ describe('TOTP RFC 6238 & MFA / Password Change Flows', () => {
         user: {
           findFirst: jest.fn(),
           findUnique: jest.fn(),
+          findMany: jest.fn(),
           update: jest.fn().mockResolvedValue({}),
         },
         organization: {
@@ -129,13 +130,13 @@ describe('TOTP RFC 6238 & MFA / Password Change Flows', () => {
       expect(decryptAesGcm(savedMfaSecret)).toBe(setupRes.manualKey);
 
       // Login without totpCode returns challenge
-      prisma.user.findFirst.mockResolvedValue({
+      prisma.user.findMany.mockResolvedValue([{
         ...actor,
         passwordHash,
         mfaEnabled: true,
         mfaSecret: savedMfaSecret,
         org,
-      });
+      }]);
       const challenge = await service.login({
         email: actor.email,
         password: 'SuperAdmin123!',

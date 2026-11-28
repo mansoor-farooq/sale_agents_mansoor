@@ -8,7 +8,6 @@ import {
   PrismaClient,
   UserRole,
 } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
@@ -18,10 +17,7 @@ async function main() {
   // 1. Default Organization
   const org = await prisma.organization.upsert({
     where: { slug: 'infotech-solutions' },
-    update: {
-      name: 'InfoTech Solutions',
-      isActive: true,
-    },
+    update: {},
     create: {
       name: 'InfoTech Solutions',
       slug: 'infotech-solutions',
@@ -35,68 +31,7 @@ async function main() {
     },
   });
 
-  // 2. Seed 4 Users
-  const seedUsers: Array<{
-    email: string;
-    password: string;
-    name: string;
-    role: UserRole;
-  }> = [
-    {
-      email: 'super@infotech.com.pk',
-      password: 'SuperAdmin123!',
-      name: 'Tariq Mahmood',
-      role: UserRole.SUPER_ADMIN,
-    },
-    {
-      email: 'manager@infotech.com.pk',
-      password: 'Manager123!',
-      name: 'Ayesha Siddiqui',
-      role: UserRole.SALES_MANAGER,
-    },
-    {
-      email: 'researcher@infotech.com.pk',
-      password: 'Researcher123!',
-      name: 'Bilal Ahmed',
-      role: UserRole.RESEARCHER,
-    },
-    {
-      email: 'sales@infotech.com.pk',
-      password: 'Sales123!',
-      name: 'Hamza Khan',
-      role: UserRole.SALES_REP,
-    },
-  ];
-
-  const userMap = new Map<string, string>();
-  for (const u of seedUsers) {
-    const passwordHash = await bcrypt.hash(u.password, 12);
-    const user = await prisma.user.upsert({
-      where: {
-        email_orgId: {
-          email: u.email,
-          orgId: org.id,
-        },
-      },
-      update: {
-        name: u.name,
-        role: u.role,
-        passwordHash,
-        isActive: true,
-      },
-      create: {
-        orgId: org.id,
-        email: u.email,
-        name: u.name,
-        role: u.role,
-        passwordHash,
-        isActive: true,
-      },
-    });
-    userMap.set(u.email, user.id);
-  }
-
-  // 3. Seed 9 ServiceConfigs
+  // 2. Seed service configuration and sample prospects; never create or reset employee accounts.
   const serviceConfigs = [
     {
       code: 'FBR_INVOICING',
@@ -433,8 +368,12 @@ async function main() {
     },
   });
   // 6. Seed 5 Sample Companies in Karachi with DecisionMakers, Evidence, ServiceOpportunities, and Leads
-  const superAdminId = userMap.get('super@infotech.com.pk') ?? null;
-  const salesRepId = userMap.get('sales@infotech.com.pk') ?? null;
+  const companyAdmin = await prisma.user.findFirst({
+    where: { orgId: org.id, role: UserRole.SUPER_ADMIN },
+    select: { id: true },
+  });
+  const superAdminId = companyAdmin?.id ?? null;
+  const salesRepId: string | null = null;
 
   const sampleCompanies = [
     {

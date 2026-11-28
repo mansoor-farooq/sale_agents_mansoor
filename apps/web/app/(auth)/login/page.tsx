@@ -23,6 +23,7 @@ function LoginForm() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [orgSlug, setOrgSlug] = useState('');
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -37,13 +38,19 @@ function LoginForm() {
       if (challengeToken) {
         const verified = await api.verifyMfaLogin(challengeToken, totpCode.trim());
         setUser(verified.user);
-        const next = searchParams.get('next') || '/dashboard';
+        const defaultHome = verified.user.role === 'PLATFORM_ADMIN' ? '/organizations' : '/dashboard';
+        const next = searchParams.get('next') || defaultHome;
         router.replace(next);
         router.refresh();
         return;
       }
 
-      const result = await api.login(email.trim(), password);
+      const result = await api.login(
+        email.trim(),
+        password,
+        undefined,
+        orgSlug.trim() || undefined,
+      );
       if ('mfaRequired' in result && result.mfaRequired) {
         setChallengeToken(result.challengeToken);
         setTotpCode('');
@@ -52,7 +59,8 @@ function LoginForm() {
 
       if ('user' in result) {
         setUser(result.user);
-        const next = searchParams.get('next') || '/dashboard';
+        const defaultHome = result.user.role === 'PLATFORM_ADMIN' ? '/organizations' : '/dashboard';
+        const next = searchParams.get('next') || defaultHome;
         router.replace(next);
         router.refresh();
       }
@@ -83,7 +91,7 @@ function LoginForm() {
         <CardDescription>
           {challengeToken
             ? 'Enter the 6-digit code from your authenticator app'
-            : 'InfoTech Solutions — AI Sales Prospecting & Lead Intelligence'}
+            : 'Sign in to your company workspace'}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -101,13 +109,13 @@ function LoginForm() {
           {!challengeToken ? (
             <>
               <div className="space-y-2">
-                <Label htmlFor="email">Work Email</Label>
+                <Label htmlFor="email">Username or Work Email</Label>
                 <Input
                   id="email"
-                  type="email"
+                  type="text"
                   required
-                  autoComplete="email"
-                  placeholder="manager@infotech.com.pk"
+                  autoComplete="username"
+                  placeholder="superadmin@infotech.com.pk or user@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
@@ -124,6 +132,19 @@ function LoginForm() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="organization">Company workspace</Label>
+                <Input
+                  id="organization"
+                  autoComplete="organization"
+                  placeholder="infotech-solutions"
+                  value={orgSlug}
+                  onChange={(e) => setOrgSlug(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Enter the company slug if this email is registered with more than one company. Your session will stay within the selected company.
+                </p>
               </div>
             </>
           ) : (

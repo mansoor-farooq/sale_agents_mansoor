@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
-import type { AuditLogItem } from '@/lib/types';
+import { formatRoleLabel, type AuditLogItem } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -34,6 +34,7 @@ const CATEGORIES = [
 ] as const;
 
 const ROLES = [
+  'PLATFORM_ADMIN',
   'SUPER_ADMIN',
   'SALES_MANAGER',
   'RESEARCHER',
@@ -46,7 +47,7 @@ const RESULTS = ['SUCCESS', 'FAILURE', 'DENIED'] as const;
 function AuditCenterInner() {
   const user = useAuthStore((s) => s.user);
   const searchParams = useSearchParams();
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const isPlatformAdmin = user?.role === 'PLATFORM_ADMIN';
 
   const initialUserId = searchParams.get('userId') || '';
 
@@ -55,6 +56,7 @@ function AuditCenterInner() {
   );
   const [search, setSearch] = useState('');
   const [userId, setUserId] = useState(initialUserId);
+  const [orgId, setOrgId] = useState('');
   const [role, setRole] = useState('');
   const [category, setCategory] = useState('');
   const [entityType, setEntityType] = useState('');
@@ -66,7 +68,25 @@ function AuditCenterInner() {
   const [page, setPage] = useState(1);
 
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [groupByUser, setGroupByUser] = useState(true);
+  const [selectedUserGroup, setSelectedUserGroup] = useState<{
+    key: string;
+    name: string;
+    email: string;
+    role: string;
+    events: AuditLogItem[];
+  } | null>(null);
   const [showExportModal, setShowExportModal] = useState(false);
+
+  useEffect(() => {
+    const anyModalOpen = Boolean(selectedEventId || showExportModal || selectedUserGroup);
+    if (!anyModalOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [selectedEventId, showExportModal, selectedUserGroup]);
   const [exportFormat, setExportFormat] = useState<'csv' | 'json'>('csv');
   const [exportReason, setExportReason] = useState('');
   const [exportConfirmed, setExportConfirmed] = useState(false);
@@ -84,13 +104,18 @@ function AuditCenterInner() {
   const overviewQuery = useQuery({
     queryKey: ['audit', 'overview'],
     queryFn: api.getAuditOverview,
-    enabled: Boolean(isSuperAdmin),
+    enabled: Boolean(isPlatformAdmin),
   });
 
   const usersQuery = useQuery({
     queryKey: ['users', 'audit-filter'],
-    queryFn: api.getUsers,
-    enabled: Boolean(isSuperAdmin),
+    queryFn: api.getAuditUsers,
+    enabled: Boolean(isPlatformAdmin),
+  });
+  const organizationsQuery = useQuery({
+    queryKey: ['organizations', 'audit-filter'],
+    queryFn: api.getOrganizations,
+    enabled: Boolean(isPlatformAdmin),
   });
 
   const logsQuery = useQuery({
@@ -107,6 +132,7 @@ function AuditCenterInner() {
       result,
       fromDate,
       toDate,
+      orgId,
       page,
     ],
     queryFn: () =>
@@ -121,22 +147,23 @@ function AuditCenterInner() {
         result: result || undefined,
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
+        orgId: orgId || undefined,
         page,
         limit: 20,
       }),
-    enabled: Boolean(isSuperAdmin && tab === 'events'),
+    enabled: Boolean(isPlatformAdmin && tab === 'events'),
   });
 
   const timelineQuery = useQuery({
     queryKey: ['audit', 'timeline', userId, page],
     queryFn: () => api.getAuditUserTimeline(userId, page, 25),
-    enabled: Boolean(isSuperAdmin && tab === 'timeline' && userId),
+    enabled: Boolean(isPlatformAdmin && tab === 'timeline' && userId),
   });
 
   const detailQuery = useQuery({
     queryKey: ['audit', 'event', selectedEventId],
     queryFn: () => api.getAuditEvent(selectedEventId!),
-    enabled: Boolean(isSuperAdmin && selectedEventId),
+    enabled: Boolean(isPlatformAdmin && selectedEventId),
   });
 
   if (!user) {
@@ -147,14 +174,14 @@ function AuditCenterInner() {
     );
   }
 
-  if (!isSuperAdmin) {
+  if (!isPlatformAdmin) {
     return (
       <Card>
         <CardContent className="p-10 text-center space-y-3" role="alert">
           <Lock className="mx-auto h-10 w-10 text-destructive" />
-          <h2 className="text-xl font-bold">403 — Super Admin Access Required</h2>
+          <h2 className="text-xl font-bold">403 — Platform Super Admin Access Required</h2>
           <p className="text-sm text-muted-foreground max-w-md mx-auto">
-            The Security & Audit Center is strictly restricted to SUPER_ADMIN accounts.
+            The Security & Audit Center is restricted to Platform Super Admin accounts.
             Your role ({user.role}) is not permitted to view or export audit records.
           </p>
         </CardContent>
@@ -165,6 +192,7 @@ function AuditCenterInner() {
   function resetFilters() {
     setSearch('');
     setUserId('');
+    setOrgId('');
     setRole('');
     setCategory('');
     setEntityType('');
@@ -199,6 +227,7 @@ function AuditCenterInner() {
         result: result || undefined,
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
+        orgId: orgId || undefined,
       });
 
       const url = URL.createObjectURL(blob);
@@ -334,6 +363,16 @@ function AuditCenterInner() {
         >
           User Timeline
         </Button>
+        {tab === 'events' && (
+          <Button
+            size="sm"
+            variant={groupByUser ? 'secondary' : 'outline'}
+            onClick={() => setGroupByUser((v) => !v)}
+            className="ml-auto"
+          >
+            {groupByUser ? 'View: Grouped by User' : 'View: All Raw Events'}
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -353,6 +392,25 @@ function AuditCenterInner() {
             </div>
 
             <div className="space-y-1">
+              <Label htmlFor="audit-organization">Company</Label>
+              <select
+                id="audit-organization"
+                className="h-10 w-full rounded-md border border-input bg-background px-2 text-xs"
+                value={orgId}
+                onChange={(e) => {
+                  setOrgId(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All Companies and Platform</option>
+                {user?.orgId && <option value={user.orgId}>Platform HQ</option>}
+                {(organizationsQuery.data ?? []).map((org) => (
+                  <option key={org.id} value={org.id}>{org.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
               <Label htmlFor="audit-user">User</Label>
               <select
                 id="audit-user"
@@ -364,9 +422,9 @@ function AuditCenterInner() {
                 }}
               >
                 <option value="">All Users</option>
-                {(usersQuery.data?.items ?? []).map((u) => (
+                {(usersQuery.data ?? []).map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.name} ({u.role})
+                    {u.name} ({u.org.name} · {formatRoleLabel(u.role)})
                   </option>
                 ))}
               </select>
@@ -386,7 +444,7 @@ function AuditCenterInner() {
                 <option value="">All Roles</option>
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {r}
+                    {formatRoleLabel(r)}
                   </option>
                 ))}
               </select>
@@ -509,10 +567,90 @@ function AuditCenterInner() {
       ) : (
         <Card>
           <CardContent className="p-0 overflow-x-auto">
+            {tab === 'events' && groupByUser ? (
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/40 text-muted-foreground">
+                  <tr>
+                    <th className="p-3 font-medium">Latest Activity</th>
+                    <th className="p-3 font-medium">User / Actor</th>
+                    <th className="p-3 font-medium">Role</th>
+                    <th className="p-3 font-medium">Events</th>
+                    <th className="p-3 font-medium">Latest Action</th>
+                    <th className="p-3 font-medium">Result</th>
+                    <th className="p-3 font-medium">History</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from(
+                    items.reduce((map, log) => {
+                      const key = log.user?.id || 'SYSTEM';
+                      const existing = map.get(key);
+                      if (!existing) {
+                        map.set(key, {
+                          key,
+                          name: log.user?.name || 'System / Unauthenticated',
+                          email: log.user?.email || '—',
+                          role: String(log.actorRole || log.user?.role || 'SYSTEM'),
+                          events: [log],
+                        });
+                      } else {
+                        existing.events.push(log);
+                      }
+                      return map;
+                    }, new Map<string, { key: string; name: string; email: string; role: string; events: AuditLogItem[] }>()).values(),
+                  ).map((grp) => {
+                    const latest = grp.events[0];
+                    const resStatus = latest?.result || 'SUCCESS';
+                    return (
+                      <tr key={grp.key} className="border-b last:border-0 hover:bg-muted/20">
+                        <td className="p-3 whitespace-nowrap text-muted-foreground">
+                          {latest ? new Date(latest.createdAt).toLocaleString() : '—'}
+                        </td>
+                        <td className="p-3">
+                          <p className="font-semibold">{grp.name}</p>
+                          <p className="text-[10px] text-muted-foreground">{grp.email}</p>
+                        </td>
+                        <td className="p-3">
+                          <Badge variant="outline">{grp.role}</Badge>
+                        </td>
+                        <td className="p-3 font-semibold">{grp.events.length}</td>
+                        <td className="p-3 font-mono text-[11px]">
+                          {latest?.action || '—'}
+                          <span className="block text-[10px] text-muted-foreground font-sans">
+                            {latest?.category || 'GENERAL'} • {latest?.entityType}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <Badge
+                            variant={
+                              resStatus === 'DENIED' || resStatus === 'FAILURE'
+                                ? 'default'
+                                : 'secondary'
+                            }
+                          >
+                            {resStatus}
+                          </Badge>
+                        </td>
+                        <td className="p-3">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setSelectedUserGroup(grp)}
+                          >
+                            <Eye className="h-3.5 w-3.5 mr-1" /> View Detail ({grp.events.length})
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
             <table className="w-full text-left text-xs">
               <thead className="border-b bg-muted/40 text-muted-foreground">
                 <tr>
                   <th className="p-3 font-medium">Local Time</th>
+                  <th className="p-3 font-medium">Company</th>
                   <th className="p-3 font-medium">Actor</th>
                   <th className="p-3 font-medium">Category</th>
                   <th className="p-3 font-medium">Action</th>
@@ -530,10 +668,11 @@ function AuditCenterInner() {
                       <td className="p-3 whitespace-nowrap text-muted-foreground">
                         {new Date(log.createdAt).toLocaleString()}
                       </td>
+                      <td className="p-3">{log.org?.name || '—'}</td>
                       <td className="p-3">
                         <p className="font-semibold">{log.user?.name || 'System / Unauthenticated'}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          {log.actorRole || log.user?.role || 'SYSTEM'}
+                          {formatRoleLabel(log.actorRole || log.user?.role || 'SYSTEM')}
                         </p>
                       </td>
                       <td className="p-3">
@@ -574,6 +713,7 @@ function AuditCenterInner() {
                 })}
               </tbody>
             </table>
+            )}
 
             {activeQuery.isLoading && (
               <p className="p-6 text-center text-xs text-muted-foreground">
@@ -614,12 +754,88 @@ function AuditCenterInner() {
         </div>
       </div>
 
+      {selectedUserGroup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="User Audit History"
+          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+        >
+          <Card className="w-full max-w-4xl max-h-[85vh] flex flex-col shadow-xl">
+            <CardHeader className="flex flex-row items-start justify-between border-b pb-3 shrink-0">
+              <div>
+                <CardTitle className="text-base">
+                  {selectedUserGroup.name} — Complete Audit History
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  {selectedUserGroup.email} • {selectedUserGroup.role} • {selectedUserGroup.events.length} event(s)
+                </CardDescription>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Close user audit history"
+                onClick={() => setSelectedUserGroup(null)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="p-0 overflow-y-auto flex-1 text-xs">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/40 text-muted-foreground sticky top-0">
+                  <tr>
+                    <th className="p-3 font-medium">Time</th>
+                    <th className="p-3 font-medium">Category</th>
+                    <th className="p-3 font-medium">Action</th>
+                    <th className="p-3 font-medium">Target</th>
+                    <th className="p-3 font-medium">Result</th>
+                    <th className="p-3 font-medium">IP</th>
+                    <th className="p-3 font-medium">Payload</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedUserGroup.events.map((ev) => (
+                    <tr key={ev.id} className="border-b last:border-0 hover:bg-muted/20">
+                      <td className="p-3 whitespace-nowrap text-muted-foreground">
+                        {new Date(ev.createdAt).toLocaleString()}
+                      </td>
+                      <td className="p-3">
+                        <Badge variant="outline">{ev.category || 'GENERAL'}</Badge>
+                      </td>
+                      <td className="p-3 font-mono text-[11px]">{ev.action}</td>
+                      <td className="p-3">
+                        {ev.entityType} ({ev.entityId.slice(0, 8)}…)
+                      </td>
+                      <td className="p-3">
+                        <Badge variant={ev.result === 'DENIED' || ev.result === 'FAILURE' ? 'default' : 'secondary'}>
+                          {ev.result || 'SUCCESS'}
+                        </Badge>
+                      </td>
+                      <td className="p-3 text-muted-foreground">{ev.ipAddress || '—'}</td>
+                      <td className="p-3">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setSelectedEventId(ev.id)}
+                        >
+                          <Eye className="h-3.5 w-3.5 mr-1" /> Inspect
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {selectedEventId && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Audit Event Detail"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
         >
           <Card className="w-full max-w-2xl max-h-[85vh] overflow-y-auto shadow-xl">
             <CardHeader className="flex flex-row items-start justify-between border-b pb-3">
@@ -717,7 +933,7 @@ function AuditCenterInner() {
           role="dialog"
           aria-modal="true"
           aria-label="Export Audit Records"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
         >
           <Card className="w-full max-w-md shadow-xl">
             <CardHeader className="flex flex-row items-start justify-between border-b pb-3">

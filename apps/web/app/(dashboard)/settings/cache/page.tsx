@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 export default function CacheSettingsPage() {
   const user = useAuthStore((s) => s.user);
-  const isAdmin = user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'PLATFORM_ADMIN';
   const [clearedMsg, setClearedMsg] = useState<string | null>(null);
 
   const cacheQuery = useQuery({

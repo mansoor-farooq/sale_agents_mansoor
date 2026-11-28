@@ -47,7 +47,7 @@ function healthBadgeClass(status?: string): string {
 export default function SourcesSettingsPage() {
   const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
-  const isAdmin = user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'PLATFORM_ADMIN';
 
   const [resumeTarget, setResumeTarget] = useState<SourceConfigItem | null>(null);
   const [resolutionNote, setResolutionNote] = useState('');

@@ -15,11 +15,13 @@ import { UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { AuditMeta } from '../audit/audit.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CreateUserDto, UpdateUserDto } from './dto/user.dto';
 import { UsersService } from './users.service';
 
 @Controller('users')
+@RequireModule('settings')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 

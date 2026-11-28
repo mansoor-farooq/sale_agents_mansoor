@@ -45,7 +45,9 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    if (!requiredRoles.includes(user.role as UserRole)) {
+    const hasRole = requiredRoles.includes(user.role as UserRole);
+
+    if (!hasRole) {
       throw new ForbiddenException('Insufficient permissions for this resource');
     }
 

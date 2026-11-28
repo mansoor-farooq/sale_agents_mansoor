@@ -23,6 +23,7 @@ from tools.cache_manager import CacheManager
 from tools.rate_limiter import RateLimiter
 from tools.source_guard import ACCESS_PAUSE_STATUSES, SourceGuard, is_source_runnable
 from tools.scraper import parse_retry_after_seconds
+from tools.query_builder import country_search_code
 
 logger = structlog.get_logger()
 
@@ -66,10 +67,17 @@ class SourceWaterfall:
         query_params: dict[str, Any],
         source_configs: list[dict[str, Any]] | None = None,
     ) -> list[RawCompany]:
-        limit = int(query_params.get("limit") or 20)
+        limit = int(
+            query_params.get("limit")
+            or query_params.get("maxCompanies")
+            or query_params.get("max_companies")
+            or 20
+        )
         discovered: list[RawCompany] = []
         guard = SourceGuard(org_id=query_params.get("org_id"))
         cfg_map = {s["code"]: s for s in (source_configs or []) if s.get("code")}
+        is_pakistan = country_search_code(query_params.get("country")) == "pk"
+        pakistan_only_discovery = {"LAYER_B_REGISTRIES", "LAYER_C_CHAMBERS"}
 
         if isinstance(query_params.get("seed_companies"), list):
             for item in query_params["seed_companies"]:
@@ -78,6 +86,9 @@ class SourceWaterfall:
         for source in self.layers_for_discovery_mode(mode):
             if len(discovered) >= limit:
                 break
+            if not is_pakistan and source.code in pakistan_only_discovery:
+                logger.info("waterfall_source_skipped", source=source.code, reason="country_not_supported")
+                continue
             if source.code in guard.paused_codes:
                 continue
             runnable, skip_reason = is_source_runnable(cfg_map.get(source.code))
@@ -122,6 +133,8 @@ class SourceWaterfall:
         all_signals: list[BusinessSignal] = []
         guard = SourceGuard(org_id=str((enriched.raw_data or {}).get("org_id") or "") or None)
         cfg_map = {s["code"]: s for s in (source_configs or []) if s.get("code")}
+        is_pakistan = country_search_code(enriched.country) == "pk"
+        pakistan_only_enrichment = {"LAYER_B_REGISTRIES", "LAYER_C_CHAMBERS", "LAYER_D_SECP"}
 
         enrichment_layers: list[BaseSource] = [
             self.layer_g,
@@ -132,6 +145,9 @@ class SourceWaterfall:
             self.layer_i,
         ]
         for layer in enrichment_layers:
+            if not is_pakistan and layer.code in pakistan_only_enrichment:
+                logger.info("waterfall_enrich_skipped", source=layer.code, reason="country_not_supported")
+                continue
             if active_source_codes is not None and layer.code not in active_source_codes:
                 continue
             if layer.code in guard.paused_codes:

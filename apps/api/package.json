@@ -13,7 +13,8 @@
     "test:watch": "jest --watch",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "db:bootstrap-admins": "tsx prisma/bootstrap-admins.ts"
   },
   "dependencies": {
     "@infa/shared-types": "workspace:*",

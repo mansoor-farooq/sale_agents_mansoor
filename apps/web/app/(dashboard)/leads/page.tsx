@@ -46,7 +46,14 @@ export default function LeadsPage() {
   };
 
   const leadsQuery = useLeads(queryParams);
-  const canManage = user?.role === 'SUPER_ADMIN' || user?.role === 'SALES_MANAGER';
+  const servicesQuery = useQuery({
+    queryKey: ['settings', 'services'],
+    queryFn: api.getServicesSettings,
+  });
+  const canManage =
+    user?.role === 'PLATFORM_ADMIN' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'SALES_MANAGER';
 
   const usersQuery = useQuery({
     queryKey: ['users', 'assignable'],
@@ -153,6 +160,7 @@ export default function LeadsPage() {
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         <LeadFilters
           filters={filters}
+          services={servicesQuery.data ?? []}
           onChange={(next) => {
             setFilters(next);
             setPage(1);

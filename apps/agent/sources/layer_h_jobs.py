@@ -94,8 +94,9 @@ class JobSignalsSource(BaseSource):
             signals.extend(map_job_text_to_signals(txt, source_url=url, source_type=self.code))
 
         if not signals:
-            for q in self.query_builder.job_intent_queries(company.name, company.city):
-                hits = await self.search_source.search(q, num=3)
+            country = getattr(company, "country", None) or "Pakistan"
+            for q in self.query_builder.job_intent_queries(company.name, company.city, country):
+                hits = await self.search_source.search(q, num=3, country_code=country)
                 for hit in hits:
                     link = hit.get("link", "")
                     txt = f"{hit.get('title', '')} {hit.get('snippet', '')}"

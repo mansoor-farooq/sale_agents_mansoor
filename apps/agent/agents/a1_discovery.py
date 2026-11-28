@@ -23,11 +23,28 @@ class DiscoveryAgent(BaseAgent):
     async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:
         mode = state.get("mode") or DiscoveryMode.INDUSTRY_DISCOVERY.value
         config = dict(state.get("config") or {})
+        raw_limit = config.get("limit") or config.get("maxCompanies") or config.get("max_companies")
+        def as_terms(value: Any) -> list[str]:
+            if isinstance(value, str):
+                return [term.strip() for term in value.split(",") if term.strip()]
+            if isinstance(value, (list, tuple, set)):
+                return [str(term).strip() for term in value if str(term).strip()]
+            return []
+
         query_params = {
             **config,
             "org_id": state.get("org_id"),
             "campaign_id": state.get("campaign_id"),
+            "country": config.get("country") or "Pakistan",
+            "service_focus": config.get("service_focus") or config.get("service") or "",
+            "keywords": list(dict.fromkeys([
+                *as_terms(config.get("keywords")),
+                *as_terms(config.get("serviceKeywords")),
+                *as_terms(config.get("buyingSignals")),
+            ])),
         }
+        if raw_limit:
+            query_params["limit"] = int(raw_limit)
         raw_list = await self.waterfall.discover_companies(
             mode=mode,
             query_params=query_params,

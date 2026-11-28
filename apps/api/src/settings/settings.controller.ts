@@ -12,6 +12,7 @@ import {
 import { UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   CreateServiceConfigDto,
@@ -24,6 +25,7 @@ import {
 import { SettingsService } from './settings.service';
 
 @Controller('settings')
+@RequireModule('settings')
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
 

@@ -13,6 +13,37 @@ PAKISTAN_INDUSTRIAL_HUBS: dict[str, list[str]] = {
     "sialkot": ["Sialkot Tannery Zone", "Sialkot Export Processing Zone"],
 }
 
+COUNTRY_SEARCH_CODES: dict[str, str] = {
+    "pakistan": "pk",
+    "united arab emirates": "ae",
+    "uae": "ae",
+    "saudi arabia": "sa",
+    "united kingdom": "gb",
+    "uk": "gb",
+    "great britain": "gb",
+    "united states": "us",
+    "usa": "us",
+    "canada": "ca",
+    "australia": "au",
+    "india": "in",
+    "bangladesh": "bd",
+    "qatar": "qa",
+    "kuwait": "kw",
+    "oman": "om",
+    "bahrain": "bh",
+    "singapore": "sg",
+    "malaysia": "my",
+    "turkey": "tr",
+    "south africa": "za",
+}
+
+
+def country_search_code(country: str | None) -> str | None:
+    value = (country or "").strip().lower()
+    if len(value) == 2 and value.isalpha():
+        return value
+    return COUNTRY_SEARCH_CODES.get(value)
+
 
 @dataclass
 class QueryBuilder:
@@ -27,26 +58,30 @@ class QueryBuilder:
         area: str | None = None,
         keywords: Iterable[str] | None = None,
         service_focus: str | None = None,
+        country: str | None = None,
     ) -> list[str]:
-        city_term = (city or "Karachi").strip()
+        country_term = (country or self.country).strip()
+        is_pakistan = country_search_code(country_term) == "pk"
+        city_term = (city or ("Karachi" if is_pakistan else "")).strip()
         ind_term = (industry or "manufacturing distribution").strip()
         queries: list[str] = []
 
-        if area:
-            queries.append(f'"{ind_term}" companies "{area}" "{city_term}" {self.country}')
+        if area and city_term:
+            queries.append(f'"{ind_term}" companies "{area}" "{city_term}" {country_term}')
         else:
-            hubs = PAKISTAN_INDUSTRIAL_HUBS.get(city_term.lower(), [])
-            queries.append(f'{ind_term} companies in {city_term} {self.country} contact website')
+            hubs = PAKISTAN_INDUSTRIAL_HUBS.get(city_term.lower(), []) if is_pakistan else []
+            location = f" in {city_term}" if city_term else ""
+            queries.append(f'{ind_term} companies{location} {country_term} contact website')
             for hub in hubs[:2]:
-                queries.append(f'{ind_term} "{hub}" {city_term} {self.country}')
+                queries.append(f'{ind_term} "{hub}" {city_term} {country_term}')
 
         if service_focus:
-            queries.append(f'{ind_term} {city_term} "{service_focus}" OR ERP OR distributor')
+            queries.append(f'{ind_term} {city_term} "{service_focus}" {country_term}')
 
         if keywords:
             kw_part = " ".join(str(k).strip() for k in keywords if str(k).strip())
             if kw_part:
-                queries.append(f'{ind_term} {city_term} {kw_part} {self.country}')
+                queries.append(f'{ind_term} {city_term} {kw_part} {country_term}')
 
         return list(dict.fromkeys(queries))
 
@@ -59,23 +94,42 @@ class QueryBuilder:
             f'"SITE Association of Industry" OR "KATI" {ind_term} {city_term}'.strip(),
         ]
 
-    def social_business_queries(self, company_name: str, city: str | None = None) -> list[str]:
-        city_term = (city or "Pakistan").strip()
+    def social_business_queries(
+        self,
+        company_name: str,
+        city: str | None = None,
+        country: str | None = None,
+    ) -> list[str]:
+        country_term = (country or self.country).strip()
+        city_term = (city or country_term).strip()
         return [
-            f'site:facebook.com "{company_name}" {city_term} official OR business',
-            f'site:instagram.com "{company_name}" {city_term}',
+            f'site:facebook.com "{company_name}" {city_term} {country_term} official OR business',
+            f'site:instagram.com "{company_name}" {city_term} {country_term}',
         ]
 
-    def job_intent_queries(self, company_name: str, city: str | None = None) -> list[str]:
+    def job_intent_queries(
+        self,
+        company_name: str,
+        city: str | None = None,
+        country: str | None = None,
+    ) -> list[str]:
+        country_term = (country or self.country).strip()
         city_term = (city or "").strip()
-        return [
-            f'site:rozee.pk "{company_name}" {city_term}'.strip(),
-            f'"{company_name}" hiring ERP OR SAP OR FBR OR "Order Booker" OR warehouse {city_term}'.strip(),
-        ]
+        location = " ".join(part for part in (city_term, country_term) if part)
+        queries = [f'"{company_name}" hiring ERP OR SAP OR finance OR sales OR warehouse {location}'.strip()]
+        if country_search_code(country_term) == "pk":
+            queries.insert(0, f'site:rozee.pk "{company_name}" {city_term}'.strip())
+        return queries
 
-    def dm_search_queries(self, company_name: str, domain: str | None = None) -> list[str]:
+    def dm_search_queries(
+        self,
+        company_name: str,
+        domain: str | None = None,
+        country: str | None = None,
+    ) -> list[str]:
+        country_term = (country or self.country).strip()
         queries = [
-            f'"{company_name}" CEO OR "Managing Director" OR CFO OR "IT Manager" Pakistan',
+            f'"{company_name}" CEO OR "Managing Director" OR CFO OR "IT Manager" {country_term}',
             f'site:linkedin.com/company "{company_name}"',
         ]
         if domain:

@@ -9,26 +9,25 @@ import { useAuthStore } from '@/stores/auth-store';
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
-  const canViewUsers = isSuperAdmin || user?.role === 'SALES_MANAGER';
-
-  const tabs = [
-    { href: '/settings/services', label: 'Services' },
-    { href: '/settings/sources', label: 'Sources' },
-    { href: '/settings/waterfalls', label: 'Waterfalls' },
-    { href: '/settings/scoring', label: 'Scoring' },
-    ...(canViewUsers ? [{ href: '/settings/users', label: 'Users' }] : []),
-    { href: '/settings/security', label: 'Security & MFA' },
-    { href: '/settings/cache', label: 'Cache' },
-    ...(isSuperAdmin ? [{ href: '/audit-center', label: 'Audit Center' }] : []),
+  const role = user?.role || '';
+  const allTabs = [
+    { href: '/settings/services', label: 'Services', roles: ['SUPER_ADMIN'] },
+    { href: '/settings/sources', label: 'Sources', roles: ['SUPER_ADMIN'] },
+    { href: '/settings/waterfalls', label: 'Waterfalls', roles: ['SUPER_ADMIN'] },
+    { href: '/settings/scoring', label: 'Scoring', roles: ['SUPER_ADMIN'] },
+    { href: '/settings/users', label: 'Users', roles: ['SUPER_ADMIN'] },
+    { href: '/settings/security', label: 'Security & MFA', roles: ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP', 'READ_ONLY'] },
+    { href: '/settings/cache', label: 'Cache', roles: ['SUPER_ADMIN'] },
+    { href: '/audit-center', label: 'Audit Center', roles: ['PLATFORM_ADMIN'] },
   ];
+  const tabs = allTabs.filter((t) => t.roles.includes(role));
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold tracking-tight">Settings</h2>
         <p className="text-sm text-muted-foreground">
-          Platform configuration, account security, MFA, and Super Admin controls
+          Company settings, account security, and platform audit controls
         </p>
       </div>
 

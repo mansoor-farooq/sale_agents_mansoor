@@ -20,11 +20,17 @@ class Settings(BaseSettings):
 
     # Search & Verification
     SERPER_API_KEY: str = ""
+    TAVILY_API_KEY: str = ""
     BRAVE_SEARCH_API_KEY: str = ""
     ZEROBOUNCE_API_KEY: str = ""
+    ZEROBOUNCE_API_KEY_FALLBACK: str = ""
 
     # B2B Data (optional)
     APOLLO_API_KEY: str = ""
+    APOLLO_API_KEY_FALLBACK: str = ""
+    PROSPEO_API_KEY: str = ""
+    CUFINDER_API_KEY: str = ""
+    DATAGAMA_API_KEY: str = ""
     HUNTER_API_KEY: str = ""
 
     # Internal NestJS API callback
@@ -37,6 +43,7 @@ class Settings(BaseSettings):
 
     # Rate limits (requests per minute)
     SERPER_REQUESTS_PER_MINUTE: int = 10
+    TAVILY_REQUESTS_PER_MINUTE: int = 20
     BRAVE_REQUESTS_PER_MINUTE: int = 10
     ZEROBOUNCE_REQUESTS_PER_MINUTE: int = 20
     LLM_REQUESTS_PER_MINUTE: int = 30

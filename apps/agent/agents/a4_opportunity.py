@@ -95,9 +95,25 @@ class ServiceOpportunityAgent(BaseAgent):
     ) -> ServiceOpportunity | None:
         code = service.get("code", "")
         name = service.get("name", code)
-        keywords = list(service.get("keywords") or [])
-        for sig_text in service.get("signals") or []:
-            keywords.extend(w.lower() for w in str(sig_text).split() if len(w) > 3)
+        rules = service.get("qualificationRules") or service.get("qualification_rules") or {}
+        configured_keywords = rules.get("keywords", []) if isinstance(rules, dict) else []
+        def as_terms(value: Any) -> list[str]:
+            if isinstance(value, str):
+                return [term.strip() for term in value.split(",") if term.strip()]
+            if isinstance(value, (list, tuple, set)):
+                return [str(term).strip() for term in value if str(term).strip()]
+            return []
+
+        keywords = [
+            str(value).strip().lower()
+            for value in [
+                *as_terms(service.get("keywords")),
+                *as_terms(configured_keywords),
+                *as_terms(service.get("signals")),
+            ]
+            if str(value).strip()
+        ]
+        keywords = list(dict.fromkeys(keywords))
 
         matched_evs: list[dict[str, Any]] = []
         for ev in evidences:
@@ -105,7 +121,7 @@ class ServiceOpportunityAgent(BaseAgent):
                 matched_evs.append(ev)
                 continue
             haystack = f"{ev.get('signal', '')} {ev.get('raw_text', '')}".lower()
-            if any(kw.lower() in haystack for kw in keywords):
+            if any(kw in haystack for kw in keywords):
                 matched_evs.append(ev)
 
         # Structural profile hints (still strictly derived from observed company attributes)
@@ -178,7 +194,13 @@ class ServiceOpportunityAgent(BaseAgent):
                 NeedStatus.UNKNOWN: 0,
             }
             opps.sort(key=lambda o: (status_rank[o.need_status], o.confidence), reverse=True)
-            serialized = [o.model_dump(mode="json") for o in opps]
+            service_by_code = {str(item.get("code")): item for item in service_configs}
+            serialized = []
+            for opportunity in opps:
+                item = opportunity.model_dump(mode="json")
+                service_config = service_by_code.get(opportunity.service, {})
+                item["dm_roles"] = list(service_config.get("dmRoles") or service_config.get("dm_roles") or [])
+                serialized.append(item)
             opportunities_by_company[key] = serialized
             flat_opportunities.extend(serialized)
 

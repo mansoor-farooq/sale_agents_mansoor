@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, MailCheck, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
-import type { UserRole } from '@/lib/types';
+import { formatRoleLabel, type UserRole } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -37,7 +37,8 @@ export default function UsersSettingsPage() {
     queryKey: ['users', 'list'],
     queryFn: api.getUsers,
     enabled:
-      currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'SALES_MANAGER',
+      currentUser?.role === 'SUPER_ADMIN' ||
+      currentUser?.role === 'SALES_MANAGER',
   });
 
   const detailsQuery = useQuery({
@@ -132,7 +133,7 @@ export default function UsersSettingsPage() {
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {r}
+                    {formatRoleLabel(r)}
                   </option>
                 ))}
               </select>
@@ -177,12 +178,12 @@ export default function UsersSettingsPage() {
                       >
                         {ROLES.map((r) => (
                           <option key={r} value={r}>
-                            {r}
+                            {formatRoleLabel(r)}
                           </option>
                         ))}
                       </select>
                     ) : (
-                      <Badge>{u.role}</Badge>
+                      <Badge>{formatRoleLabel(u.role)}</Badge>
                     )}
                   </td>
                   <td className="p-3">

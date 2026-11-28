@@ -145,8 +145,8 @@ export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
   private assertSuperAdmin(actor: AuthUser): void {
-    if (actor.role !== UserRole.SUPER_ADMIN) {
-      throw new ForbiddenException('Only SUPER_ADMIN can access the Audit Center');
+    if (actor.role !== UserRole.PLATFORM_ADMIN) {
+      throw new ForbiddenException('Only Platform Super Admin (PLATFORM_ADMIN) can view audit logs');
     }
   }
 
@@ -244,8 +244,9 @@ export class AuditService {
     });
   }
 
-  private buildWhere(orgId: string, query: QueryAuditDto): Prisma.AuditLogWhereInput {
-    const andConditions: Prisma.AuditLogWhereInput[] = [{ orgId }];
+  private buildWhere(orgId: string | null, query: QueryAuditDto): Prisma.AuditLogWhereInput {
+    const andConditions: Prisma.AuditLogWhereInput[] = orgId ? [{ orgId }] : [];
+    if (query.orgId) andConditions.push({ orgId: query.orgId });
 
     if (query.entityType) {
       andConditions.push({ entityType: query.entityType });
@@ -316,13 +317,12 @@ export class AuditService {
       auditAccessCount24h,
       recentRows,
     ] = await Promise.all([
-      this.prisma.auditLog.count({ where: { orgId: actor.orgId } }),
+      this.prisma.auditLog.count(),
       this.prisma.auditLog.count({
-        where: { orgId: actor.orgId, createdAt: { gte: since24h } },
+        where: { createdAt: { gte: since24h } },
       }),
       this.prisma.auditLog.count({
         where: {
-          orgId: actor.orgId,
           createdAt: { gte: since24h },
           OR: [
             { action: { startsWith: 'USER_LOGIN' } },
@@ -337,7 +337,6 @@ export class AuditService {
       }),
       this.prisma.auditLog.count({
         where: {
-          orgId: actor.orgId,
           createdAt: { gte: since24h },
           OR: [
             { action: 'ACCESS_DENIED' },
@@ -349,19 +348,19 @@ export class AuditService {
       }),
       this.prisma.auditLog.count({
         where: {
-          orgId: actor.orgId,
           createdAt: { gte: since24h },
           action: { startsWith: 'AUDIT_' },
         },
       }),
       this.prisma.auditLog.findMany({
-        where: { orgId: actor.orgId },
+        where: {},
         orderBy: { createdAt: 'desc' },
         take: 10,
         include: {
           user: {
             select: { id: true, name: true, email: true, role: true },
           },
+          org: { select: { id: true, name: true, slug: true } },
         },
       }),
     ]);
@@ -371,7 +370,7 @@ export class AuditService {
       userId: actor.id,
       action: 'AUDIT_OVERVIEW_VIEWED',
       entityType: 'AuditLog',
-      entityId: actor.orgId,
+      entityId: 'global',
       category: 'AUDIT_ACCESS',
       ipAddress: meta?.ipAddress,
       userAgent: meta?.userAgent,
@@ -388,13 +387,27 @@ export class AuditService {
     };
   }
 
+  async getAuditUsers(actor: AuthUser) {
+    this.assertSuperAdmin(actor);
+    return this.prisma.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        org: { select: { id: true, name: true, slug: true } },
+      },
+      orderBy: [{ org: { name: 'asc' } }, { name: 'asc' }],
+    });
+  }
+
   async findAll(actor: AuthUser, query: QueryAuditDto, meta?: AuditMeta) {
     this.assertSuperAdmin(actor);
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 25;
     const skip = (page - 1) * limit;
-    const where = this.buildWhere(actor.orgId, query);
+    const where = this.buildWhere(null, query);
 
     const [rows, total] = await Promise.all([
       this.prisma.auditLog.findMany({
@@ -411,6 +424,9 @@ export class AuditService {
               role: true,
             },
           },
+          org: {
+            select: { id: true, name: true, slug: true },
+          },
         },
       }),
       this.prisma.auditLog.count({ where }),
@@ -426,6 +442,7 @@ export class AuditService {
       newValue: {
         filters: sanitizeAuditValue({
           search: query.search,
+          orgId: query.orgId,
           entityType: query.entityType,
           entityId: query.entityId,
           userId: query.userId,
@@ -457,11 +474,12 @@ export class AuditService {
     this.assertSuperAdmin(actor);
 
     const event = await this.prisma.auditLog.findFirst({
-      where: { id, orgId: actor.orgId },
+      where: { id },
       include: {
         user: {
           select: { id: true, name: true, email: true, role: true },
         },
+        org: { select: { id: true, name: true, slug: true } },
       },
     });
 
@@ -497,7 +515,7 @@ export class AuditService {
     const skip = (page - 1) * limit;
 
     const where: Prisma.AuditLogWhereInput = {
-      orgId: actor.orgId,
+      ...this.buildWhere(null, query),
       OR: [{ userId }, { entityType: 'User', entityId: userId }],
     };
 
@@ -511,6 +529,7 @@ export class AuditService {
           user: {
             select: { id: true, name: true, email: true, role: true },
           },
+          org: { select: { id: true, name: true, slug: true } },
         },
       }),
       this.prisma.auditLog.count({ where }),
@@ -678,7 +697,7 @@ export class AuditService {
       throw new BadRequestException('Export reason (min 5 characters) is required');
     }
 
-    const where = this.buildWhere(actor.orgId, dto);
+    const where = this.buildWhere(null, dto);
     const rows = await this.prisma.auditLog.findMany({
       where,
       take: 5000,
@@ -687,6 +706,7 @@ export class AuditService {
         user: {
           select: { id: true, name: true, email: true, role: true },
         },
+        org: { select: { id: true, name: true, slug: true } },
       },
     });
 
@@ -706,6 +726,7 @@ export class AuditService {
         count: enriched.length,
         filters: sanitizeAuditValue({
           search: dto.search,
+          orgId: dto.orgId,
           entityType: dto.entityType,
           userId: dto.userId,
           role: dto.role,
@@ -732,6 +753,8 @@ export class AuditService {
     const headers = [
       'ID',
       'Timestamp',
+      'Organization ID',
+      'Organization',
       'Action',
       'Category',
       'Result',
@@ -752,6 +775,8 @@ export class AuditService {
         [
           item.id,
           new Date(item.createdAt).toISOString(),
+          item.org?.id ?? '',
+          item.org?.name ?? '',
           item.action,
           item.category,
           item.result,

@@ -12,11 +12,13 @@ import {
 import { UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CreateIcpDto, UpdateIcpDto } from './dto/icp.dto';
 import { IcpsService } from './icps.service';
 
 @Controller('icps')
+@RequireModule('campaigns')
 @Roles(
   UserRole.SUPER_ADMIN,
   UserRole.SALES_MANAGER,

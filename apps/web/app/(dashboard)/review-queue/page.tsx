@@ -18,8 +18,11 @@ export default function ReviewQueuePage() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const canAccess = user && ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'].includes(user.role);
-  const canManage = user?.role === 'SUPER_ADMIN' || user?.role === 'SALES_MANAGER';
+  const canAccess = user && ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'].includes(user.role);
+  const canManage =
+    user?.role === 'PLATFORM_ADMIN' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'SALES_MANAGER';
 
   const queueQuery = useQuery({
     queryKey: ['leads', 'review-queue'],

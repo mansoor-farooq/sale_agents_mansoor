@@ -14,16 +14,17 @@ import {
 import { UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CampaignsService } from './campaigns.service';
 import { CreateCampaignDto, QueryCampaignsDto } from './dto/campaign.dto';
 
 @Controller('campaigns')
+@RequireModule('campaigns')
 @Roles(
   UserRole.SUPER_ADMIN,
   UserRole.SALES_MANAGER,
   UserRole.RESEARCHER,
-  UserRole.SALES_REP,
 )
 export class CampaignsController {
   constructor(private readonly campaignsService: CampaignsService) {}

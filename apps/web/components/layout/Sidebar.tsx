@@ -16,22 +16,100 @@ import {
   KeyRound,
   Scale,
   Briefcase,
+  Building,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
+import { formatRoleLabel, isAdminRole } from '@/lib/types';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
-const BASE_NAV_ITEMS = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/leads', label: 'Leads', icon: Users },
-  { href: '/companies', label: 'Companies', icon: Building2 },
-  { href: '/campaigns', label: 'Campaigns', icon: Radar },
-  { href: '/pipeline', label: 'Pipeline', icon: Kanban },
-  { href: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { href: '/settings/security', label: 'Security', icon: KeyRound },
-  { href: '/settings', label: 'Settings', icon: Settings },
+const ALL_NAV_ITEMS = [
+  {
+    href: '/dashboard',
+    label: 'Dashboard',
+    moduleKey: 'dashboard',
+    icon: LayoutDashboard,
+    roles: ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP', 'READ_ONLY'],
+  },
+  {
+    href: '/workbench',
+    label: 'My Workbench',
+    moduleKey: 'workbench',
+    icon: Briefcase,
+    roles: ['SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'],
+  },
+  {
+    href: '/leads',
+    label: 'Leads',
+    moduleKey: 'leads',
+    icon: Users,
+    roles: ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP'],
+  },
+  {
+    href: '/companies',
+    label: 'Companies',
+    moduleKey: 'companies',
+    icon: Building2,
+    roles: ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP'],
+  },
+  {
+    href: '/campaigns',
+    label: 'Campaigns',
+    moduleKey: 'campaigns',
+    icon: Radar,
+    roles: ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'],
+  },
+  {
+    href: '/pipeline',
+    label: 'Pipeline',
+    moduleKey: 'pipeline',
+    icon: Kanban,
+    roles: ['SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'],
+  },
+  {
+    href: '/review-queue',
+    label: 'Review Queue',
+    moduleKey: 'review-queue',
+    icon: Scale,
+    roles: ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'],
+  },
+  {
+    href: '/analytics',
+    label: 'Analytics',
+    moduleKey: 'analytics',
+    icon: BarChart3,
+    roles: ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP', 'READ_ONLY'],
+  },
+  {
+    href: '/organizations',
+    label: 'Organizations',
+    moduleKey: null,
+    icon: Building,
+    roles: ['PLATFORM_ADMIN'],
+  },
+  {
+    href: '/audit-center',
+    label: 'Audit Center',
+    moduleKey: null,
+    icon: ShieldAlert,
+    roles: ['PLATFORM_ADMIN'],
+  },
+  {
+    href: '/settings/security',
+    label: 'Security',
+    moduleKey: null,
+    icon: KeyRound,
+    roles: ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP', 'READ_ONLY'],
+  },
+  {
+    href: '/settings',
+    label: 'Settings',
+    moduleKey: 'settings',
+    icon: Settings,
+    roles: ['SUPER_ADMIN'],
+  },
 ];
 
 export function Sidebar() {
@@ -39,19 +117,15 @@ export function Sidebar() {
   const router = useRouter();
   const { user, clear } = useAuthStore();
 
-  const canReview = user && ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'].includes(user.role);
-  const canWorkbench = user && ['SUPER_ADMIN', 'SALES_MANAGER', 'SALES_REP'].includes(user.role);
-  const navItems = [
-    BASE_NAV_ITEMS[0],
-    ...(canWorkbench ? [{ href: '/workbench', label: 'My Workbench', icon: Briefcase }] : []),
-    ...BASE_NAV_ITEMS.slice(1, 5),
-    ...(canReview ? [{ href: '/review-queue', label: 'Review Queue', icon: Scale }] : []),
-    ...BASE_NAV_ITEMS.slice(5, 6),
-    ...(user?.role === 'SUPER_ADMIN'
-      ? [{ href: '/audit-center', label: 'Audit Center', icon: ShieldAlert }]
-      : []),
-    ...BASE_NAV_ITEMS.slice(6),
-  ];
+  const role = user?.role || '';
+  const enabledModules = user?.enabledModules;
+  const navItems = ALL_NAV_ITEMS.filter((item) => {
+    if (!item.roles.includes(role)) return false;
+    if (role !== 'PLATFORM_ADMIN' && item.moduleKey) {
+      return Array.isArray(enabledModules) && enabledModules.includes(item.moduleKey);
+    }
+    return true;
+  });
 
   async function handleLogout() {
     try {
@@ -71,7 +145,9 @@ export function Sidebar() {
         </div>
         <div>
           <p className="text-sm font-bold tracking-tight">INFA Platform</p>
-          <p className="text-[11px] text-muted-foreground">InfoTech Solutions</p>
+          <p className="text-[11px] text-muted-foreground">
+            {role === 'PLATFORM_ADMIN' ? 'Platform HQ' : 'Tenant Workspace'}
+          </p>
         </div>
       </div>
 
@@ -109,7 +185,7 @@ export function Sidebar() {
             <p className="truncate text-[11px] text-muted-foreground">
               {user.email}
             </p>
-            <Badge className="mt-1.5 text-[10px]">{user.role}</Badge>
+            <Badge className="mt-1.5 text-[10px]">{formatRoleLabel(user.role)}</Badge>
           </div>
         )}
         <Button

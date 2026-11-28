@@ -34,7 +34,9 @@ export class RegisterDto {
 }
 
 export class LoginDto {
-  @IsEmail()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
   email!: string;
 
   @IsString()

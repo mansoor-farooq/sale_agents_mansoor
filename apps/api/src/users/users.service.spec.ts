@@ -96,6 +96,7 @@ describe('UsersService Security & RBAC', () => {
     });
 
     expect(created.email).toBe('newrep@infotech.com.pk');
+    expect(prisma.user.create.mock.calls[0][0].data.mustChangePassword).toBe(true);
     expect(prisma.systemSetting.upsert).not.toHaveBeenCalled();
 
     prisma.user.findFirst.mockResolvedValue({
@@ -124,6 +125,44 @@ describe('UsersService Security & RBAC', () => {
     expect(details._count.assignedLeads).toBe(2);
     expect((details as Record<string, unknown>).hasVaultedPassword).toBeUndefined();
     expect((details as Record<string, unknown>).passwordHash).toBeUndefined();
+  });
+
+  it('allows Company Admin to assign a Sales Manager role and rejects Platform role assignment', async () => {
+    const { prisma, auditService } = makeMockDeps();
+    const svc = new UsersService(prisma, auditService);
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.create.mockResolvedValue({
+      id: 'manager-2',
+      orgId: superAdmin.orgId,
+      email: 'manager2@infotech.com.pk',
+      name: 'Manager Two',
+      role: UserRole.SALES_MANAGER,
+      isActive: true,
+    });
+
+    await svc.create(superAdmin, {
+      email: 'manager2@infotech.com.pk',
+      name: 'Manager Two',
+      password: 'InitialPassword123!',
+      role: UserRole.SALES_MANAGER,
+    });
+    expect(prisma.user.create.mock.calls[0][0].data).toEqual(
+      expect.objectContaining({
+        orgId: superAdmin.orgId,
+        role: UserRole.SALES_MANAGER,
+        mustChangePassword: true,
+      }),
+    );
+
+    await expect(
+      svc.create(superAdmin, {
+        email: 'platform@infotech.com.pk',
+        name: 'Platform Role Attempt',
+        password: 'InitialPassword123!',
+        role: UserRole.PLATFORM_ADMIN,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.user.create).toHaveBeenCalledTimes(1);
   });
 
   it('allows SUPER_ADMIN to initiate recovery without returning token or password', async () => {

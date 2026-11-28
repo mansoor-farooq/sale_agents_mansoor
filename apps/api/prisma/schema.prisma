@@ -11,6 +11,7 @@ datasource db {
 }
 
 enum UserRole {
+  PLATFORM_ADMIN
   SUPER_ADMIN
   SALES_MANAGER
   RESEARCHER
@@ -114,13 +115,14 @@ enum NoteType {
 }
 
 model Organization {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  slug      String   @unique
-  settings  Json     @default("{}")
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String   @id @default(uuid()) @db.Uuid
+  name           String
+  slug           String   @unique
+  settings       Json     @default("{}")
+  enabledModules String[] @default(["dashboard", "workbench", "leads", "companies", "campaigns", "pipeline", "review-queue", "analytics", "settings"])
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   users               User[]
   campaigns           Campaign[]
@@ -149,6 +151,7 @@ model User {
   name                   String
   role                   UserRole  @default(SALES_REP)
   isActive               Boolean   @default(true)
+  mustChangePassword     Boolean   @default(false)
   lastLoginAt            DateTime?
   passwordResetToken     String?
   passwordResetExpiresAt DateTime?

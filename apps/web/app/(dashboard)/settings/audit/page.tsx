@@ -11,12 +11,12 @@ export default function LegacyAuditRedirectPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (user?.role === 'SUPER_ADMIN') {
+    if (user?.role === 'SUPER_ADMIN' || user?.role === 'PLATFORM_ADMIN') {
       router.replace('/audit-center');
     }
   }, [user, router]);
 
-  if (user && user.role !== 'SUPER_ADMIN') {
+  if (user && user.role !== 'SUPER_ADMIN' && user.role !== 'PLATFORM_ADMIN') {
     return (
       <Card>
         <CardContent className="p-8 text-center space-y-2">

@@ -310,8 +310,16 @@ describe('LeadsService RBAC & Workflows', () => {
       );
     });
 
-    it('forbids SALES_MANAGER from reading lead audit trail and allows SUPER_ADMIN', async () => {
+    it('restricts lead audit trails to Platform Super Admin across tenants', async () => {
+      const companyAdminUser: AuthUser = {
+        ...managerUser,
+        id: 'company-admin-1',
+        role: 'SUPER_ADMIN',
+      };
       await expect(service.getAudit(managerUser, 'lead-1')).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(service.getAudit(companyAdminUser, 'lead-1')).rejects.toThrow(
         ForbiddenException,
       );
       await expect(service.getAudit(researcherUser, 'lead-1')).rejects.toThrow(
@@ -328,14 +336,18 @@ describe('LeadsService RBAC & Workflows', () => {
         id: 'lead-1',
         assignedToId: null,
       });
-      const superAdminUser: AuthUser = {
+      const platformAdminUser: AuthUser = {
         ...managerUser,
-        id: 'super-1',
-        role: 'SUPER_ADMIN',
+        id: 'platform-1',
+        role: 'PLATFORM_ADMIN',
       };
-      const logs = await service.getAudit(superAdminUser, 'lead-1');
+      const logs = await service.getAudit(platformAdminUser, 'lead-1');
       expect(Array.isArray(logs)).toBe(true);
       expect(prisma.auditLog.findMany).toHaveBeenCalled();
+      expect(prisma.lead.findFirst).toHaveBeenLastCalledWith({
+        where: { id: 'lead-1' },
+        select: { id: true, assignedToId: true },
+      });
     });
   });
 });

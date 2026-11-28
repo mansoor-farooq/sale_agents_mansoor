@@ -31,6 +31,10 @@ export class QueryLeadsDto {
 
   @IsOptional()
   @IsString()
+  country?: string;
+
+  @IsOptional()
+  @IsString()
   city?: string;
 
   @IsOptional()

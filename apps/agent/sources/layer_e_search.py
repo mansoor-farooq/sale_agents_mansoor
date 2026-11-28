@@ -9,17 +9,18 @@ from models.company import EnrichedCompany, RawCompany
 from models.evidence import BusinessSignal
 from sources.base import BaseSource
 from tools.identity_matcher import extract_domain, normalize_name
-from tools.query_builder import QueryBuilder
+from tools.query_builder import QueryBuilder, country_search_code
 
 SERPER_ENDPOINT = "https://google.serper.dev/search"
+TAVILY_ENDPOINT = "https://api.tavily.com/search"
 BRAVE_ENDPOINT = "https://api.search.brave.com/res/v1/web/search"
 
 
 class SearchEngineSource(BaseSource):
-    """Layer E (Layer 5): Serper.dev Google Search + Brave Search backup with rate limiter & 3-day cache."""
+    """Layer E (Layer 5): Serper.dev Google Search + Tavily/Brave backup with rate limiter & 3-day cache."""
 
     code = "LAYER_E_SEARCH"
-    name = "Web Search Intelligence (Serper & Brave Search)"
+    name = "Web Search Intelligence (Serper & Tavily)"
     layer = 5
     reliability = 0.80
 
@@ -27,24 +28,34 @@ class SearchEngineSource(BaseSource):
         super().__init__(**kwargs)
         self.query_builder = query_builder or QueryBuilder()
 
-    async def search(self, query: str, num: int = 10) -> list[dict[str, Any]]:
-        cache_key = f"{query.lower().strip()}:{num}"
+    async def search(
+        self,
+        query: str,
+        num: int = 10,
+        country_code: str | None = None,
+    ) -> list[dict[str, Any]]:
+        search_code = country_search_code(country_code)
+        cache_key = f"{query.lower().strip()}:{num}:{search_code or 'global'}"
         cached = self.cache.get("search_results", cache_key)
         if cached is not None:
             return cached
 
         results: list[dict[str, Any]] = []
         serper_key = settings.SERPER_API_KEY.strip()
+        tavily_key = settings.TAVILY_API_KEY.strip()
         brave_key = settings.BRAVE_SEARCH_API_KEY.strip()
 
         if serper_key:
             await self.rate_limiter.acquire("serper", settings.SERPER_REQUESTS_PER_MINUTE)
             try:
                 async with httpx.AsyncClient(timeout=12.0) as client:
+                    search_payload = {"q": query, "hl": "en", "num": num}
+                    if search_code:
+                        search_payload["gl"] = search_code
                     resp = await client.post(
                         SERPER_ENDPOINT,
                         headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
-                        json={"q": query, "gl": "pk", "hl": "en", "num": num},
+                        json=search_payload,
                     )
                     resp.raise_for_status()
                     data = resp.json()
@@ -60,6 +71,38 @@ class SearchEngineSource(BaseSource):
                             )
             except Exception as exc:
                 self.logger.warning("serper_search_failed", query=query, error=str(exc))
+
+        if not results and tavily_key:
+            await self.rate_limiter.acquire("tavily", settings.TAVILY_REQUESTS_PER_MINUTE)
+            try:
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    resp = await client.post(
+                        TAVILY_ENDPOINT,
+                        headers={
+                            "Authorization": f"Bearer {tavily_key}",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "query": query,
+                            "search_depth": "basic",
+                            "topic": "general",
+                            "max_results": min(max(int(num), 1), 20),
+                        },
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    for item in data.get("results", []):
+                        if item.get("url"):
+                            results.append(
+                                {
+                                    "title": item.get("title", ""),
+                                    "link": item.get("url", ""),
+                                    "snippet": item.get("content", ""),
+                                    "provider": "tavily",
+                                }
+                            )
+            except Exception as exc:
+                self.logger.warning("tavily_search_failed", query=query, error=str(exc))
 
         if not results and brave_key:
             await self.rate_limiter.acquire("brave", settings.BRAVE_REQUESTS_PER_MINUTE)
@@ -89,6 +132,30 @@ class SearchEngineSource(BaseSource):
             self.cache.set("search_results", cache_key, results)
         return results
 
+    NON_COMPANY_DOMAINS = {
+        "scribd.com",
+        "revenuebase.ai",
+        "pharmaceuticalsreview.com",
+        "linkedin.com",
+        "pk.linkedin.com",
+        "facebook.com",
+        "instagram.com",
+        "youtube.com",
+        "twitter.com",
+        "x.com",
+        "wikipedia.org",
+        "crunchbase.com",
+        "zoominfo.com",
+        "dnb.com",
+        "glassdoor.com",
+        "indeed.com",
+        "rozee.pk",
+        "mustakbil.com",
+        "yellowpages.pk",
+        "clutch.co",
+        "goodfirms.co",
+    }
+
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
         queries = query_params.get("queries") or self.query_builder.discovery_queries(
             industry=query_params.get("industry"),
@@ -96,19 +163,29 @@ class SearchEngineSource(BaseSource):
             area=query_params.get("area"),
             keywords=query_params.get("keywords"),
             service_focus=query_params.get("service_focus"),
+            country=query_params.get("country"),
         )
         limit = int(query_params.get("limit") or 10)
         discovered: list[RawCompany] = []
         seen_domains: set[str] = set()
 
         for q in queries[:3]:
-            hits = await self.search(q, num=limit)
+            hits = await self.search(
+                q,
+                num=max(limit * 2, 10),
+                country_code=query_params.get("country_code") or query_params.get("country"),
+            )
             for hit in hits:
                 link = hit.get("link", "").strip()
                 if not link:
                     continue
                 domain = extract_domain(link)
-                if not domain or domain in seen_domains:
+                if (
+                    not domain
+                    or domain in seen_domains
+                    or domain in self.NON_COMPANY_DOMAINS
+                    or any(domain.endswith(f".{d}") for d in self.NON_COMPANY_DOMAINS)
+                ):
                     continue
                 seen_domains.add(domain)
                 title = (hit.get("title") or domain).split("|")[0].split("-")[0].strip()
@@ -121,6 +198,7 @@ class SearchEngineSource(BaseSource):
                         industry=query_params.get("industry"),
                         city=query_params.get("city"),
                         area=query_params.get("area"),
+                        country=query_params.get("country") or "Pakistan",
                         primary_source=self.code,
                         source_url=link,
                         source_urls=[link],
@@ -134,7 +212,12 @@ class SearchEngineSource(BaseSource):
         return discovered
 
     async def enrich(self, company: EnrichedCompany) -> tuple[EnrichedCompany, list[BusinessSignal]]:
-        hits = await self.search(f'"{company.name}" {company.city or "Pakistan"}', num=5)
+        country = getattr(company, "country", None) or "Pakistan"
+        hits = await self.search(
+            f'"{company.name}" {company.city or country} {country}',
+            num=5,
+            country_code=country,
+        )
         signals: list[BusinessSignal] = []
         for hit in hits[:3]:
             link = hit.get("link", "").strip()

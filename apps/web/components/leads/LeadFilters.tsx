@@ -3,9 +3,11 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import type { ServiceConfigItem } from '@/lib/types';
 
 export interface LeadFilterState {
   search: string;
+  country: string;
   city: string;
   area: string;
   industry: string;
@@ -25,6 +27,7 @@ export interface LeadFilterState {
 
 export const EMPTY_LEAD_FILTERS: LeadFilterState = {
   search: '',
+  country: '',
   city: '',
   area: '',
   industry: '',
@@ -41,18 +44,6 @@ export const EMPTY_LEAD_FILTERS: LeadFilterState = {
   hasFacebook: false,
   verified: false,
 };
-
-const SERVICES = [
-  'FBR_INVOICING',
-  'ECOMMERCE',
-  'WMS',
-  'ORDER_BOOKING',
-  'ERP_INTEGRATION',
-  'WEBSITE_DEV',
-  'MOBILE_APP',
-  'CLOUD_INFRA',
-  'CUSTOM_SOFTWARE',
-];
 
 const LEAD_STATUSES = [
   'DISCOVERED',
@@ -75,10 +66,12 @@ const LEAD_STATUSES = [
 
 export function LeadFilters({
   filters,
+  services,
   onChange,
   onReset,
 }: {
   filters: LeadFilterState;
+  services: ServiceConfigItem[];
   onChange: (next: LeadFilterState) => void;
   onReset: () => void;
 }) {
@@ -105,23 +98,25 @@ export function LeadFilters({
       </div>
 
       <div className="space-y-1.5">
-        <Label>City</Label>
-        <select
-          className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-          value={filters.city}
-          onChange={(e) => update('city', e.target.value)}
-        >
-          <option value="">All Cities</option>
-          <option value="Karachi">Karachi</option>
-          <option value="Lahore">Lahore</option>
-          <option value="Islamabad">Islamabad</option>
-          <option value="Faisalabad">Faisalabad</option>
-          <option value="Sialkot">Sialkot</option>
-        </select>
+        <Label>Country</Label>
+        <Input
+          placeholder="Pakistan, UAE, United Kingdom..."
+          value={filters.country}
+          onChange={(e) => update('country', e.target.value)}
+        />
       </div>
 
       <div className="space-y-1.5">
-        <Label>Area (Karachi Zones)</Label>
+        <Label>City</Label>
+        <Input
+          placeholder="Karachi, Dubai, London..."
+          value={filters.city}
+          onChange={(e) => update('city', e.target.value)}
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>Area / Region</Label>
         <Input
           placeholder="SITE, Korangi, DHA, Clifton..."
           value={filters.area}
@@ -146,9 +141,9 @@ export function LeadFilters({
           onChange={(e) => update('service', e.target.value)}
         >
           <option value="">All Services</option>
-          {SERVICES.map((svc) => (
-            <option key={svc} value={svc}>
-              {svc}
+          {services.filter((service) => service.isActive).map((service) => (
+            <option key={service.id} value={service.code}>
+              {service.name}
             </option>
           ))}
         </select>

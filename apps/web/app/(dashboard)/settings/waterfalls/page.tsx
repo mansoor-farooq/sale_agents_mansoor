@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 export default function WaterfallsSettingsPage() {
   const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
-  const isAdmin = user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'PLATFORM_ADMIN';
   const canRun = isAdmin || user?.role === 'SALES_MANAGER';
 
   const [code, setCode] = useState('EMAIL_STANDARD_WF');

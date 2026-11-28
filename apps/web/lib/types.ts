@@ -12,6 +12,43 @@ export type {
   CampaignProgressEvent,
 } from '@infa/shared-types';
 
+export function isAdminRole(role?: string | null): boolean {
+  return role === 'SUPER_ADMIN' || role === 'PLATFORM_ADMIN';
+}
+
+export function formatRoleLabel(role?: string | null): string {
+  if (role === 'PLATFORM_ADMIN') return 'Platform Super Admin';
+  if (role === 'SUPER_ADMIN') return 'Company Admin';
+  if (role === 'SALES_MANAGER') return 'Sales Manager';
+  if (role === 'RESEARCHER') return 'Researcher';
+  if (role === 'SALES_REP') return 'Sales Rep';
+  if (role === 'READ_ONLY') return 'Read-only';
+  return role || '';
+}
+
+export interface OrganizationRecord {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  enabledModules?: string[];
+  createdAt: string;
+  _count?: {
+    users: number;
+    campaigns: number;
+    companies: number;
+    leads: number;
+  };
+  users?: Array<{
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    isActive: boolean;
+    lastLoginAt: string | null;
+  }>;
+}
+
 export interface PaginatedResponse<T> {
   items: T[];
   total: number;
@@ -331,6 +368,7 @@ export interface AuditLogItem {
   affectedFields?: string[];
   summary?: string | null;
   user?: { id: string; name: string; email: string; role: string } | null;
+  org?: { id: string; name: string; slug: string } | null;
 }
 
 export interface AuditOverviewResponse {

@@ -67,6 +67,8 @@ export class AuthService {
     role: PrismaUserRole | UserRole;
     orgId: string;
     isActive: boolean;
+    mustChangePassword?: boolean;
+    org?: { enabledModules?: string[] | null } | null;
   }): AuthUser {
     return {
       id: user.id,
@@ -75,6 +77,10 @@ export class AuthService {
       role: user.role as UserRole,
       orgId: user.orgId,
       isActive: user.isActive,
+      mustChangePassword: Boolean(user.mustChangePassword),
+      enabledModules: Array.isArray(user.org?.enabledModules)
+        ? user.org.enabledModules
+        : undefined,
     };
   }
 
@@ -204,19 +210,29 @@ export class AuthService {
     });
   }
 
+  private resolveLoginEmail(identifier: string): string {
+    const trimmed = identifier.trim().toLowerCase();
+    if (trimmed === 'superadmin') {
+      return 'superadmin@infotech.com.pk';
+    }
+    return trimmed;
+  }
+
   async validateUser(
     email: string,
     password: string,
     orgSlug?: string,
   ): Promise<AuthUser | null> {
-    const normalizedEmail = email.trim().toLowerCase();
-    const user = await this.prisma.user.findFirst({
+    const normalizedEmail = this.resolveLoginEmail(email);
+    const users = await this.prisma.user.findMany({
       where: {
         email: normalizedEmail,
         ...(orgSlug ? { org: { slug: orgSlug.trim().toLowerCase() } } : {}),
       },
       include: { org: true },
+      take: 2,
     });
+    const user = users.length === 1 ? users[0] : null;
 
     if (!user || !user.isActive || !user.org?.isActive) {
       return null;
@@ -288,14 +304,31 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, meta?: RequestMeta): Promise<LoginResponse> {
-    const normalizedEmail = dto.email.trim().toLowerCase();
-    const user = await this.prisma.user.findFirst({
+    const normalizedEmail = this.resolveLoginEmail(dto.email);
+    const matchingUsers = await this.prisma.user.findMany({
       where: {
         email: normalizedEmail,
         ...(dto.orgSlug ? { org: { slug: dto.orgSlug.trim().toLowerCase() } } : {}),
       },
       include: { org: true },
+      take: 2,
     });
+    if (matchingUsers.length > 1) {
+      await Promise.all(
+        [...new Set(matchingUsers.map((candidate) => candidate.orgId))].map((orgId) =>
+          this.recordAudit(
+            'USER_LOGIN_FAILED',
+            normalizedEmail,
+            orgId,
+            null,
+            meta,
+            { email: normalizedEmail, reason: 'AMBIGUOUS_TENANT_ACCOUNT', result: 'FAILURE' },
+          ),
+        ),
+      );
+      throw new UnauthorizedException('Invalid email or password');
+    }
+    const user = matchingUsers.length === 1 ? matchingUsers[0] : null;
 
     const passwordValid =
       Boolean(user && user.isActive && user.org?.isActive) &&
@@ -447,8 +480,11 @@ export class AuthService {
   }
 
   async setupMfa(actor: AuthUser, meta?: RequestMeta) {
-    if (actor.role !== PrismaUserRole.SUPER_ADMIN) {
-      throw new ForbiddenException('Only SUPER_ADMIN can configure MFA');
+    if (
+      actor.role !== PrismaUserRole.SUPER_ADMIN &&
+      actor.role !== PrismaUserRole.PLATFORM_ADMIN
+    ) {
+      throw new ForbiddenException('Only SUPER_ADMIN or PLATFORM_ADMIN can configure MFA');
     }
 
     const user = await this.prisma.user.findUnique({
@@ -502,8 +538,11 @@ export class AuthService {
   }
 
   async enableMfa(actor: AuthUser, dto: EnableMfaDto, meta?: RequestMeta) {
-    if (actor.role !== PrismaUserRole.SUPER_ADMIN) {
-      throw new ForbiddenException('Only SUPER_ADMIN can enable MFA');
+    if (
+      actor.role !== PrismaUserRole.SUPER_ADMIN &&
+      actor.role !== PrismaUserRole.PLATFORM_ADMIN
+    ) {
+      throw new ForbiddenException('Only SUPER_ADMIN or PLATFORM_ADMIN can enable MFA');
     }
 
     const user = await this.prisma.user.findUnique({
@@ -559,8 +598,11 @@ export class AuthService {
   }
 
   async disableMfa(actor: AuthUser, dto: DisableMfaDto, meta?: RequestMeta) {
-    if (actor.role !== PrismaUserRole.SUPER_ADMIN) {
-      throw new ForbiddenException('Only SUPER_ADMIN can disable MFA');
+    if (
+      actor.role !== PrismaUserRole.SUPER_ADMIN &&
+      actor.role !== PrismaUserRole.PLATFORM_ADMIN
+    ) {
+      throw new ForbiddenException('Only SUPER_ADMIN or PLATFORM_ADMIN can disable MFA');
     }
 
     const user = await this.prisma.user.findUnique({
@@ -627,9 +669,10 @@ export class AuthService {
     }
 
     const passwordHash = await bcrypt.hash(dto.newPassword, 12);
-    await this.prisma.user.update({
+    const updatedUser = await this.prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash },
+      data: { passwordHash, mustChangePassword: false },
+      include: { org: true },
     });
 
     const revokeCutoff = Math.floor(Date.now() / 1000) * 1000;
@@ -639,7 +682,7 @@ export class AuthService {
       sessionsRevokedBefore: new Date(revokeCutoff).toISOString(),
     });
 
-    const authUser = this.toAuthUser(user);
+    const authUser = this.toAuthUser(updatedUser);
     const tokens = await this.generateTokens(authUser);
     return {
       user: authUser,

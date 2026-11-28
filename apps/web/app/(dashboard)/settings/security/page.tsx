@@ -14,7 +14,8 @@ import { Label } from '@/components/ui/label';
 export default function SecuritySettingsPage() {
   const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const canManageMfa = user?.role === 'SUPER_ADMIN' || user?.role === 'PLATFORM_ADMIN';
+  const isPlatformAdmin = user?.role === 'PLATFORM_ADMIN';
 
   const meQuery = useQuery({
     queryKey: ['auth', 'me'],
@@ -45,7 +46,7 @@ export default function SecuritySettingsPage() {
   const retentionQuery = useQuery({
     queryKey: ['audit', 'retention'],
     queryFn: api.getAuditRetention,
-    enabled: Boolean(isSuperAdmin),
+    enabled: isPlatformAdmin,
   });
   const [retentionDays, setRetentionDays] = useState('365');
   const [purgeReason, setPurgeReason] = useState('');
@@ -66,6 +67,7 @@ export default function SecuritySettingsPage() {
       setPwTotp('');
       setPwError(null);
       setPwMessage(res.message || 'Password updated securely.');
+      void qc.invalidateQueries({ queryKey: ['auth', 'me'] });
     },
     onError: (err) => {
       setPwMessage(null);
@@ -262,13 +264,13 @@ export default function SecuritySettingsPage() {
             </CardContent>
           </Card>
 
-          {isSuperAdmin && (
+          {canManageMfa && (
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle className="flex items-center gap-2 text-base">
                     <ShieldCheck className="h-4 w-4 text-primary" />
-                    Super Admin TOTP MFA
+                    Account TOTP MFA
                   </CardTitle>
                   <Badge variant={mfaEnabled ? 'default' : 'outline'}>
                     {mfaEnabled ? 'Enabled' : 'Disabled'}
@@ -368,7 +370,7 @@ export default function SecuritySettingsPage() {
         </div>
       </div>
 
-      {isSuperAdmin && (
+      {isPlatformAdmin && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

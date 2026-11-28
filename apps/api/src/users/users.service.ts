@@ -33,11 +33,9 @@ export class UsersService {
     private readonly auditService: AuditService,
   ) {}
 
-  private assertSuperAdmin(actor: AuthUser) {
+  private assertCompanyAdmin(actor: AuthUser) {
     if (actor.role !== UserRole.SUPER_ADMIN) {
-      throw new ForbiddenException(
-        'Only SUPER_ADMIN can view or manage user security details',
-      );
+      throw new ForbiddenException('Only Company Admin can manage company users');
     }
   }
 
@@ -50,7 +48,7 @@ export class UsersService {
   }
 
   async getDetails(actor: AuthUser, id: string, meta?: AuditMeta) {
-    this.assertSuperAdmin(actor);
+    this.assertCompanyAdmin(actor);
 
     const user = await this.prisma.user.findFirst({
       where: { id, orgId: actor.orgId },
@@ -89,7 +87,7 @@ export class UsersService {
   }
 
   async initiateRecovery(actor: AuthUser, id: string, meta?: AuditMeta) {
-    this.assertSuperAdmin(actor);
+    this.assertCompanyAdmin(actor);
 
     const user = await this.prisma.user.findFirst({
       where: { id, orgId: actor.orgId },
@@ -139,7 +137,10 @@ export class UsersService {
   }
 
   async create(actor: AuthUser, dto: CreateUserDto, meta?: AuditMeta) {
-    this.assertSuperAdmin(actor);
+    this.assertCompanyAdmin(actor);
+    if (dto.role === UserRole.PLATFORM_ADMIN && actor.role !== UserRole.PLATFORM_ADMIN) {
+      throw new ForbiddenException('Only PLATFORM_ADMIN can assign PLATFORM_ADMIN role');
+    }
 
     const normalizedEmail = dto.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({
@@ -164,6 +165,7 @@ export class UsersService {
         name: dto.name.trim(),
         role: dto.role ?? UserRole.SALES_REP,
         isActive: dto.isActive ?? true,
+        mustChangePassword: true,
       },
       select: USER_SAFE_SELECT,
     });
@@ -185,7 +187,10 @@ export class UsersService {
   }
 
   async update(actor: AuthUser, id: string, dto: UpdateUserDto, meta?: AuditMeta) {
-    this.assertSuperAdmin(actor);
+    this.assertCompanyAdmin(actor);
+    if (dto.role === UserRole.PLATFORM_ADMIN && actor.role !== UserRole.PLATFORM_ADMIN) {
+      throw new ForbiddenException('Only PLATFORM_ADMIN can assign PLATFORM_ADMIN role');
+    }
 
     const existing = await this.prisma.user.findFirst({
       where: { id, orgId: actor.orgId },
@@ -195,9 +200,15 @@ export class UsersService {
     if (!existing) {
       throw new NotFoundException(`User ${id} not found`);
     }
+    if (existing.role === UserRole.PLATFORM_ADMIN) {
+      throw new ForbiddenException('Company Admin cannot modify a Platform Super Admin');
+    }
 
     if (actor.id === id && dto.isActive === false) {
       throw new BadRequestException('You cannot deactivate your own account');
+    }
+    if (actor.id === id && dto.role && dto.role !== UserRole.SUPER_ADMIN) {
+      throw new BadRequestException('You cannot remove your own Company Admin role');
     }
 
     const passwordHash = dto.password
@@ -211,6 +222,7 @@ export class UsersService {
         ...(dto.role !== undefined ? { role: dto.role } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         ...(passwordHash ? { passwordHash } : {}),
+        ...(passwordHash ? { mustChangePassword: true } : {}),
       },
       select: USER_SAFE_SELECT,
     });
@@ -254,7 +266,7 @@ export class UsersService {
   }
 
   async remove(actor: AuthUser, id: string, meta?: AuditMeta) {
-    this.assertSuperAdmin(actor);
+    this.assertCompanyAdmin(actor);
 
     if (actor.id === id) {
       throw new BadRequestException('You cannot delete your own account');
@@ -288,7 +300,7 @@ export class UsersService {
   }
 
   async setActive(actor: AuthUser, id: string, isActive: boolean, meta?: AuditMeta) {
-    this.assertSuperAdmin(actor);
+    this.assertCompanyAdmin(actor);
 
     if (actor.id === id && !isActive) {
       throw new BadRequestException('You cannot deactivate your own account');
