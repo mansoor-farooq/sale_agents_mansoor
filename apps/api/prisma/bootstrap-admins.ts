@@ -91,11 +91,11 @@ async function ensurePlatformAdmin() {
 
 async function ensureInfoTechCompanyAdmin() {
   const org = await prisma.organization.upsert({
-    where: { slug: 'infotech-solutions' },
+    where: { slug: 'infotechsolutions-com-pk' },
     update: {},
     create: {
-      name: 'InfoTech Solutions',
-      slug: 'infotech-solutions',
+      name: 'InfoTechSolutions.com.pk',
+      slug: 'infotechsolutions-com-pk',
       settings: {
         country: 'Pakistan',
         defaultCity: 'Karachi',

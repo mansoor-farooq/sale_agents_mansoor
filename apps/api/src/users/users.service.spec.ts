@@ -70,6 +70,18 @@ describe('UsersService Security & RBAC', () => {
     expect(prisma.user.findFirst).not.toHaveBeenCalled();
   });
 
+  it('lists users only from the authenticated tenant scope supplied by the controller', async () => {
+    const { prisma, auditService } = makeMockDeps();
+    const svc = new UsersService(prisma, auditService);
+    prisma.user.findMany.mockResolvedValue([]);
+
+    await svc.findAll(superAdmin.orgId);
+
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { orgId: superAdmin.orgId } }),
+    );
+  });
+
   it('allows SUPER_ADMIN to create user without storing plaintext password in SystemSetting and inspect safe details', async () => {
     const { prisma, auditService } = makeMockDeps();
     const svc = new UsersService(prisma, auditService);

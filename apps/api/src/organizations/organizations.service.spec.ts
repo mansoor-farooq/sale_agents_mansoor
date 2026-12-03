@@ -34,7 +34,9 @@ describe('OrganizationsService Multi-Org Isolation', () => {
     expect(organization.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         include: expect.objectContaining({
-          users: expect.objectContaining({ where: { role: UserRole.SUPER_ADMIN } }),
+          users: expect.objectContaining({
+            where: { role: { not: UserRole.PLATFORM_ADMIN } },
+          }),
         }),
       }),
     );
@@ -100,5 +102,43 @@ describe('OrganizationsService Multi-Org Isolation', () => {
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'ORGANIZATION_CREATED' }),
     );
+  });
+
+  it('lets PLATFORM_ADMIN block a user only inside the selected tenant and audits the action', async () => {
+    const prisma: any = {
+      organization: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'org-2', name: 'Youngs Food', slug: 'youngs-food' }),
+      },
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'u-2', name: 'Team Member', email: 'member@example.com',
+          role: UserRole.SALES_REP, isActive: true,
+        }),
+        update: jest.fn().mockResolvedValue({
+          id: 'u-2', name: 'Team Member', email: 'member@example.com',
+          role: UserRole.SALES_REP, isActive: false,
+        }),
+      },
+    };
+    const audit = { log: jest.fn() };
+    const svc = new OrganizationsService(prisma, audit as any);
+
+    const result = await svc.setOrganizationUserActive(platformAdmin, 'org-2', 'u-2', false);
+
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({
+      where: { id: 'u-2', orgId: 'org-2', role: { not: UserRole.PLATFORM_ADMIN } },
+      select: expect.any(Object),
+    });
+    expect(result.isActive).toBe(false);
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'COMPANY_USER_DEACTIVATED', entityId: 'u-2' }),
+    );
+  });
+
+  it('blocks company admins from cross-tenant account controls', async () => {
+    const svc = new OrganizationsService({} as any, { log: jest.fn() } as any);
+    await expect(
+      svc.setOrganizationUserActive(orgAdmin, 'org-2', 'u-2', false),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

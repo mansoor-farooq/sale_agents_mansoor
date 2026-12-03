@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { PasswordInput } from '@/components/ui/password-input';
 
 const ROLES: UserRole[] = [
   'SUPER_ADMIN',
@@ -19,6 +20,19 @@ const ROLES: UserRole[] = [
   'SALES_REP',
   'READ_ONLY',
 ];
+
+const ROLE_RIGHTS: Record<Exclude<UserRole, 'PLATFORM_ADMIN'>, string> = {
+  SUPER_ADMIN:
+    'Manage users, team roles, company services and settings, and all modules enabled for this company. No other-company or platform audit access.',
+  SALES_MANAGER:
+    'Run and manage campaigns, assign team leads and follow-ups, and view team pipeline and reports. Cannot manage company users or settings.',
+  RESEARCHER:
+    'Build ICPs, research companies, run discovery, and review research results. Cannot administer users or company settings.',
+  SALES_REP:
+    'Work assigned leads, update sales progress, add notes, and manage own follow-ups and deals.',
+  READ_ONLY:
+    'View permitted dashboard and analytics information. Cannot change sales records or manage users.',
+};
 
 export default function UsersSettingsPage() {
   const currentUser = useAuthStore((s) => s.user);
@@ -32,6 +46,7 @@ export default function UsersSettingsPage() {
 
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const [formNotice, setFormNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   const usersQuery = useQuery({
     queryKey: ['users', 'list'],
@@ -49,12 +64,19 @@ export default function UsersSettingsPage() {
 
   const createMutation = useMutation({
     mutationFn: () => api.createUser({ name, email, password, role }),
-    onSuccess: () => {
+    onMutate: () => setFormNotice(null),
+    onSuccess: (createdUser) => {
       setName('');
       setEmail('');
       setPassword('');
+      setRole('SALES_REP');
+      setFormNotice({
+        kind: 'success',
+        text: `${createdUser.name} was added to your current company as ${formatRoleLabel(createdUser.role)}. They must change the initial password after signing in.`,
+      });
       void qc.invalidateQueries({ queryKey: ['users'] });
     },
+    onError: (error: Error) => setFormNotice({ kind: 'error', text: error.message }),
   });
 
   const toggleMutation = useMutation({
@@ -102,9 +124,24 @@ export default function UsersSettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Add Team Member</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              New users are automatically linked to your current company. You do not need to enter a company name.
+            </p>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleCreate} className="grid gap-3 md:grid-cols-5">
+            {formNotice && (
+              <div
+                role={formNotice.kind === 'error' ? 'alert' : 'status'}
+                className={`mb-3 rounded-md border px-3 py-2 text-sm ${
+                  formNotice.kind === 'error'
+                    ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                }`}
+              >
+                {formNotice.text}
+              </div>
+            )}
+            <form onSubmit={handleCreate} autoComplete="off" className="grid gap-3 md:grid-cols-5">
               <Input
                 required
                 placeholder="Full name"
@@ -114,14 +151,17 @@ export default function UsersSettingsPage() {
               <Input
                 required
                 type="email"
+                autoComplete="off"
                 placeholder="user@infotech.com.pk"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
-              <Input
+              <PasswordInput
                 required
-                type="password"
+                autoComplete="new-password"
                 placeholder="Min 8 chars"
+                minLength={8}
+                maxLength={128}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -141,11 +181,22 @@ export default function UsersSettingsPage() {
                 Create User
               </Button>
             </form>
+            <div className="mt-3 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground" aria-live="polite">
+              <span className="font-semibold text-foreground">{formatRoleLabel(role)} rights: </span>
+              {ROLE_RIGHTS[role as Exclude<UserRole, 'PLATFORM_ADMIN'>]}
+            </div>
           </CardContent>
         </Card>
       )}
 
       <Card>
+        {usersQuery.isError && (
+          <CardContent className="pb-0">
+            <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              Could not load company users: {(usersQuery.error as Error).message}
+            </p>
+          </CardContent>
+        )}
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b bg-muted/40 text-muted-foreground">
@@ -183,7 +234,9 @@ export default function UsersSettingsPage() {
                         ))}
                       </select>
                     ) : (
-                      <Badge>{formatRoleLabel(u.role)}</Badge>
+                      <Badge title={ROLE_RIGHTS[u.role as Exclude<UserRole, 'PLATFORM_ADMIN'>]}>
+                        {formatRoleLabel(u.role)}
+                      </Badge>
                     )}
                   </td>
                   <td className="p-3">

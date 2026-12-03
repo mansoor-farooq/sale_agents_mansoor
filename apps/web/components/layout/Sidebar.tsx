@@ -90,6 +90,13 @@ const ALL_NAV_ITEMS = [
     roles: ['PLATFORM_ADMIN'],
   },
   {
+    href: '/settings/users',
+    label: 'Team Users',
+    moduleKey: null,
+    icon: Users,
+    roles: ['SUPER_ADMIN'],
+  },
+  {
     href: '/audit-center',
     label: 'Audit Center',
     moduleKey: null,
@@ -138,7 +145,7 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r bg-card">
+    <aside className="fixed inset-y-0 left-0 z-30 flex h-dvh w-64 shrink-0 flex-col overflow-hidden border-r bg-card">
       <div className="flex h-16 items-center gap-2 border-b px-6">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Shield className="h-4 w-4" />
@@ -151,7 +158,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav className="flex-1 space-y-1 p-3" aria-label="Main Navigation">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-3" aria-label="Main Navigation">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active =
@@ -178,13 +185,18 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="border-t p-4">
+      <div className="mt-auto shrink-0 border-t bg-card p-4">
         {user && (
           <div className="mb-3 rounded-md bg-muted/60 p-2.5">
             <p className="truncate text-xs font-semibold">{user.name}</p>
             <p className="truncate text-[11px] text-muted-foreground">
               {user.email}
             </p>
+            {user.org && (
+              <p className="mt-1 truncate text-[11px] text-muted-foreground" title={`${user.org.name} · ${user.org.slug}`}>
+                {user.org.name} · {user.org.slug}
+              </p>
+            )}
             <Badge className="mt-1.5 text-[10px]">{formatRoleLabel(user.role)}</Badge>
           </div>
         )}

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/ui/password-input';
 
 export default function OrganizationsPage() {
   const user = useAuthStore((s) => s.user);
@@ -22,6 +23,8 @@ export default function OrganizationsPage() {
   const [slug, setSlug] = useState('');
   const [market, setMarket] = useState<'PAKISTAN' | 'INTERNATIONAL'>('PAKISTAN');
   const [customServices, setCustomServices] = useState('');
+  const [enabledModules, setEnabledModules] = useState<string[]>([...TENANT_MODULES]);
+  const [enabledServices, setEnabledServices] = useState<string[] | null>(null);
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
@@ -40,6 +43,11 @@ export default function OrganizationsPage() {
     queryFn: api.getOrganizations,
     enabled: Boolean(isPlatformAdmin),
   });
+  const serviceCatalogQuery = useQuery({
+    queryKey: ['organization-service-catalog'],
+    queryFn: api.getOrganizationServiceCatalog,
+    enabled: Boolean(isPlatformAdmin),
+  });
 
   const invalidate = () => void qc.invalidateQueries({ queryKey: ['organizations'] });
 
@@ -48,6 +56,8 @@ export default function OrganizationsPage() {
       api.createOrganization({
         name: name.trim(),
         market,
+        enabledModules,
+        enabledServices: enabledServices ?? serviceCatalogQuery.data?.filter((service) => service.isActive).map((service) => service.code) ?? [],
         ...(customServices.trim() ? { customServices: customServices.trim() } : {}),
         ...(slug.trim() ? { slug: slug.trim() } : {}),
         ...(adminEmail.trim()
@@ -62,6 +72,8 @@ export default function OrganizationsPage() {
       setName('');
       setSlug('');
       setCustomServices('');
+      setEnabledModules([...TENANT_MODULES]);
+      setEnabledServices(null);
       setAdminName('');
       setAdminEmail('');
       setAdminPassword('');
@@ -79,12 +91,14 @@ export default function OrganizationsPage() {
       name: nextName,
       isActive,
       enabledModules,
+      enabledServiceCodes,
     }: {
       id: string;
       name?: string;
       isActive?: boolean;
       enabledModules?: string[];
-    }) => api.updateOrganization(id, { name: nextName, isActive, enabledModules }),
+      enabledServiceCodes?: string[];
+    }) => api.updateOrganization(id, { name: nextName, isActive, enabledModules, enabledServiceCodes }),
     onSuccess: () => {
       setEditingOrg(null);
       invalidate();
@@ -107,6 +121,16 @@ export default function OrganizationsPage() {
       setFeedback(
         `Company Admin (${created.email}) created for ${targetOrg?.name}. They must change the initial password at first sign-in.`,
       );
+      invalidate();
+    },
+    onError: (e: Error) => setFeedback(e.message),
+  });
+
+  const setUserActiveMutation = useMutation({
+    mutationFn: ({ orgId, userId, isActive }: { orgId: string; userId: string; isActive: boolean }) =>
+      api.setOrganizationUserActive(orgId, userId, isActive),
+    onSuccess: (updated) => {
+      setFeedback(`${updated.isActive ? 'Activated' : 'Blocked'} ${updated.email}.`);
       invalidate();
     },
     onError: (e: Error) => setFeedback(e.message),
@@ -159,7 +183,7 @@ export default function OrganizationsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Create Company & Company Admin</CardTitle>
+          <CardTitle className="text-base">Create Company & assign access</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleCreateOrg} autoComplete="off" className="grid gap-3 md:grid-cols-3 text-xs">
@@ -192,13 +216,67 @@ export default function OrganizationsPage() {
               </select>
             </div>
             <div className="space-y-1 md:col-span-2">
-              <Label>Services / Offerings (Comma-separated, Optional)</Label>
+              <Label>Company services / offerings (Optional)</Label>
               <Input
-                placeholder="e.g. FMCG Distribution, Retail Supply, Export B2B (leave blank for default)"
+                placeholder="e.g. FMCG Distribution, Retail Supply, Export B2B (blank copies the current service template)"
                 value={customServices}
                 onChange={(e) => setCustomServices(e.target.value)}
               />
             </div>
+            <fieldset className="space-y-2 rounded-md border p-3 md:col-span-3">
+              <legend className="px-1 font-medium">Modules assigned to this company</legend>
+              <p className="text-muted-foreground">The Company Admin and team can use only these enabled modules, subject to their role.</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {TENANT_MODULES.map((module) => (
+                  <label key={module} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={enabledModules.includes(module)}
+                      onChange={(event) => setEnabledModules((current) =>
+                        event.target.checked
+                          ? [...current, module]
+                          : current.filter((item) => item !== module),
+                      )}
+                    />
+                    <span>{module}</span>
+                  </label>
+                ))}
+              </div>
+              <Button type="button" size="sm" variant="outline" onClick={() => setEnabledModules([...TENANT_MODULES])}>
+                Enable all modules
+              </Button>
+            </fieldset>
+            <fieldset className="space-y-2 rounded-md border p-3 md:col-span-3">
+              <legend className="px-1 font-medium">Services assigned to this company</legend>
+              {serviceCatalogQuery.isLoading ? (
+                <p className="text-muted-foreground">Loading service catalog...</p>
+              ) : serviceCatalogQuery.isError ? (
+                <p role="alert" className="text-destructive">Could not load services: {(serviceCatalogQuery.error as Error).message}</p>
+              ) : serviceCatalogQuery.data?.length ? (
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {serviceCatalogQuery.data.map((service) => {
+                    const selected = enabledServices ?? serviceCatalogQuery.data!.filter((item) => item.isActive).map((item) => item.code);
+                    return (
+                      <label key={service.code} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(service.code)}
+                          onChange={(event) => setEnabledServices((current) => {
+                            const base = current ?? serviceCatalogQuery.data!.filter((item) => item.isActive).map((item) => item.code);
+                            return event.target.checked
+                              ? [...base, service.code]
+                              : base.filter((code) => code !== service.code);
+                          })}
+                        />
+                        <span>{service.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-muted-foreground">No shared service catalog is configured yet. Add offerings above or configure company services after creation.</p>
+              )}
+            </fieldset>
             <div className="space-y-1">
               <Label>Company Admin Name (Optional)</Label>
               <Input
@@ -219,11 +297,10 @@ export default function OrganizationsPage() {
             </div>
             <div className="space-y-1">
               <Label>Company Admin Initial Password (Min 8 chars)</Label>
-              <Input
-                type="password"
+              <PasswordInput
                 autoComplete="new-password"
                 minLength={8}
-                placeholder="Strong password"
+                placeholder="One-time setup password"
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
               />
@@ -264,6 +341,7 @@ export default function OrganizationsPage() {
                   <span>Companies: <strong className="text-foreground">{org._count?.companies ?? 0}</strong></span>
                   <span>Leads: <strong className="text-foreground">{org._count?.leads ?? 0}</strong></span>
                   <span>Campaigns: <strong className="text-foreground">{org._count?.campaigns ?? 0}</strong></span>
+                  <span>Services: <strong className="text-foreground">{org._count?.services ?? 0}</strong></span>
                 </div>
 
                 <div className="space-y-1">
@@ -296,14 +374,52 @@ export default function OrganizationsPage() {
                 </div>
 
                 <div className="space-y-1">
-                  <p className="font-semibold text-[11px] text-muted-foreground">Company Admins</p>
+                  <p className="font-semibold text-[11px] text-muted-foreground">Company Services</p>
+                  {org.services?.length ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {org.services.map((service) => (
+                        <button
+                          key={service.id}
+                          type="button"
+                          onClick={() => {
+                            const services = org.services ?? [];
+                            const next = service.isActive
+                              ? services.filter((item) => item.isActive && item.code !== service.code).map((item) => item.code)
+                              : [...services.filter((item) => item.isActive).map((item) => item.code), service.code];
+                            toggleOrgMutation.mutate({ id: org.id, enabledServiceCodes: next });
+                          }}
+                          className={`rounded border px-2 py-0.5 text-[10px] font-medium transition-colors ${service.isActive ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground opacity-60'}`}
+                        >
+                          {service.name}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground">No services configured for this company.</p>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <p className="font-semibold text-[11px] text-muted-foreground">Company Users</p>
                   {(org.users ?? []).length === 0 ? (
                     <p className="text-muted-foreground">No admin assigned yet.</p>
                   ) : (
                     (org.users ?? []).map((u) => (
-                      <div key={u.id} className="flex items-center justify-between rounded border px-2 py-1">
+                      <div key={u.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
                         <span>{u.name} ({u.email})</span>
-                        <Badge variant="outline">{formatRoleLabel(u.role)}</Badge>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={u.isActive ? 'outline' : 'secondary'}>
+                            {u.isActive ? formatRoleLabel(u.role) : 'Blocked'}
+                          </Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={setUserActiveMutation.isPending}
+                            onClick={() => setUserActiveMutation.mutate({ orgId: org.id, userId: u.id, isActive: !u.isActive })}
+                          >
+                            {u.isActive ? 'Block user' : 'Unblock'}
+                          </Button>
+                        </div>
                       </div>
                     ))
                   )}
@@ -420,7 +536,7 @@ export default function OrganizationsPage() {
                 </div>
                 <div className="space-y-1">
                   <Label>Initial Password (Min 8 chars)</Label>
-                  <Input required type="password" minLength={8} value={newAdminPassword} onChange={(e) => setNewAdminPassword(e.target.value)} />
+                  <PasswordInput required minLength={8} value={newAdminPassword} onChange={(e) => setNewAdminPassword(e.target.value)} />
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <Button type="button" variant="outline" size="sm" onClick={() => setTargetOrg(null)}>

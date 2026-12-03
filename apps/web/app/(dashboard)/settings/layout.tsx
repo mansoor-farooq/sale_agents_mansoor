@@ -11,16 +11,20 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user);
   const role = user?.role || '';
   const allTabs = [
-    { href: '/settings/services', label: 'Services', roles: ['SUPER_ADMIN'] },
-    { href: '/settings/sources', label: 'Sources', roles: ['SUPER_ADMIN'] },
-    { href: '/settings/waterfalls', label: 'Waterfalls', roles: ['SUPER_ADMIN'] },
-    { href: '/settings/scoring', label: 'Scoring', roles: ['SUPER_ADMIN'] },
-    { href: '/settings/users', label: 'Users', roles: ['SUPER_ADMIN'] },
-    { href: '/settings/security', label: 'Security & MFA', roles: ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP', 'READ_ONLY'] },
-    { href: '/settings/cache', label: 'Cache', roles: ['SUPER_ADMIN'] },
-    { href: '/audit-center', label: 'Audit Center', roles: ['PLATFORM_ADMIN'] },
+    { href: '/settings/services', label: 'Services', roles: ['SUPER_ADMIN'], module: 'settings' },
+    { href: '/settings/sources', label: 'Sources', roles: ['SUPER_ADMIN'], module: 'settings' },
+    { href: '/settings/waterfalls', label: 'Waterfalls', roles: ['SUPER_ADMIN'], module: 'settings' },
+    { href: '/settings/scoring', label: 'Scoring', roles: ['SUPER_ADMIN'], module: 'settings' },
+    { href: '/settings/users', label: 'Users', roles: ['SUPER_ADMIN'], module: null },
+    { href: '/settings/security', label: 'Security & MFA', roles: ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP', 'READ_ONLY'], module: null },
+    { href: '/settings/cache', label: 'Cache', roles: ['SUPER_ADMIN'], module: 'settings' },
+    { href: '/audit-center', label: 'Audit Center', roles: ['PLATFORM_ADMIN'], module: null },
   ];
-  const tabs = allTabs.filter((t) => t.roles.includes(role));
+  const tabs = allTabs.filter(
+    (tab) =>
+      tab.roles.includes(role) &&
+      (!tab.module || role === 'PLATFORM_ADMIN' || user?.enabledModules?.includes(tab.module)),
+  );
 
   return (
     <div className="space-y-6">

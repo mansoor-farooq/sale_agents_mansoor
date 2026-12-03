@@ -51,6 +51,7 @@ export interface AuthUser {
   isActive: boolean;
   mustChangePassword?: boolean;
   enabledModules?: string[];
+  org?: { id: string; name: string; slug: string };
 }
 
 export interface LeadSummary {

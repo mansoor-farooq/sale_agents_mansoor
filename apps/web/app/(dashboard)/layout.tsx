@@ -26,6 +26,9 @@ function pageIsAllowed(role: string, pathname: string): boolean {
 }
 
 function requiredModulesForPath(pathname: string): string[] {
+  // Company user management is core tenant administration, not an optional
+  // Settings module. A Company Admin must be able to provision their team.
+  if (pathname === '/settings/users' || pathname.startsWith('/settings/users/')) return [];
   if (pathname.startsWith('/settings/') && pathname !== '/settings/security') return ['settings'];
   if (pathname.startsWith('/review-queue')) return ['leads', 'review-queue'];
   if (pathname.startsWith('/pipeline')) return ['workbench', 'pipeline'];
@@ -78,23 +81,25 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="min-h-screen bg-background">
       <Sidebar />
-      <div className="flex flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between border-b bg-card px-6">
+      <div className="ml-64 flex min-h-screen min-w-0 flex-col">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between border-b bg-card/95 px-6 backdrop-blur">
           <div>
             <h1 className="text-base font-semibold">
               Sales Prospecting & Lead Intelligence
             </h1>
             <p className="text-xs text-muted-foreground">
-              Karachi B2B Intelligence Workspace
+              {currentUser?.org
+                ? `${currentUser.org.name} · ${currentUser.org.slug}`
+                : 'Tenant Workspace'}
             </p>
           </div>
           <div className="text-xs text-muted-foreground">
             {user ? `Signed in as ${user.name}` : 'Verifying session...'}
           </div>
         </header>
-        <main className="flex-1 p-6">
+        <main className="min-w-0 flex-1 p-6">
           {user?.mustChangePassword && (
             <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
               Password change required on first login. Please update your initial password below to unlock all workspace modules.

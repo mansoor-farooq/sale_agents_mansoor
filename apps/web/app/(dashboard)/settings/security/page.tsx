@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/ui/password-input';
 
 export default function SecuritySettingsPage() {
   const user = useAuthStore((s) => s.user);
@@ -184,9 +185,8 @@ export default function SecuritySettingsPage() {
 
               <div className="space-y-1">
                 <Label htmlFor="currentPassword">Current Password</Label>
-                <Input
+                <PasswordInput
                   id="currentPassword"
-                  type="password"
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
@@ -194,9 +194,8 @@ export default function SecuritySettingsPage() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="newPassword">New Password (min 8 characters)</Label>
-                <Input
+                <PasswordInput
                   id="newPassword"
-                  type="password"
                   required
                   minLength={8}
                   value={newPassword}
@@ -205,9 +204,8 @@ export default function SecuritySettingsPage() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="confirmPassword">Confirm New Password</Label>
-                <Input
+                <PasswordInput
                   id="confirmPassword"
-                  type="password"
                   required
                   minLength={8}
                   value={confirmPassword}
@@ -312,8 +310,7 @@ export default function SecuritySettingsPage() {
                       URI: {setupData.otpauthUrl}
                     </p>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <Input
-                        type="password"
+                      <PasswordInput
                         placeholder="Confirm current password"
                         value={mfaPassword}
                         onChange={(e) => setMfaPassword(e.target.value)}
@@ -340,8 +337,7 @@ export default function SecuritySettingsPage() {
                   <div className="space-y-2 rounded-md border p-3">
                     <p className="font-medium">Disable MFA (requires current password + TOTP):</p>
                     <div className="grid gap-2 sm:grid-cols-2">
-                      <Input
-                        type="password"
+                      <PasswordInput
                         placeholder="Current password"
                         value={mfaPassword}
                         onChange={(e) => setMfaPassword(e.target.value)}

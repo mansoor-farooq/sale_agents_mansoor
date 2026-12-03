@@ -345,12 +345,18 @@ export const api = {
   getOrganizations() {
     return request<import('./types').OrganizationRecord[]>('/api/organizations');
   },
+  getOrganizationServiceCatalog() {
+    return request<Array<{ code: string; name: string; description: string | null; isActive: boolean; sortOrder: number }>>(
+      '/api/organizations/service-catalog',
+    );
+  },
   createOrganization(data: {
     name: string;
     slug?: string;
     market?: 'PAKISTAN' | 'INTERNATIONAL';
     customServices?: string;
     enabledModules?: string[];
+    enabledServices?: string[];
     adminName?: string;
     adminEmail?: string;
     adminPassword?: string;
@@ -365,11 +371,28 @@ export const api = {
   },
   updateOrganization(
     id: string,
-    data: { name?: string; isActive?: boolean; enabledModules?: string[] },
+    data: {
+      name?: string;
+      isActive?: boolean;
+      enabledModules?: string[];
+      enabledServiceCodes?: string[];
+    },
   ) {
     return request<import('./types').OrganizationRecord>(`/api/organizations/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    });
+  },
+  setOrganizationUserActive(orgId: string, userId: string, isActive: boolean) {
+    return request<{
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      isActive: boolean;
+    }>(`/api/organizations/${orgId}/users/${userId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive }),
     });
   },
   createOrganizationAdmin(

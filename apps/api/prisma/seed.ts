@@ -16,11 +16,11 @@ async function main() {
 
   // 1. Default Organization
   const org = await prisma.organization.upsert({
-    where: { slug: 'infotech-solutions' },
+    where: { slug: 'infotechsolutions-com-pk' },
     update: {},
     create: {
-      name: 'InfoTech Solutions',
-      slug: 'infotech-solutions',
+      name: 'InfoTechSolutions.com.pk',
+      slug: 'infotechsolutions-com-pk',
       settings: {
         country: 'Pakistan',
         defaultCity: 'Karachi',
@@ -1233,7 +1233,7 @@ async function main() {
       entityType: 'Organization',
       entityId: org.id,
       newValue: {
-        usersCount: seedUsers.length,
+        usersCount: await prisma.user.count({ where: { orgId: org.id } }),
         servicesCount: serviceConfigs.length,
         sourcesCount: sourceConfigs.length,
         companiesCount: sampleCompanies.length,

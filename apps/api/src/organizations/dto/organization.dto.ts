@@ -31,6 +31,11 @@ export class CreateOrganizationDto {
   enabledModules?: string[];
 
   @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  enabledServices?: string[];
+
+  @IsOptional()
   @IsString()
   adminName?: string;
 
@@ -57,6 +62,11 @@ export class UpdateOrganizationDto {
   @IsArray()
   @IsIn(TENANT_MODULES, { each: true })
   enabledModules?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  enabledServiceCodes?: string[];
 }
 
 export class CreateOrgAdminDto {
@@ -69,4 +79,9 @@ export class CreateOrgAdminDto {
   @IsString()
   @MinLength(8)
   password!: string;
+}
+
+export class SetOrganizationUserActiveDto {
+  @IsBoolean()
+  isActive!: boolean;
 }

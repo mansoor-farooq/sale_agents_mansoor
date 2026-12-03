@@ -32,12 +32,14 @@ export interface OrganizationRecord {
   slug: string;
   isActive: boolean;
   enabledModules?: string[];
+  services?: Array<{ id: string; code: string; name: string; isActive: boolean; sortOrder: number }>;
   createdAt: string;
   _count?: {
     users: number;
     campaigns: number;
     companies: number;
     leads: number;
+    services?: number;
   };
   users?: Array<{
     id: string;

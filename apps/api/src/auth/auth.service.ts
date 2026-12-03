@@ -255,7 +255,7 @@ export class AuthService {
         })
       : await this.prisma.organization.findFirst({
           where: {
-            slug: dto.orgSlug?.trim().toLowerCase() || 'infotech-solutions',
+            slug: dto.orgSlug?.trim().toLowerCase() || 'infotechsolutions-com-pk',
             isActive: true,
           },
         });
@@ -859,6 +859,7 @@ export class AuthService {
         role: true,
         orgId: true,
         isActive: true,
+        mustChangePassword: true,
         mfaEnabled: true,
         lastLoginAt: true,
         createdAt: true,
@@ -867,6 +868,7 @@ export class AuthService {
             id: true,
             name: true,
             slug: true,
+            enabledModules: true,
           },
         },
       },
@@ -876,6 +878,15 @@ export class AuthService {
       throw new UnauthorizedException('User account is unavailable');
     }
 
-    return user;
+    const { org, ...authUser } = user;
+    return {
+      ...authUser,
+      enabledModules: org.enabledModules,
+      org: {
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+      },
+    };
   }
 }

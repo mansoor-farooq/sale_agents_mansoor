@@ -89,6 +89,43 @@ describe('AuthService', () => {
     );
   });
 
+  describe('getMe', () => {
+    it('returns the active tenant modules and company identity for navigation and route guards', async () => {
+      const enabledModules = ['dashboard', 'leads', 'companies', 'settings'];
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'admin@infotech.com.pk',
+        name: 'InfoTech Admin',
+        role: UserRole.SUPER_ADMIN,
+        orgId: mockOrg.id,
+        isActive: true,
+        mustChangePassword: false,
+        mfaEnabled: false,
+        lastLoginAt: null,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        org: { ...mockOrg, enabledModules },
+      });
+
+      const result = await service.getMe('user-1');
+
+      expect(result.enabledModules).toEqual(enabledModules);
+      expect(result.org).toEqual({
+        id: mockOrg.id,
+        name: mockOrg.name,
+        slug: mockOrg.slug,
+      });
+      expect(result.mustChangePassword).toBe(false);
+      expect(prisma.user.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            mustChangePassword: true,
+            org: { select: expect.objectContaining({ enabledModules: true }) },
+          }),
+        }),
+      );
+    });
+  });
+
   describe('register', () => {
     it('creates a new SALES_REP user, hashes password, logs audit, and issues tokens', async () => {
       prisma.organization.findFirst.mockResolvedValue(mockOrg);

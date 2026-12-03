@@ -53,11 +53,12 @@ export class OrganizationsService {
             campaigns: true,
             companies: true,
             leads: true,
+            services: true,
           },
         },
         users: {
-          // Platform accounts are global identities, not company administrators.
-          where: { role: UserRole.SUPER_ADMIN },
+          // Platform accounts are global identities, not tenant users.
+          where: { role: { not: UserRole.PLATFORM_ADMIN } },
           select: {
             id: true,
             name: true,
@@ -68,7 +69,33 @@ export class OrganizationsService {
           },
           orderBy: { createdAt: 'asc' },
         },
+        services: {
+          select: { id: true, code: true, name: true, isActive: true, sortOrder: true },
+          orderBy: { sortOrder: 'asc' },
+        },
       },
+    });
+  }
+
+  async getServiceCatalog(actor: AuthUser) {
+    this.assertPlatformAdmin(actor);
+    const homeServices = await this.prisma.serviceConfig.findMany({
+      where: { orgId: actor.orgId },
+      select: { code: true, name: true, description: true, isActive: true, sortOrder: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    if (homeServices.length > 0) return homeServices;
+
+    const templateOrg = await this.prisma.organization.findFirst({
+      where: { slug: { not: 'platform-hq' } },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    if (!templateOrg) return [];
+    return this.prisma.serviceConfig.findMany({
+      where: { orgId: templateOrg.id },
+      select: { code: true, name: true, description: true, isActive: true, sortOrder: true },
+      orderBy: { sortOrder: 'asc' },
     });
   }
 
@@ -132,6 +159,13 @@ export class OrganizationsService {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const selectedServiceCodes = dto.enabledServices;
+    if (
+      selectedServiceCodes &&
+      selectedServiceCodes.some((code) => !templateServices.some((service) => service.code === code))
+    ) {
+      throw new BadRequestException('One or more selected services are not available in the service catalog');
+    }
     const isInternational = dto.market === 'INTERNATIONAL';
     const pkOnlyCodes = new Set(['LAYER_B_FBR', 'LAYER_C_CHAMBERS', 'LAYER_D_SECP']);
 
@@ -168,6 +202,7 @@ export class OrganizationsService {
             isActive: true,
             sortOrder: index + 1,
           })),
+          skipDuplicates: true,
         });
       } else if (templateServices.length > 0) {
         await tx.serviceConfig.createMany({
@@ -179,7 +214,7 @@ export class OrganizationsService {
             signals: s.signals as Prisma.InputJsonValue,
             dmRoles: s.dmRoles as Prisma.InputJsonValue,
             qualificationRules: s.qualificationRules as Prisma.InputJsonValue,
-            isActive: s.isActive,
+            isActive: selectedServiceCodes ? selectedServiceCodes.includes(s.code) : s.isActive,
             sortOrder: s.sortOrder,
           })),
         });
@@ -289,6 +324,19 @@ export class OrganizationsService {
       throw new BadRequestException('Cannot deactivate your own home organization');
     }
 
+    let previousEnabledServiceCodes: string[] | undefined;
+    if (dto.enabledServiceCodes !== undefined) {
+      const services = await this.prisma.serviceConfig.findMany({
+        where: { orgId: id },
+        select: { code: true, isActive: true },
+      });
+      const availableCodes = new Set(services.map((service) => service.code));
+      if (dto.enabledServiceCodes.some((code) => !availableCodes.has(code))) {
+        throw new BadRequestException('One or more selected services are not available for this company');
+      }
+      previousEnabledServiceCodes = services.filter((service) => service.isActive).map((service) => service.code);
+    }
+
     const updated = await this.prisma.organization.update({
       where: { id },
       data: {
@@ -297,6 +345,19 @@ export class OrganizationsService {
         ...(dto.enabledModules !== undefined ? { enabledModules: dto.enabledModules } : {}),
       },
     });
+
+    if (dto.enabledServiceCodes !== undefined) {
+      await this.prisma.serviceConfig.updateMany({
+        where: { orgId: id },
+        data: { isActive: false },
+      });
+      if (dto.enabledServiceCodes.length > 0) {
+        await this.prisma.serviceConfig.updateMany({
+          where: { orgId: id, code: { in: dto.enabledServiceCodes } },
+          data: { isActive: true },
+        });
+      }
+    }
 
     await this.auditService.log({
       orgId: actor.orgId,
@@ -309,11 +370,13 @@ export class OrganizationsService {
         name: existing.name,
         isActive: existing.isActive,
         enabledModules: existing.enabledModules,
+        enabledServiceCodes: previousEnabledServiceCodes,
       },
       newValue: {
         name: updated.name,
         isActive: updated.isActive,
         enabledModules: updated.enabledModules,
+        enabledServiceCodes: dto.enabledServiceCodes,
       },
       ipAddress: meta?.ipAddress,
       userAgent: meta?.userAgent,
@@ -383,5 +446,53 @@ export class OrganizationsService {
     });
 
     return created;
+  }
+
+  async setOrganizationUserActive(
+    actor: AuthUser,
+    orgId: string,
+    userId: string,
+    isActive: boolean,
+    meta?: { ipAddress?: string | null; userAgent?: string | null },
+  ) {
+    this.assertPlatformAdmin(actor);
+
+    const organization = await this.prisma.organization.findUnique({
+      where: { id: orgId },
+      select: { id: true, name: true, slug: true },
+    });
+    if (!organization || organization.slug === 'platform-hq') {
+      throw new NotFoundException('Company user not found');
+    }
+
+    const existing = await this.prisma.user.findFirst({
+      where: { id: userId, orgId, role: { not: UserRole.PLATFORM_ADMIN } },
+      select: { id: true, name: true, email: true, role: true, isActive: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Company user not found');
+    }
+    if (existing.isActive === isActive) return existing;
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { isActive },
+      select: { id: true, name: true, email: true, role: true, isActive: true },
+    });
+
+    await this.auditService.log({
+      orgId: actor.orgId,
+      userId: actor.id,
+      action: isActive ? 'COMPANY_USER_ACTIVATED' : 'COMPANY_USER_DEACTIVATED',
+      entityType: 'User',
+      entityId: userId,
+      category: 'USER_SECURITY',
+      previousValue: { isActive: existing.isActive, orgId, role: existing.role },
+      newValue: { isActive, orgId, role: existing.role, email: existing.email },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return updated;
   }
 }

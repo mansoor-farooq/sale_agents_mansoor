@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/ui/password-input';
 import {
   Card,
   CardContent,
@@ -23,7 +24,6 @@ function LoginForm() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [orgSlug, setOrgSlug] = useState('');
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -45,12 +45,7 @@ function LoginForm() {
         return;
       }
 
-      const result = await api.login(
-        email.trim(),
-        password,
-        undefined,
-        orgSlug.trim() || undefined,
-      );
+      const result = await api.login(email.trim(), password);
       if ('mfaRequired' in result && result.mfaRequired) {
         setChallengeToken(result.challengeToken);
         setTotpCode('');
@@ -123,28 +118,14 @@ function LoginForm() {
 
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
-                <Input
+                <PasswordInput
                   id="password"
-                  type="password"
                   required
                   autoComplete="current-password"
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="organization">Company workspace</Label>
-                <Input
-                  id="organization"
-                  autoComplete="organization"
-                  placeholder="infotech-solutions"
-                  value={orgSlug}
-                  onChange={(e) => setOrgSlug(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Enter the company slug if this email is registered with more than one company. Your session will stay within the selected company.
-                </p>
               </div>
             </>
           ) : (
