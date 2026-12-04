@@ -156,6 +156,13 @@ export default function SecuritySettingsPage() {
 
   return (
     <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold tracking-tight">Security</h2>
+        <p className="text-sm text-muted-foreground">
+          Manage your password, active sessions, and multi-factor authentication.
+        </p>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Password Change */}
         <Card>

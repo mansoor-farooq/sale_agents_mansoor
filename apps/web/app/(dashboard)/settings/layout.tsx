@@ -10,6 +10,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
   const role = user?.role || '';
+  const isStandalonePage = pathname === '/settings/users' || pathname === '/settings/security';
   const allTabs = [
     { href: '/settings/sources', label: 'Sources', roles: ['SUPER_ADMIN'], module: 'settings' },
     { href: '/settings/waterfalls', label: 'Waterfalls', roles: ['SUPER_ADMIN'], module: 'settings' },
@@ -24,6 +25,13 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
       tab.roles.includes(role) &&
       (!tab.module || role === 'PLATFORM_ADMIN' || user?.enabledModules?.includes(tab.module)),
   );
+
+  // Team Users and Security are primary workspace destinations, not settings
+  // sub-tabs. Keep their URLs stable, but never wrap them in the settings
+  // chrome so users only see the page they intentionally opened.
+  if (isStandalonePage) {
+    return <>{children}</>;
+  }
 
   return (
     <div className="space-y-6">
