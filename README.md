@@ -279,6 +279,20 @@ python -m pytest -v
 
 For a meaningful live-data check, sign in with a real tenant user, verify the tenant's active modules and source configuration, run a campaign, then inspect campaign progress, returned leads, source evidence, and email verification status. A passing unit/build check does not prove live third-party data retrieval.
 
+## Database backup and recovery
+
+The repository includes a server-side PostgreSQL backup/restore workflow in `tools/database/` and the full operating procedure in `docs/ai-sales-agent-team/DATABASE_BACKUP_AND_RESTORE_PLAN.md`:
+
+```powershell
+# Complete custom-format dump plus SHA-256 and pg_restore listing
+pnpm db:backup
+
+# Also emit a plain .sql export when an SQL-script import is required
+pnpm db:backup -- -IncludePlainSql
+```
+
+Backups are full database snapshots (all tenants and application tables), are written to the ignored `backups/database/` directory, and must be scheduled by the deployment host (daily by default, or every two days/weekly as required). Never commit a dump or expose it through the tenant UI. Restore only into a verified staging database with `pnpm db:restore -- -BackupFile <dump> -TargetDatabaseUrl <staging-url> -Force`.
+
 ## Repository map
 
 ```text

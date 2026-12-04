@@ -9,7 +9,9 @@
     "typecheck": "turbo run typecheck",
     "db:generate": "pnpm --filter @infa/api db:generate",
     "db:migrate": "pnpm --filter @infa/api db:migrate",
-    "db:seed": "pnpm --filter @infa/api db:seed"
+    "db:seed": "pnpm --filter @infa/api db:seed",
+    "db:backup": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/database/backup.ps1",
+    "db:restore": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/database/restore.ps1"
   },
   "devDependencies": {
     "turbo": "^2.3.3",
