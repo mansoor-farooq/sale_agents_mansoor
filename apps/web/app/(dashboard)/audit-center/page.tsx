@@ -39,7 +39,6 @@ const CATEGORIES = [
 ] as const;
 
 const ROLES = [
-  'PLATFORM_ADMIN',
   'SUPER_ADMIN',
   'SALES_MANAGER',
   'RESEARCHER',

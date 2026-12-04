@@ -160,18 +160,41 @@ describe('AuditService (Super Admin Audit Center)', () => {
 
     await service.findAll(superAdmin, {});
     expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { AND: [] } }),
+      expect.objectContaining({
+        where: {
+          AND: [
+            {
+              OR: [
+                { userId: null },
+                { user: { role: { not: 'PLATFORM_ADMIN' } } },
+              ],
+            },
+          ],
+        },
+      }),
     );
 
     await service.findAll(superAdmin, { orgId: '22222222-2222-2222-2222-222222222222' });
     expect(prisma.auditLog.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { AND: [{ orgId: '22222222-2222-2222-2222-222222222222' }] },
+        where: {
+          AND: [
+            {
+              OR: [
+                { userId: null },
+                { user: { role: { not: 'PLATFORM_ADMIN' } } },
+              ],
+            },
+            { orgId: '22222222-2222-2222-2222-222222222222' },
+          ],
+        },
       }),
     );
 
     await service.getAuditUsers(superAdmin);
-    expect(prisma.user.findMany).toHaveBeenCalled();
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { role: { not: 'PLATFORM_ADMIN' } } }),
+    );
   });
 
   it('validates retention bounds and sets app.audit_retention_purge during transaction purge', async () => {

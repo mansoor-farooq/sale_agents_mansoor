@@ -154,6 +154,21 @@ export class AuditService {
     return `audit:retention:${orgId}`;
   }
 
+  /**
+   * Platform-admin actions are still written to the append-only audit log,
+   * but are intentionally omitted from the operator-facing Audit Center.
+   * Keep unauthenticated/system events visible while excluding only the
+   * global platform role (company SUPER_ADMIN activity remains visible).
+   */
+  private visibleAuditActorCondition(): Prisma.AuditLogWhereInput {
+    return {
+      OR: [
+        { userId: null },
+        { user: { role: { not: UserRole.PLATFORM_ADMIN } } },
+      ],
+    };
+  }
+
   private enrichRecord<
     T extends {
       action: string;
@@ -245,7 +260,10 @@ export class AuditService {
   }
 
   private buildWhere(orgId: string | null, query: QueryAuditDto): Prisma.AuditLogWhereInput {
-    const andConditions: Prisma.AuditLogWhereInput[] = orgId ? [{ orgId }] : [];
+    const andConditions: Prisma.AuditLogWhereInput[] = [
+      this.visibleAuditActorCondition(),
+      ...(orgId ? [{ orgId }] : []),
+    ];
     if (query.orgId) andConditions.push({ orgId: query.orgId });
 
     if (query.entityType) {
@@ -317,12 +335,12 @@ export class AuditService {
       auditAccessCount24h,
       recentRows,
     ] = await Promise.all([
-      this.prisma.auditLog.count(),
+      this.prisma.auditLog.count({ where: this.visibleAuditActorCondition() }),
       this.prisma.auditLog.count({
-        where: { createdAt: { gte: since24h } },
+        where: { AND: [this.visibleAuditActorCondition(), { createdAt: { gte: since24h } }] },
       }),
       this.prisma.auditLog.count({
-        where: {
+        where: { AND: [this.visibleAuditActorCondition(), {
           createdAt: { gte: since24h },
           OR: [
             { action: { startsWith: 'USER_LOGIN' } },
@@ -333,10 +351,10 @@ export class AuditService {
             { action: 'SESSIONS_REVOKED' },
             { action: { startsWith: 'USER_MFA_' } },
           ],
-        },
+        }] },
       }),
       this.prisma.auditLog.count({
-        where: {
+        where: { AND: [this.visibleAuditActorCondition(), {
           createdAt: { gte: since24h },
           OR: [
             { action: 'ACCESS_DENIED' },
@@ -344,16 +362,16 @@ export class AuditService {
             { newValue: { path: ['result'], equals: 'DENIED' } },
             { newValue: { path: ['result'], equals: 'FAILURE' } },
           ],
-        },
+        }] },
       }),
       this.prisma.auditLog.count({
-        where: {
+        where: { AND: [this.visibleAuditActorCondition(), {
           createdAt: { gte: since24h },
           action: { startsWith: 'AUDIT_' },
-        },
+        }] },
       }),
       this.prisma.auditLog.findMany({
-        where: {},
+        where: this.visibleAuditActorCondition(),
         orderBy: { createdAt: 'desc' },
         take: 10,
         include: {
@@ -390,6 +408,7 @@ export class AuditService {
   async getAuditUsers(actor: AuthUser) {
     this.assertSuperAdmin(actor);
     return this.prisma.user.findMany({
+      where: { role: { not: UserRole.PLATFORM_ADMIN } },
       select: {
         id: true,
         name: true,
@@ -474,7 +493,7 @@ export class AuditService {
     this.assertSuperAdmin(actor);
 
     const event = await this.prisma.auditLog.findFirst({
-      where: { id },
+      where: { AND: [{ id }, this.visibleAuditActorCondition()] },
       include: {
         user: {
           select: { id: true, name: true, email: true, role: true },
