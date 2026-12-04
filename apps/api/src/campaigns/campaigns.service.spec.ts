@@ -36,4 +36,63 @@ describe('CampaignsService tenant boundaries', () => {
       expect.objectContaining({ where: { id: 'campaign-from-org-b', orgId: 'org-a' } }),
     );
   });
+
+  it('forces customer campaigns into the sales-only path', async () => {
+    const created = {
+      id: 'campaign-1',
+      orgId: user.orgId,
+      userId: user.id,
+      icpId: null,
+      name: 'Sales run',
+      description: null,
+      mode: 'INDUSTRY_DISCOVERY',
+      status: 'PENDING',
+      config: {},
+      totalDiscovered: 0,
+      totalResearched: 0,
+      totalQualified: 0,
+      totalFailed: 0,
+      startedAt: null,
+      completedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const prisma: any = {
+      serviceConfig: { findMany: jest.fn().mockResolvedValue([]) },
+      savedIcp: { findFirst: jest.fn().mockResolvedValue(null) },
+      campaign: {
+        create: jest.fn().mockResolvedValue(created),
+        update: jest.fn().mockResolvedValue({ ...created, status: 'RUNNING', startedAt: new Date() }),
+      },
+      agentJobBatch: { create: jest.fn().mockResolvedValue({ id: 'batch-1' }) },
+    };
+    const service = new CampaignsService(prisma, { log: jest.fn() } as any, undefined);
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ status: 'queued' }), { status: 200 }),
+    );
+
+    try {
+      await service.create(user, {
+        name: 'Sales run',
+        config: {
+          includeJobSignals: true,
+          sourceLayers: ['A', 'H'],
+        },
+      } as any);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    expect(prisma.campaign.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          config: expect.objectContaining({
+            salesOnly: true,
+            includeJobSignals: false,
+            sourceLayers: ['A'],
+          }),
+        }),
+      }),
+    );
+  });
 });

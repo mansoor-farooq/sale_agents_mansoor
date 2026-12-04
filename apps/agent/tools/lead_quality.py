@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+from typing import Any
+from urllib.parse import urlparse
+
+
+# These are common directory, listicle, and research sites that produce pages
+# about companies rather than a company-owned sales prospect.
+NON_COMPANY_DOMAINS = frozenset(
+    {
+        "businesslist.pk",
+        "ensun.io",
+        "graana.com",
+        "pakbusinessworld.com",
+        "pdfcoffee.com",
+        "tracxn.com",
+    }
+)
+
+NON_COMPANY_PATH_MARKERS = (
+    "/career",
+    "/directory",
+    "/jobs",
+    "/job/",
+    "/list/",
+    "/lists/",
+    "/market-report",
+    "/market-research",
+    "/search/",
+)
+
+LISTICLE_TITLE_MARKERS = (
+    "list of ",
+    "top ",
+    "directory",
+    "market report",
+    "market trends",
+    "comprehensive overview",
+    "startups in ",
+    "companies in ",
+    "members list",
+)
+
+
+def _domain(value: str | None) -> str:
+    raw = (value or "").strip().lower()
+    if not raw:
+        return ""
+    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+    return (parsed.hostname or "").removeprefix("www.")
+
+
+def job_signals_enabled(config: dict[str, Any] | None) -> bool:
+    """Job/hiring signals are opt-in; sales-only campaigns never enable them by default."""
+    cfg = config or {}
+    if cfg.get("salesOnly") or cfg.get("sales_only"):
+        return False
+    return bool(cfg.get("includeJobSignals") or cfg.get("include_job_signals"))
+
+
+def is_sales_company_candidate(
+    candidate: dict[str, Any],
+    *,
+    sales_only: bool = True,
+) -> tuple[bool, str | None]:
+    """Reject search pages that describe companies instead of being company prospects.
+
+    Imported, registry, and chamber records are left intact. The stricter checks
+    only apply to web-search candidates, where listicles and directories are the
+    most common source of false-positive leads.
+    """
+    if not sales_only or candidate.get("primary_source") != "LAYER_E_SEARCH":
+        return True, None
+
+    title = str(candidate.get("name") or "").strip().lower()
+    source_url = str(candidate.get("source_url") or candidate.get("website") or "").strip()
+    parsed = urlparse(source_url if "://" in source_url else f"https://{source_url}")
+    domain = _domain(str(candidate.get("domain") or parsed.hostname or ""))
+    path = (parsed.path or "").lower()
+
+    if not domain:
+        return False, "missing_company_domain"
+    if domain in NON_COMPANY_DOMAINS or any(domain.endswith(f".{blocked}") for blocked in NON_COMPANY_DOMAINS):
+        return False, "directory_or_research_domain"
+    if path.endswith(".pdf") or any(marker in path for marker in NON_COMPANY_PATH_MARKERS):
+        return False, "directory_or_document_path"
+    if any(marker in title for marker in LISTICLE_TITLE_MARKERS):
+        return False, "listicle_or_directory_title"
+
+    return True, None

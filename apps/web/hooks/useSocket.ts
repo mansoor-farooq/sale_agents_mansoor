@@ -34,6 +34,12 @@ export function useAgentSocket(campaignId?: string | null) {
     socket.on('campaign:progress', (payload) =>
       setLastEvent({ event: 'campaign:progress', payload }),
     );
+    socket.on('campaign:completed', (payload) =>
+      setLastEvent({ event: 'campaign:completed', payload }),
+    );
+    socket.on('campaign:failed', (payload) =>
+      setLastEvent({ event: 'campaign:failed', payload }),
+    );
     socket.on('dashboard:updated', (payload) =>
       setLastEvent({ event: 'dashboard:updated', payload }),
     );

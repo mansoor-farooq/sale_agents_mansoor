@@ -151,6 +151,7 @@ class SourceWaterfall:
         company: RawCompany | EnrichedCompany,
         active_source_codes: set[str] | None = None,
         source_configs: list[dict[str, Any]] | None = None,
+        include_job_signals: bool = False,
     ) -> tuple[EnrichedCompany, list[BusinessSignal]]:
         enriched = (
             company
@@ -168,9 +169,10 @@ class SourceWaterfall:
             self.layer_b,
             self.layer_d,
             self.layer_f,
-            self.layer_h,
             self.layer_i,
         ]
+        if include_job_signals:
+            enrichment_layers.insert(4, self.layer_h)
         for layer in enrichment_layers:
             if not is_pakistan and layer.code in pakistan_only_enrichment:
                 logger.info("waterfall_enrich_skipped", source=layer.code, reason="country_not_supported")

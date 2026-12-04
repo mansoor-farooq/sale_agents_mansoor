@@ -63,6 +63,7 @@ class QueryBuilder:
         cities: Iterable[str] | None = None,
         areas: Iterable[str] | None = None,
         country: str | None = None,
+        sales_only: bool = False,
     ) -> list[str]:
         def as_terms(value: str | Iterable[str] | None) -> list[str]:
             if isinstance(value, str):
@@ -108,7 +109,15 @@ class QueryBuilder:
                 keyword_location = " ".join(city_terms or province_terms or area_terms)
                 queries.append(f'{ind_term} {keyword_location} {kw_part} {country_term}'.strip())
 
-        return list(dict.fromkeys(queries))
+        unique_queries = list(dict.fromkeys(queries))
+        if sales_only:
+            # Keep search focused on company buying prospects, not job boards or
+            # directory/list pages. Results are still validated after retrieval.
+            unique_queries = [
+                f'{query} -jobs -careers -vacancy -pdf -directory -list'.strip()
+                for query in unique_queries
+            ]
+        return unique_queries
 
     def chamber_queries(self, industry: str | None = None, city: str | None = None) -> list[str]:
         city_term = (city or "Karachi").strip()

@@ -73,7 +73,18 @@ export class CampaignsService {
     this.ensureNotReadOnly(user);
 
     const rawConfig = (dto.config ?? {}) as Record<string, unknown>;
-    const rawServiceCodes = rawConfig.serviceCodes ?? rawConfig.service_codes;
+    const requestedSourceLayers = Array.isArray(rawConfig.sourceLayers)
+      ? rawConfig.sourceLayers.map((layer) => String(layer)).filter((layer) => layer !== 'H')
+      : ['A', 'B', 'C', 'E', 'F', 'G'];
+    // Sales Agent Team is a sales prospecting product. Keep job-board signals
+    // out of customer campaigns even when a caller bypasses the web form.
+    const campaignConfig: Record<string, unknown> = {
+      ...rawConfig,
+      salesOnly: true,
+      includeJobSignals: false,
+      sourceLayers: requestedSourceLayers,
+    };
+    const rawServiceCodes = campaignConfig.serviceCodes ?? campaignConfig.service_codes;
     const requestedServiceCodes = Array.isArray(rawServiceCodes)
       ? Array.from(new Set(rawServiceCodes.map((code) => String(code).trim()).filter(Boolean)))
       : [];
@@ -116,7 +127,7 @@ export class CampaignsService {
         mode: dto.mode ?? 'INDUSTRY_DISCOVERY',
         status: CampaignStatus.PENDING,
         config: {
-          ...rawConfig,
+          ...campaignConfig,
           ...(requestedServiceCodes.length > 0 ? { serviceCodes: requestedServiceCodes } : {}),
         } as Prisma.InputJsonValue,
       },

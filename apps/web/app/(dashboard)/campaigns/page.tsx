@@ -17,6 +17,17 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+type CampaignProgressSnapshot = {
+  status?: string;
+  currentStage?: string;
+  stage?: string;
+  targetTotal?: number;
+  discovered?: number;
+  researched?: number;
+  qualified?: number;
+  failed?: number;
+};
+
 function splitCsv(val: string): string[] {
   return val
     .split(',')
@@ -68,9 +79,21 @@ const BUSINESS_TYPE_OPTIONS = [
 ];
 
 const BUYING_SIGNAL_OPTIONS = [
-  'TAX_REGISTRY', 'JOB_POSTING_SPECIFIC', 'TECH_CHANGE', 'EXPANSION', 'MANUAL_PROCESS',
+  'TAX_REGISTRY', 'TECH_CHANGE', 'EXPANSION', 'MANUAL_PROCESS',
   'FUNDING', 'IMPORT_EXPORT', 'NEW_BRANCH', 'WAREHOUSE_GROWTH',
 ];
+
+const BUYING_SIGNAL_LABELS: Record<string, string> = {
+  TAX_REGISTRY: 'Tax / invoicing activity',
+  JOB_POSTING_SPECIFIC: 'Hiring signal (optional)',
+  TECH_CHANGE: 'Technology change or upgrade',
+  EXPANSION: 'Business expansion',
+  MANUAL_PROCESS: 'Manual workflow or paperwork',
+  FUNDING: 'Funding or investment activity',
+  IMPORT_EXPORT: 'Import / export activity',
+  NEW_BRANCH: 'New branch or location',
+  WAREHOUSE_GROWTH: 'Warehouse or distribution growth',
+};
 
 const DISCOVERY_MODE_OPTIONS = [
   { value: 'INDUSTRY_DISCOVERY', label: 'Industry & market search', description: 'Find companies in the selected industries.' },
@@ -158,7 +181,11 @@ function serviceKeywordsFor(services: ServiceConfigItem[]): string[] {
     }
     values.push(service.description);
   }
-  return Array.from(new Set(values.filter((value): value is string => typeof value === 'string' && Boolean(value.trim())).map((value) => value.trim())));
+  return Array.from(new Set(values
+    .filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+    .map((value) => value.trim())
+    .filter((value) => value.length <= 120)))
+    .slice(0, 24);
 }
 
 export default function CampaignsPage() {
@@ -180,11 +207,20 @@ export default function CampaignsPage() {
   const [companySize, setCompanySize] = useState('');
   const [selectedBusinessTypes, setSelectedBusinessTypes] = useState<string[]>([]);
   const [selectedTechnologies, setSelectedTechnologies] = useState<string[]>([]);
-  const [selectedBuyingSignals, setSelectedBuyingSignals] = useState<string[]>(['TAX_REGISTRY', 'JOB_POSTING_SPECIFIC']);
+  const [selectedBuyingSignals, setSelectedBuyingSignals] = useState<string[]>([
+    'TAX_REGISTRY',
+    'MANUAL_PROCESS',
+    'TECH_CHANGE',
+    'EXPANSION',
+    'IMPORT_EXPORT',
+    'NEW_BRANCH',
+    'WAREHOUSE_GROWTH',
+  ]);
   const [selectedIcpId, setSelectedIcpId] = useState<string | undefined>(undefined);
   const [saveAsTemplate, setSaveAsTemplate] = useState(true);
   const [maxCompanies, setMaxCompanies] = useState('50');
   const [selectedCampaign, setSelectedCampaign] = useState<CampaignRecord | null>(null);
+  const [liveProgress, setLiveProgress] = useState<CampaignProgressSnapshot | null>(null);
   const [matchPreview, setMatchPreview] = useState<IcpMatchPreviewResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [modeDropdownOpen, setModeDropdownOpen] = useState(false);
@@ -213,6 +249,7 @@ export default function CampaignsPage() {
     queryKey: ['campaign', selectedCampaign?.id],
     queryFn: () => api.getCampaign(selectedCampaign!.id),
     enabled: Boolean(selectedCampaign?.id),
+    refetchInterval: selectedCampaign?.status === 'RUNNING' || liveProgress?.status === 'RUNNING' ? 5000 : false,
   });
   const icpsQuery = useQuery({
     queryKey: ['icps'],
@@ -221,6 +258,43 @@ export default function CampaignsPage() {
   });
   const createMutation = useCreateCampaign();
   const socketState = useAgentSocket(selectedCampaign?.id);
+
+  useEffect(() => {
+    setLiveProgress(null);
+  }, [selectedCampaign?.id]);
+
+  useEffect(() => {
+    const event = socketState.lastEvent;
+    const campaignId = selectedCampaign?.id;
+    if (!event || !campaignId) return;
+
+    const payload = (event.payload ?? {}) as {
+      campaignId?: string;
+      summary?: CampaignProgressSnapshot;
+    } & CampaignProgressSnapshot;
+    const snapshot = event.event === 'campaign:completed' || event.event === 'campaign:failed'
+      ? (payload.summary ?? payload)
+      : payload;
+    setLiveProgress({
+      ...snapshot,
+      status: event.event === 'campaign:completed'
+        ? 'COMPLETED'
+        : event.event === 'campaign:failed'
+          ? 'FAILED'
+          : snapshot.status,
+    });
+    void qc.invalidateQueries({ queryKey: ['campaigns'] });
+    void qc.invalidateQueries({ queryKey: ['campaign', campaignId] });
+  }, [qc, selectedCampaign?.id, socketState.lastEvent]);
+
+  useEffect(() => {
+    const hasRunningCampaign = (campaignsQuery.data?.items ?? []).some((campaign) => campaign.status === 'RUNNING');
+    if (!hasRunningCampaign) return undefined;
+    const timer = window.setInterval(() => {
+      void qc.invalidateQueries({ queryKey: ['campaigns'] });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [campaignsQuery.data?.items, qc]);
 
   useEffect(() => {
     if (selectedServiceCodes.length === 0 && activeServices.length > 0) {
@@ -333,7 +407,7 @@ export default function CampaignsPage() {
     setCompanySize(icp.companySizes.join(', '));
     setSelectedBusinessTypes(icp.businessTypes);
     setSelectedTechnologies(icp.technologies);
-    setSelectedBuyingSignals(icp.buyingSignals);
+    setSelectedBuyingSignals(icp.buyingSignals.filter((signal) => signal !== 'JOB_POSTING_SPECIFIC'));
     const availableCodes = new Set(activeServices.map((item) => item.code));
     const restoredServices = icp.targetServices.filter((code) => availableCodes.has(code));
     setSelectedServiceCodes(restoredServices.length > 0 ? restoredServices : activeServices.map((item) => item.code));
@@ -371,12 +445,14 @@ export default function CampaignsPage() {
           service_focus: selectedServices.map((item) => item.name).join(', '),
           service_focuses: selectedServices.map((item) => item.name),
           serviceKeywords: serviceKeywordsFor(selectedServices),
+          salesOnly: true,
+          includeJobSignals: false,
           companySizes: splitCsv(companySize),
           businessTypes: splitCsv(businessType),
           technologies: splitCsv(technologies),
           buyingSignals: splitCsv(buyingSignals),
           maxCompanies: Number(maxCompanies) || 50,
-          sourceLayers: ['A', 'B', 'C', 'E', 'F', 'G', 'H'],
+          sourceLayers: ['A', 'B', 'C', 'E', 'F', 'G'],
         },
       },
       {
@@ -672,11 +748,15 @@ export default function CampaignsPage() {
               </div>
               <div className="space-y-1">
                 <Label>Buying Signals</Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Sales intent only. Job-board signals are excluded from this product flow.
+                </p>
                 <SelectionDropdown
                   label="buying signals"
                   options={BUYING_SIGNAL_OPTIONS}
                   selected={selectedBuyingSignals}
                   onChange={setSelectedBuyingSignals}
+                  formatOption={(value) => BUYING_SIGNAL_LABELS[value] || value}
                 />
               </div>
               <div className="md:col-span-4 flex flex-wrap items-center gap-2 pt-1">
@@ -840,10 +920,13 @@ export default function CampaignsPage() {
                 <p className="font-semibold text-sm">{selectedCampaign.name}</p>
                 <Badge>{selectedCampaign.status}</Badge>
                 <AgentProgressBar
-                  discovered={selectedCampaign.totalDiscovered}
-                  qualified={selectedCampaign.totalQualified}
-                  failed={selectedCampaign.totalFailed}
-                  total={Number(selectedCampaign.config?.maxCompanies || 50)}
+                  discovered={liveProgress?.discovered ?? campaignDetailQuery.data?.totalDiscovered ?? selectedCampaign.totalDiscovered}
+                  researched={liveProgress?.researched ?? campaignDetailQuery.data?.totalResearched ?? selectedCampaign.totalResearched}
+                  qualified={liveProgress?.qualified ?? campaignDetailQuery.data?.totalQualified ?? selectedCampaign.totalQualified}
+                  failed={liveProgress?.failed ?? campaignDetailQuery.data?.totalFailed ?? selectedCampaign.totalFailed}
+                  total={liveProgress?.targetTotal ?? Number(selectedCampaign.config?.maxCompanies || 50)}
+                  status={liveProgress?.status ?? campaignDetailQuery.data?.status ?? selectedCampaign.status}
+                  currentStage={liveProgress?.currentStage ?? liveProgress?.stage}
                 />
                 {(campaignDetailQuery.data?.sourcesUsed?.length ?? 0) > 0 && (
                   <div className="space-y-1">

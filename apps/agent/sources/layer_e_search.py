@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import httpx
@@ -9,6 +10,7 @@ from models.company import EnrichedCompany, RawCompany
 from models.evidence import BusinessSignal
 from sources.base import BaseSource
 from tools.identity_matcher import extract_domain, normalize_name
+from tools.lead_quality import is_sales_company_candidate
 from tools.query_builder import QueryBuilder, country_search_code
 
 SERPER_ENDPOINT = "https://google.serper.dev/search"
@@ -168,6 +170,7 @@ class SearchEngineSource(BaseSource):
             cities=query_params.get("cities"),
             areas=query_params.get("areas"),
             country=query_params.get("country"),
+            sales_only=bool(query_params.get("sales_only", True)),
         )
         limit = int(query_params.get("limit") or 10)
         discovered: list[RawCompany] = []
@@ -176,12 +179,26 @@ class SearchEngineSource(BaseSource):
         # Keep the waterfall bounded while allowing each selected service/location
         # to contribute at least one targeted query.
         query_limit = min(10, max(3, len(query_params.get("service_focuses") or []) + len(query_params.get("cities") or []) + len(query_params.get("provinces") or [])))
-        for q in queries[:query_limit]:
-            hits = await self.search(
-                q,
+        async def search_query(query: str) -> list[dict[str, Any]]:
+            return await self.search(
+                query,
                 num=max(limit * 2, 10),
                 country_code=query_params.get("country_code") or query_params.get("country"),
             )
+
+        semaphore = asyncio.Semaphore(3)
+
+        async def bounded_search(query: str) -> list[dict[str, Any]]:
+            async with semaphore:
+                return await search_query(query)
+
+        query_batch = queries[:query_limit]
+        query_results = await asyncio.gather(
+            *(bounded_search(query) for query in query_batch),
+            return_exceptions=True,
+        )
+        for q, result in zip(query_batch, query_results):
+            hits = [] if isinstance(result, Exception) else result
             for hit in hits:
                 link = hit.get("link", "").strip()
                 if not link:
@@ -196,18 +213,30 @@ class SearchEngineSource(BaseSource):
                     continue
                 seen_domains.add(domain)
                 title = (hit.get("title") or domain).split("|")[0].split("-")[0].strip()
+                candidate = {
+                    "name": title,
+                    "normalized_name": normalize_name(title),
+                    "domain": domain,
+                    "website": f"https://{domain}",
+                    "industry": query_params.get("industry"),
+                    "city": query_params.get("city"),
+                    "area": query_params.get("area"),
+                    "country": query_params.get("country") or "Pakistan",
+                    "primary_source": self.code,
+                    "source_url": link,
+                }
+                accepted, rejection_reason = is_sales_company_candidate(
+                    candidate,
+                    sales_only=bool(query_params.get("sales_only", True)),
+                )
+                if not accepted:
+                    query_params.setdefault("_rejected_candidates", []).append(
+                        {"name": title, "domain": domain, "reason": rejection_reason or "sales_quality_filter"}
+                    )
+                    continue
                 discovered.append(
                     RawCompany(
-                        name=title,
-                        normalized_name=normalize_name(title),
-                        domain=domain,
-                        website=f"https://{domain}",
-                        industry=query_params.get("industry"),
-                        city=query_params.get("city"),
-                        area=query_params.get("area"),
-                        country=query_params.get("country") or "Pakistan",
-                        primary_source=self.code,
-                        source_url=link,
+                        **candidate,
                         source_urls=[link],
                         source_reliability=self.reliability,
                         raw_data={"search_snippet": hit.get("snippet", ""), "query": q},

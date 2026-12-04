@@ -39,6 +39,7 @@ def test_full_a1_to_a9_pipeline_mocked(monkeypatch):
                 "mode": DiscoveryMode.SOURCE_IMPORT.value,
                 "config": {
                     "skip_db_persist": True,
+                    "includeJobSignals": True,
                     "seed_companies": [
                         {
                             "name": "Indus Care Pharmaceuticals (Pvt.) Ltd.",

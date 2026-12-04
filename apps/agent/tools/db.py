@@ -261,6 +261,18 @@ class DatabaseClient:
                 )
                 return jid
 
+    def update_job_batch_total(self, batch_id: str | None, total_jobs: int) -> None:
+        if not batch_id:
+            return
+        with self.connection() as conn:
+            if conn is None:
+                return
+            with conn.cursor() as cur:
+                cur.execute(
+                    'UPDATE "AgentJobBatch" SET "totalJobs" = GREATEST("totalJobs", %s), "updatedAt" = NOW() WHERE id = %s',
+                    (max(0, int(total_jobs)), batch_id),
+                )
+
     def upsert_company(self, org_id: str, company: dict[str, Any]) -> str | None:
         if not _is_valid_uuid(org_id):
             return company.get("id")
@@ -279,6 +291,7 @@ class DatabaseClient:
                         'SELECT id FROM "Company" WHERE domain = %s AND "orgId" = %s::uuid LIMIT 1',
                         (domain, org_id),
                     )
+
                     row = cur.fetchone()
                     if row:
                         company_id = str(row["id"])

@@ -132,12 +132,37 @@ async def _run_agent_node(agent: BaseAgent, state: AgentState) -> dict[str, Any]
     if result.get("should_fail"):
         combined["current_stage"] = agent.stage.value
 
+    if campaign_id and not config.get("skip_db_persist"):
+        raw_companies = list(combined.get("raw_companies") or merged_state.get("raw_companies") or [])
+        enriched_companies = list(combined.get("enriched_companies") or merged_state.get("enriched_companies") or [])
+        scored_leads = list(combined.get("scored_leads") or merged_state.get("scored_leads") or [])
+        errors = list(combined.get("errors") or merged_state.get("errors") or [])
+        db.update_campaign_counts(
+            campaign_id=campaign_id,
+            discovered=len(raw_companies),
+            researched=len(enriched_companies),
+            qualified=len(scored_leads),
+            failed=len(errors),
+        )
+        if agent.name == "discovery":
+            db.update_job_batch_total(combined.get("batch_id") or merged_state.get("batch_id"), len(raw_companies))
+
+    progress_config = merged_state.get("config") or {}
+    target_total = int(
+        progress_config.get("maxCompanies")
+        or progress_config.get("max_companies")
+        or progress_config.get("limit")
+        or 0
+    )
+
     await publish_progress_event(
         merged_state.get("campaign_id"),
         "campaign:progress",
         {
             "currentStage": combined.get("current_stage", agent.stage.value),
+            "stage": combined.get("current_stage", agent.stage.value),
             "status": combined.get("status", JobStatus.RUNNING.value),
+            "targetTotal": target_total,
             "discovered": len(combined.get("raw_companies") or merged_state.get("raw_companies") or []),
             "researched": len(combined.get("enriched_companies") or merged_state.get("enriched_companies") or []),
             "qualified": len(combined.get("scored_leads") or merged_state.get("scored_leads") or []),

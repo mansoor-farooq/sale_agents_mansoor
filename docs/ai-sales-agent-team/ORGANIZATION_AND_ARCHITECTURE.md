@@ -74,9 +74,14 @@ Enabled modules are a capability filter, not a security boundary. Every API hand
 2. Guards establish the verified actor, role, active organization, and session revocation state.
 3. A Company Admin defines services, source settings, scoring, locations, and ICP inputs for the current organization.
 4. A campaign request is validated against the same organization. The API creates a `PENDING` run and dispatches `campaignId`, `orgId`, and sanitized configuration to the agent.
+   Customer campaigns are normalized to the sales-only contract server-side; the browser cannot re-enable job-board signals by changing the payload.
 5. The agent executes discovery, identity resolution, company research, opportunity matching, contact enrichment, verification, and scoring through configured sources.
 6. Results and evidence return through the API and are persisted with the same organization scope. The agent cannot assign a different tenant.
 7. The web app reads tenant-scoped companies, leads, review items, pipeline, tasks, and analytics. Sales staff act only within their allowed role scope.
+
+### Sales-only campaign path
+
+Campaigns are configured for selling the company’s selected services. The default path sets `salesOnly: true`, keeps hiring/job signals disabled, runs bounded parallel discovery, rejects listicle/directory/PDF search pages, and then performs bounded enrichment before scoring. See the [Sales-only lead flow](./SALES_ONLY_LEAD_FLOW.md) for the quality contract and verification checklist.
 
 ## 5. Audit and security flow
 
@@ -112,6 +117,8 @@ Expected local endpoints:
 - Web: `http://localhost:3000`
 - API health: `http://localhost:3001/api/health`
 - Agent health: `http://localhost:8001/health`
+
+During a campaign, the UI should show the current agent stage and separate discovered, researched, qualified, and failed counters. A low percentage is no longer inferred from qualified leads alone.
 
 Use `.env.example` as the configuration contract. Keep `.env`, provider keys, bootstrap passwords, database dumps, and generated build output out of Git.
 

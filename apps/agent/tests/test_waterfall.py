@@ -8,6 +8,7 @@ from models.company import EnrichedCompany, RawCompany
 from models.enums import DiscoveryMode
 from sources.layer_b_fbr import assess_fbr_invoicing_need, parse_fbr_atl_xlsx
 from sources.layer_c_chambers import import_directory_rows
+from sources.layer_e_search import SearchEngineSource
 from sources.layer_f_social import analyze_ordering_method
 from sources.layer_h_jobs import map_job_text_to_signals
 from sources.waterfall import SourceWaterfall
@@ -70,6 +71,50 @@ def test_query_builder_keyword_signals_include_location_without_crashing():
         keywords=["FBR Active Taxpayer List", "Field sales hiring"],
     )
     assert any("Karachi" in query and "FBR Active Taxpayer List" in query for query in queries)
+
+
+def test_query_builder_sales_only_excludes_non_sales_pages():
+    queries = QueryBuilder().discovery_queries(
+        industry="FMCG",
+        city="Karachi",
+        service_focuses=["Order Booking"],
+        sales_only=True,
+    )
+
+    assert queries
+    assert all("-jobs" in query and "-directory" in query for query in queries)
+
+
+def test_search_discovery_sales_only_filters_non_company_pages(monkeypatch):
+    async def fake_search(self, query, num=10, country_code=None):
+        return [
+            {
+                "title": "Top 18 FMCG Companies in Pakistan",
+                "link": "https://bionixus.com/fmcg-companies-pakistan",
+                "snippet": "List of companies",
+            },
+            {
+                "title": "Indus Care Pharmaceuticals",
+                "link": "https://induscarepharma.com.pk/about",
+                "snippet": "Official company website",
+            },
+        ]
+
+    monkeypatch.setattr(SearchEngineSource, "search", fake_search)
+    source = SearchEngineSource()
+    discovered = asyncio.run(
+        source.discover(
+            {
+                "industry": "Pharmaceuticals",
+                "cities": ["Karachi"],
+                "service_focuses": ["FBR invoicing"],
+                "sales_only": True,
+                "limit": 5,
+            }
+        )
+    )
+
+    assert [item.domain for item in discovered] == ["induscarepharma.com.pk"]
 
 
 def test_fbr_xlsx_parser_and_need_assessment():

@@ -48,9 +48,11 @@ export function CampaignCard({
       <CardContent className="space-y-3">
         <AgentProgressBar
           discovered={campaign.totalDiscovered}
+          researched={campaign.totalResearched}
           qualified={campaign.totalQualified}
           failed={campaign.totalFailed}
           total={maxCompanies}
+          status={campaign.status}
         />
         <div className="flex items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
           {campaign.status === 'RUNNING' && (

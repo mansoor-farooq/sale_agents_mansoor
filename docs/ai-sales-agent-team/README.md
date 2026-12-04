@@ -15,6 +15,7 @@ Build a private, company-specific sales intelligence system that finds and quali
 - [Free-tier cost-control plan](./FREE_TIER_COST_CONTROL_PLAN.md) — how to validate value without uncontrolled API spend.
 - [Implementation roadmap](./IMPLEMENTATION_ROADMAP.md) — staged delivery from private pilot to paid scale.
 - [Secure Company Workspace Plan](./SECURE_COMPANY_WORKSPACE_PLAN.md) — role, route, API, 404, and fail-closed hardening before the next security release.
+- [Sales-only lead flow](./SALES_ONLY_LEAD_FLOW.md) — sales-focused discovery, quality gates, speed controls, progress semantics, and verification.
 
 ## Guardrails
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
@@ -9,6 +10,7 @@ from models.enums import AgentStage, JobStatus
 from models.evidence import EvidenceRecord
 from sources.waterfall import SourceWaterfall
 from tools.cache_manager import CacheManager
+from tools.lead_quality import job_signals_enabled
 
 
 class CompanyResearchAgent(BaseAgent):
@@ -38,65 +40,75 @@ class CompanyResearchAgent(BaseAgent):
         force_refresh = bool(config.get("force_refresh", False))
         source_configs = state.get("source_configs") or []
         active_codes = {s["code"] for s in source_configs if s.get("code")} or None
+        include_job_signals = job_signals_enabled(config)
 
         enriched_list: list[dict[str, Any]] = []
         evidence_by_company: dict[str, list[dict[str, Any]]] = {}
         flat_evidences: list[dict[str, Any]] = []
 
-        for comp in companies:
-            raw_obj = RawCompany(**comp) if not isinstance(comp, RawCompany) else comp
-            enriched_obj = EnrichedCompany(**raw_obj.model_dump())
-            enriched_obj.raw_data["org_id"] = state.get("org_id")
+        concurrency = max(1, min(4, int(config.get("researchConcurrency", config.get("research_concurrency", 4)))))
+        semaphore = asyncio.Semaphore(concurrency)
 
-            key = (enriched_obj.domain or enriched_obj.normalized_name or enriched_obj.name).lower()
-            should_refresh = force_refresh or self.cache.should_refresh_company(comp)
+        async def research_one(comp: dict[str, Any]) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
+            async with semaphore:
+                raw_obj = RawCompany(**comp) if not isinstance(comp, RawCompany) else comp
+                enriched_obj = EnrichedCompany(**raw_obj.model_dump())
+                enriched_obj.raw_data["org_id"] = state.get("org_id")
 
-            if should_refresh:
-                enriched_obj, signals = await self.waterfall.enrich_company(
-                    enriched_obj,
-                    active_source_codes=active_codes,
-                    source_configs=source_configs,
-                )
-                enriched_obj.last_researched_at = datetime.now(timezone.utc)
-            else:
-                signals = []
+                key = (enriched_obj.domain or enriched_obj.normalized_name or enriched_obj.name).lower()
+                should_refresh = force_refresh or self.cache.should_refresh_company(comp)
 
-            comp_evidences: list[dict[str, Any]] = []
-            for sig in signals:
-                if not (sig.source_url or "").strip():
-                    continue
-                ev = EvidenceRecord(
-                    company_id=enriched_obj.id,
-                    service=sig.service,
-                    signal=sig.signal,
-                    signal_type=sig.signal_type,
-                    source_url=sig.source_url,
-                    source_type=sig.source_type,
-                    source_layer=sig.source_layer,
-                    source_reliability=sig.source_reliability,
-                    raw_text=sig.raw_text,
-                    is_verified=sig.source_reliability >= 0.85,
-                ).model_dump(mode="json")
-                comp_evidences.append(ev)
-                flat_evidences.append(ev)
+                if should_refresh:
+                    enriched_obj, signals = await self.waterfall.enrich_company(
+                        enriched_obj,
+                        active_source_codes=active_codes,
+                        source_configs=source_configs,
+                        include_job_signals=include_job_signals,
+                    )
+                    enriched_obj.last_researched_at = datetime.now(timezone.utc)
+                else:
+                    signals = []
 
-            # Seed baseline discovery evidence when company has a primary source URL
-            if not comp_evidences and enriched_obj.source_url:
-                ev = EvidenceRecord(
-                    company_id=enriched_obj.id,
-                    signal=f"Company profile observed via {enriched_obj.primary_source}",
-                    signal_type="DIRECTORY_LISTING",
-                    source_url=enriched_obj.source_url,
-                    source_type=enriched_obj.primary_source,
-                    source_reliability=enriched_obj.source_reliability,
-                ).model_dump(mode="json")
-                comp_evidences.append(ev)
-                flat_evidences.append(ev)
+                comp_evidences: list[dict[str, Any]] = []
+                for sig in signals:
+                    if not (sig.source_url or "").strip():
+                        continue
+                    ev = EvidenceRecord(
+                        company_id=enriched_obj.id,
+                        service=sig.service,
+                        signal=sig.signal,
+                        signal_type=sig.signal_type,
+                        source_url=sig.source_url,
+                        source_type=sig.source_type,
+                        source_layer=sig.source_layer,
+                        source_reliability=sig.source_reliability,
+                        raw_text=sig.raw_text,
+                        is_verified=sig.source_reliability >= 0.85,
+                    ).model_dump(mode="json")
+                    comp_evidences.append(ev)
 
-            enriched_dict = enriched_obj.model_dump(mode="json")
-            enriched_dict["_company_key"] = key
+                # Seed baseline discovery evidence when company has a primary source URL
+                if not comp_evidences and enriched_obj.source_url:
+                    comp_evidences.append(
+                        EvidenceRecord(
+                            company_id=enriched_obj.id,
+                            signal=f"Company profile observed via {enriched_obj.primary_source}",
+                            signal_type="DIRECTORY_LISTING",
+                            source_url=enriched_obj.source_url,
+                            source_type=enriched_obj.primary_source,
+                            source_reliability=enriched_obj.source_reliability,
+                        ).model_dump(mode="json")
+                    )
+
+                enriched_dict = enriched_obj.model_dump(mode="json")
+                enriched_dict["_company_key"] = key
+                return enriched_dict, key, comp_evidences
+
+        results = await asyncio.gather(*(research_one(comp) for comp in companies))
+        for enriched_dict, key, comp_evidences in results:
             enriched_list.append(enriched_dict)
             evidence_by_company[key] = comp_evidences
+            flat_evidences.extend(comp_evidences)
 
         stage_results = dict(state.get("stage_results") or {})
         stage_results[self.name] = {
@@ -104,6 +116,8 @@ class CompanyResearchAgent(BaseAgent):
             "status": JobStatus.COMPLETED.value,
             "researched_count": len(enriched_list),
             "evidence_count": len(flat_evidences),
+            "job_signals_enabled": include_job_signals,
+            "research_concurrency": concurrency,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         return {
