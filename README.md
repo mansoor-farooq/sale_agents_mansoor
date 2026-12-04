@@ -24,6 +24,12 @@ flowchart LR
     PA -->|only role that can view| AUD
 ```
 
+## Documentation map
+
+Start with the [Organization & Architecture guide](docs/ai-sales-agent-team/ORGANIZATION_AND_ARCHITECTURE.md) for the runtime topology, tenant boundaries, role ownership, data flow, audit behavior, and local verification checklist.
+
+The [product-planning README](docs/ai-sales-agent-team/README.md) links the roadmap, cost controls, benchmark plan, and secure workspace plan. Operational references are also available for [audit and security](docs/AUDIT_AND_SECURITY.md) and [database backup/restore](docs/ai-sales-agent-team/DATABASE_BACKUP_AND_RESTORE_PLAN.md).
+
 ## Product architecture
 
 | Component | Responsibility | Local address |
