@@ -105,7 +105,8 @@ class QueryBuilder:
         if keywords:
             kw_part = " ".join(str(k).strip() for k in keywords if str(k).strip())
             if kw_part:
-                queries.append(f'{ind_term} {city_term} {kw_part} {country_term}')
+                keyword_location = " ".join(city_terms or province_terms or area_terms)
+                queries.append(f'{ind_term} {keyword_location} {kw_part} {country_term}'.strip())
 
         return list(dict.fromkeys(queries))
 

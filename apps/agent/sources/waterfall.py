@@ -21,7 +21,12 @@ from sources.layer_h_jobs import JobSignalsSource
 from sources.layer_i_b2b import B2BProviderSource
 from tools.cache_manager import CacheManager
 from tools.rate_limiter import RateLimiter
-from tools.source_guard import ACCESS_PAUSE_STATUSES, SourceGuard, is_source_runnable
+from tools.source_guard import (
+    ACCESS_PAUSE_STATUSES,
+    SourceGuard,
+    is_source_runnable,
+    sanitize_incident_text,
+)
 from tools.scraper import parse_retry_after_seconds
 from tools.query_builder import country_search_code
 
@@ -74,6 +79,7 @@ class SourceWaterfall:
             or 20
         )
         discovered: list[RawCompany] = []
+        source_errors = query_params.setdefault("_source_errors", [])
         guard = SourceGuard(org_id=query_params.get("org_id"))
         cfg_map = {s["code"]: s for s in (source_configs or []) if s.get("code")}
         is_pakistan = country_search_code(query_params.get("country") or "Pakistan") == "pk"
@@ -123,9 +129,19 @@ class SourceWaterfall:
                     exc.response.headers.get("retry-after") if exc.response is not None else None
                 )
                 await guard.handle_http_error(source.code, status, str(exc), retry_after_sec=retry_after)
+                source_errors.append({
+                    "source": source.code,
+                    "status": status,
+                    "error": sanitize_incident_text(str(exc)),
+                })
                 logger.warning("waterfall_discovery_http_error", source=source.code, status=status)
             except Exception as exc:
                 await guard.report_event(source.code, "SYNC_FAILED", summary=str(exc))
+                source_errors.append({
+                    "source": source.code,
+                    "status": 0,
+                    "error": sanitize_incident_text(str(exc)),
+                })
                 logger.warning("waterfall_discovery_layer_failed", source=source.code, error=str(exc))
 
         return discovered[:limit]

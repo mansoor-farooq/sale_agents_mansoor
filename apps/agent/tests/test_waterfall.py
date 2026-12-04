@@ -61,6 +61,17 @@ def test_query_builder_multi_service_and_geography():
     assert any('"Distributor Management"' in query for query in queries)
 
 
+def test_query_builder_keyword_signals_include_location_without_crashing():
+    qb = QueryBuilder()
+    queries = qb.discovery_queries(
+        industry="Pharmaceuticals",
+        country="Pakistan",
+        cities=["Karachi"],
+        keywords=["FBR Active Taxpayer List", "Field sales hiring"],
+    )
+    assert any("Karachi" in query and "FBR Active Taxpayer List" in query for query in queries)
+
+
 def test_fbr_xlsx_parser_and_need_assessment():
     wb = openpyxl.Workbook()
     ws = wb.active

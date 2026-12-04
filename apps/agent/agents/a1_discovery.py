@@ -58,6 +58,7 @@ class DiscoveryAgent(BaseAgent):
             query_params=query_params,
             source_configs=state.get("source_configs") or [],
         )
+        source_errors = list(query_params.get("_source_errors") or [])
 
         valid_companies: list[dict[str, Any]] = []
         for item in raw_list:
@@ -77,13 +78,34 @@ class DiscoveryAgent(BaseAgent):
             "stage": self.stage.value,
             "status": JobStatus.COMPLETED.value,
             "discovered_count": len(valid_companies),
+            "source_errors": source_errors,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
+        errors = list(state.get("errors") or [])
+        errors.extend(
+            {
+                "stage": self.stage.value,
+                "source": item.get("source"),
+                "error": item.get("error") or "Discovery source failed",
+                "status": JobStatus.FAILED_REVIEW_REQUIRED.value,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+            for item in source_errors
+        )
+        # A real campaign must not report a successful zero-result run when every
+        # discovery source failed. Deterministic tests can still use skip_db_persist.
+        source_failure = bool(
+            source_errors
+            and not valid_companies
+            and not config.get("skip_db_persist")
+        )
         return {
             "current_stage": self.stage.value,
-            "status": JobStatus.RUNNING.value,
+            "status": JobStatus.FAILED_REVIEW_REQUIRED.value if source_failure else JobStatus.RUNNING.value,
             "raw_companies": valid_companies,
             "discovered_companies": valid_companies,
             "stage_results": stage_results,
-            "errors": list(state.get("errors") or []),
+            "errors": errors,
+            "should_fail": source_failure,
+            "failed_review_required": source_failure,
         }
