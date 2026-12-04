@@ -41,6 +41,7 @@ class CompanyResearchAgent(BaseAgent):
         source_configs = state.get("source_configs") or []
         active_codes = {s["code"] for s in source_configs if s.get("code")} or None
         include_job_signals = job_signals_enabled(config)
+        sales_only = bool(config.get("salesOnly", config.get("sales_only", True)))
 
         enriched_list: list[dict[str, Any]] = []
         evidence_by_company: dict[str, list[dict[str, Any]]] = {}
@@ -72,6 +73,11 @@ class CompanyResearchAgent(BaseAgent):
                 comp_evidences: list[dict[str, Any]] = []
                 for sig in signals:
                     if not (sig.source_url or "").strip():
+                        continue
+                    if sales_only and (
+                        sig.signal_type == "JOB_POSTING_SPECIFIC"
+                        or sig.source_type == "LAYER_H_JOBS"
+                    ):
                         continue
                     ev = EvidenceRecord(
                         company_id=enriched_obj.id,
@@ -117,6 +123,7 @@ class CompanyResearchAgent(BaseAgent):
             "researched_count": len(enriched_list),
             "evidence_count": len(flat_evidences),
             "job_signals_enabled": include_job_signals,
+            "sales_only": sales_only,
             "research_concurrency": concurrency,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }

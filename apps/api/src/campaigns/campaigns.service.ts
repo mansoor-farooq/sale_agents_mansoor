@@ -81,6 +81,7 @@ export class CampaignsService {
     const campaignConfig: Record<string, unknown> = {
       ...rawConfig,
       salesOnly: true,
+      verifiedOnly: true,
       includeJobSignals: false,
       sourceLayers: requestedSourceLayers,
     };

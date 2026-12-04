@@ -1,4 +1,9 @@
-from tools.lead_quality import is_sales_company_candidate, job_signals_enabled
+from tools.lead_quality import (
+    is_sales_company_candidate,
+    is_verified_sales_company_candidate,
+    job_signals_enabled,
+    verified_only_enabled,
+)
 
 
 def test_sales_quality_rejects_listicles_directories_and_pdf_pages():
@@ -46,3 +51,24 @@ def test_job_signals_are_opt_in_for_sales_only_campaigns():
     assert job_signals_enabled({"salesOnly": True, "includeJobSignals": True}) is False
     assert job_signals_enabled({"includeJobSignals": True}) is True
     assert job_signals_enabled({"include_job_signals": True}) is True
+
+
+def test_verified_only_gate_rejects_job_sources_and_weak_records():
+    assert verified_only_enabled({}) is True
+    assert verified_only_enabled({"verifiedOnly": False}) is False
+    base = {
+        "name": "Acme Manufacturing",
+        "domain": "acme.pk",
+        "source_url": "https://acme.pk/about",
+        "primary_source": "LAYER_E_SEARCH",
+        "source_reliability": 0.80,
+    }
+    assert is_verified_sales_company_candidate(base) == (True, None)
+    assert is_verified_sales_company_candidate({**base, "primary_source": "LAYER_H_JOBS"}) == (
+        False,
+        "job_signal_source_not_allowed",
+    )
+    assert is_verified_sales_company_candidate({**base, "source_reliability": 0.79}) == (
+        False,
+        "source_reliability_below_verified_threshold",
+    )

@@ -5,8 +5,9 @@ Sales Agent Team is a product-selling system. Campaigns should return company pr
 ## Default contract
 
 - `salesOnly: true` is the default campaign behavior.
+- `verifiedOnly: true` is enforced for production customer campaigns. Candidates need a canonical source/domain and source reliability of at least 0.80.
 - Job/hiring signals and Layer H are opt-in for diagnostics only; the customer campaign UI does not expose them.
-- The API normalizes every customer campaign to `salesOnly: true`, `includeJobSignals: false`, and removes Layer H even if a caller sends a different payload.
+- The API normalizes every customer campaign to `salesOnly: true`, `verifiedOnly: true`, `includeJobSignals: false`, and removes Layer H even if a caller sends a different payload.
 - Services selected by the company drive the search terms and the opportunity mapping.
 - Country, province, city, and area remain additive filters. A broader location returns more records; a narrower location increases precision.
 - Imported, registry, and chamber records are preserved. Web-search candidates must pass the sales-quality filter.
@@ -19,6 +20,7 @@ The web search adapter rejects likely non-prospects before expensive enrichment:
 - directory, search, category, career, job, list, and PDF paths;
 - known directory/research domains;
 - records without a usable company domain.
+- job-signal sources or records below the verified source reliability threshold.
 
 The rejected count and sample reasons are kept in the discovery stage result for internal diagnosis. Rejection is not treated as a provider failure.
 
@@ -27,7 +29,7 @@ The rejected count and sample reasons are kept in the discovery stage result for
 ```text
 Sales campaign config
   -> bounded parallel discovery (search + approved registries)
-  -> company-domain quality gate
+  -> verified company-source + no-job quality gate
   -> identity/deduplication
   -> bounded enrichment (max four companies concurrently)
   -> service opportunity matching
@@ -40,7 +42,7 @@ Discovery and research counters are persisted after each completed stage. The we
 
 ## Sales-ready definition
 
-`QUALIFIED` means the lead has a strong service fit and sufficient observed evidence for a sales action. Weak or directory-derived records remain `NEEDS_REVIEW`; they must not be presented as confirmed prospects.
+`QUALIFIED` means the lead has a strong service fit and sufficient observed evidence for a sales action. Weak, stale, directory-derived, or job-derived records remain `NEEDS_REVIEW`; they must not be presented as confirmed prospects. Contact cards separately label `VERIFIED`, `LIKELY`, and `UNVERIFIED` identity/email states.
 
 The campaign counters have separate meanings:
 
@@ -60,8 +62,9 @@ The campaign counters have separate meanings:
 ## Verification checklist
 
 1. Launch a campaign with services, geography, and sales buying signals.
-2. Confirm the stored config contains `salesOnly: true`, `includeJobSignals: false`, and no Layer H by default.
+2. Confirm the stored config contains `salesOnly: true`, `verifiedOnly: true`, `includeJobSignals: false`, and no Layer H by default.
 3. Confirm listicle, directory, and PDF search results are rejected with a recorded reason.
 4. Confirm the campaign UI shows stage, discovered, researched, qualified, failed, and live percentage updates.
 5. Confirm a completed run leaves company prospects and sales evidence in Leads, not job records.
-6. Confirm provider failures remain visible as source errors and never become a successful zero-result run.
+6. Confirm no `JOB_POSTING_SPECIFIC` evidence is persisted in a sales-only run and weak-source candidates are recorded as rejected/review-required.
+7. Confirm provider failures remain visible as source errors and never become a successful zero-result run.

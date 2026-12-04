@@ -58,6 +58,12 @@ def job_signals_enabled(config: dict[str, Any] | None) -> bool:
     return bool(cfg.get("includeJobSignals") or cfg.get("include_job_signals"))
 
 
+def verified_only_enabled(config: dict[str, Any] | None) -> bool:
+    """Sales campaigns default to a source-quality gate; callers may opt out only for tests."""
+    cfg = config or {}
+    return bool(cfg.get("verifiedOnly", cfg.get("verified_only", True)))
+
+
 def is_sales_company_candidate(
     candidate: dict[str, Any],
     *,
@@ -87,4 +93,28 @@ def is_sales_company_candidate(
     if any(marker in title for marker in LISTICLE_TITLE_MARKERS):
         return False, "listicle_or_directory_title"
 
+    return True, None
+
+
+def is_verified_sales_company_candidate(candidate: dict[str, Any]) -> tuple[bool, str | None]:
+    """Apply the non-negotiable production gate for sales prospect records.
+
+    This is intentionally stricter than the listicle filter: a record needs a
+    canonical source URL/domain, a known source reliability score, and may not
+    originate from the job-signal layer. Uncertain records stay reviewable but
+    never enter a verified-only campaign result.
+    """
+    accepted, reason = is_sales_company_candidate(candidate, sales_only=True)
+    if not accepted:
+        return False, reason
+    source = str(candidate.get("source_url") or candidate.get("website") or "").strip()
+    domain = _domain(str(candidate.get("domain") or source))
+    primary_source = str(candidate.get("primary_source") or "")
+    reliability = float(candidate.get("source_reliability") or 0.0)
+    if primary_source == "LAYER_H_JOBS" or "JOB_POSTING" in primary_source:
+        return False, "job_signal_source_not_allowed"
+    if not source or not domain:
+        return False, "missing_canonical_company_source"
+    if reliability < 0.80:
+        return False, "source_reliability_below_verified_threshold"
     return True, None

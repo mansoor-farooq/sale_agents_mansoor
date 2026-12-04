@@ -74,9 +74,11 @@ def test_full_a1_to_a9_pipeline_mocked(monkeypatch):
 
     lead = result["scored_leads"][0]
     assert lead["lead_score"] > 0
-    assert lead["primary_service"] in ("FBR_INVOICING", "WMS")
+    # Sales-only campaigns must not turn job-board text into a product need.
+    assert lead["primary_service"] not in ("FBR_INVOICING", "WMS")
     confirmed = [o for o in lead["service_opportunities"] if o["need_status"] == NeedStatus.CONFIRMED.value]
-    assert len(confirmed) >= 1
+    assert not confirmed
+    assert all(ev["signal_type"] != "JOB_POSTING_SPECIFIC" for ev in result["evidences"])
 
     assert len(result["decision_makers"]) >= 1
     assert all(dm["source_url"] for dm in result["decision_makers"])

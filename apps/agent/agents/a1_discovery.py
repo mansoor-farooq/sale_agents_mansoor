@@ -8,7 +8,12 @@ from models.company import RawCompany
 from models.enums import AgentStage, DiscoveryMode, JobStatus
 from sources.waterfall import SourceWaterfall
 from tools.identity_matcher import extract_domain, normalize_name
-from tools.lead_quality import is_sales_company_candidate, job_signals_enabled
+from tools.lead_quality import (
+    is_sales_company_candidate,
+    is_verified_sales_company_candidate,
+    job_signals_enabled,
+    verified_only_enabled,
+)
 
 
 class DiscoveryAgent(BaseAgent):
@@ -25,6 +30,13 @@ class DiscoveryAgent(BaseAgent):
         mode = state.get("mode") or DiscoveryMode.INDUSTRY_DISCOVERY.value
         config = dict(state.get("config") or {})
         sales_only = bool(config.get("salesOnly", config.get("sales_only", True)))
+        # skip_db_persist is the explicit deterministic test/smoke mode; production
+        # dispatches never set it and therefore always use the verified-only gate.
+        verified_only = (
+            verified_only_enabled(config) and not bool(config.get("skip_db_persist"))
+            if sales_only
+            else False
+        )
         include_job_signals = job_signals_enabled(config)
         discovery_modes = config.get("discoveryModes") or config.get("discovery_modes") or []
         if not isinstance(discovery_modes, list):
@@ -78,9 +90,10 @@ class DiscoveryAgent(BaseAgent):
                 rc.domain = extract_domain(rc.website)
             if rc.source_url not in rc.source_urls:
                 rc.source_urls.append(rc.source_url)
-            accepted, rejection_reason = is_sales_company_candidate(
-                rc.model_dump(mode="json"),
-                sales_only=sales_only,
+            accepted, rejection_reason = (
+                is_verified_sales_company_candidate(rc.model_dump(mode="json"))
+                if verified_only
+                else is_sales_company_candidate(rc.model_dump(mode="json"), sales_only=sales_only)
             )
             if not accepted:
                 rejected_records.append(
@@ -101,6 +114,7 @@ class DiscoveryAgent(BaseAgent):
             "rejected_count": len(rejected_candidates) + len(rejected_records),
             "rejected_candidates": (rejected_candidates + rejected_records)[:25],
             "sales_only": sales_only,
+            "verified_only": verified_only,
             "job_signals_enabled": include_job_signals,
             "source_errors": source_errors,
             "updated_at": datetime.now(timezone.utc).isoformat(),

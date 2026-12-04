@@ -18,6 +18,7 @@ export default function CompaniesPage() {
   const [search, setSearch] = useState('');
   const [city, setCity] = useState('');
   const [noLeadsOnly, setNoLeadsOnly] = useState(false);
+  const [showReviewRequired, setShowReviewRequired] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [csvText, setCsvText] = useState(
     'name,city,area,industry,website,mainPhone\nKarachi Precision Co,Karachi,SITE,Manufacturing,https://karachiprecision.pk,+92-21-32561111',
@@ -144,6 +145,14 @@ export default function CompaniesPage() {
           />
           <span>Highlight companies with no leads yet</span>
         </label>
+        <label className="flex items-center gap-2 text-xs cursor-pointer">
+          <input
+            type="checkbox"
+            checked={showReviewRequired}
+            onChange={(e) => setShowReviewRequired(e.target.checked)}
+          />
+          <span>Show review-required records</span>
+        </label>
       </div>
 
       <Card>
@@ -161,7 +170,9 @@ export default function CompaniesPage() {
               </tr>
             </thead>
             <tbody>
-              {(companiesQuery.data?.items ?? []).map((c) => {
+              {(companiesQuery.data?.items ?? [])
+                .filter((c) => showReviewRequired || c.quality?.status !== 'REVIEW_REQUIRED')
+                .map((c) => {
                 const leadCount = c._count?.leads ?? 0;
                 const quality = c.quality;
                 return (
@@ -212,9 +223,14 @@ export default function CompaniesPage() {
                     </td>
                   </tr>
                 );
-              })}
+                })}
             </tbody>
           </table>
+          {!showReviewRequired && (companiesQuery.data?.items ?? []).some((c) => c.quality?.status === 'REVIEW_REQUIRED') && (
+            <p className="border-t bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Review-required records are hidden from the sales workspace. Enable “Show review-required records” to inspect them.
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>
