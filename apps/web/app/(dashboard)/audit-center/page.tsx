@@ -14,6 +14,11 @@ import {
   Clock,
   Activity,
   Lock,
+  Filter,
+  RefreshCw,
+  Search,
+  CalendarDays,
+  Database,
 } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
@@ -43,6 +48,22 @@ const ROLES = [
 ] as const;
 
 const RESULTS = ['SUCCESS', 'FAILURE', 'DENIED'] as const;
+
+function humanizeAuditValue(value?: string | null) {
+  if (!value) return '—';
+  return value
+    .toLowerCase()
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function resultClass(result?: string | null) {
+  if (result === 'DENIED' || result === 'FAILURE') {
+    return 'border-rose-200 bg-rose-50 text-rose-700';
+  }
+  return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+}
 
 function AuditCenterInner() {
   const user = useAuthStore((s) => s.user);
@@ -281,71 +302,89 @@ function AuditCenterInner() {
   const items = activeQuery.data?.items ?? [];
   const totalPages = activeQuery.data?.totalPages ?? 1;
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local';
+  const activeFilterCount = [
+    search,
+    userId,
+    orgId,
+    role,
+    category,
+    entityType,
+    entityId,
+    action,
+    result,
+    fromDate,
+    toDate,
+  ].filter(Boolean).length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <ShieldAlert className="h-6 w-6 text-primary" />
-            Super Admin Audit Center
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Append-only security, authentication, business-record & audit-access trail ({timezone})
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
+    <div className="mx-auto max-w-[1500px] space-y-6 pb-8">
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 px-5 py-5 text-white shadow-sm sm:px-7 sm:py-6">
+        <div className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-blue-500/20 blur-3xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-5">
+          <div className="max-w-2xl">
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-blue-100">
+              <ShieldAlert className="h-3.5 w-3.5" /> Platform security workspace
+            </div>
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Audit Center</h2>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-300">
+              Review authentication, permissions, exports, and configuration changes from one verified trail.
+            </p>
+            <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-slate-400">
+              <Clock className="h-3.5 w-3.5" /> Showing local times in {timezone}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
           <Link href="/settings/security">
-            <Button size="sm" variant="outline">
+            <Button size="sm" variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/15 hover:text-white">
               Security & MFA
             </Button>
           </Link>
-          <Button size="sm" onClick={() => setShowExportModal(true)}>
-            <Download className="mr-1.5 h-4 w-4" /> Safe Export
-          </Button>
+            <Button size="sm" onClick={() => setShowExportModal(true)} className="bg-blue-500 text-white hover:bg-blue-400">
+              <Download className="mr-1.5 h-4 w-4" /> Export records
+            </Button>
+          </div>
         </div>
       </div>
 
       <div
         role="note"
-        className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-950"
+        className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/80 px-4 py-3 text-xs text-blue-950"
       >
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />
         <div>
-          <p className="font-semibold">Audit & Monitoring Notice</p>
+          <p className="font-semibold text-blue-950">Audit & monitoring notice</p>
           <p className="text-blue-900/90 mt-0.5">
-            Sales Agent Team records server-verified authentication, permission, data-export, configuration,
-            and Audit Center access events with sensitive field redaction. Keystrokes, passwords,
-            clipboard contents, and unrelated screen data are never collected.
+            Events are server-verified and sensitive fields are redacted. Passwords, keystrokes, clipboard
+            contents, and unrelated screen data are never collected.
           </p>
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {[
-          { label: 'Total Events', value: ov?.totalEvents ?? '—', Icon: Activity },
-          { label: 'Last 24h Events', value: ov?.last24hEvents ?? '—', Icon: Clock },
-          { label: 'Auth Events (24h)', value: ov?.authEvents24h ?? '—', Icon: Lock },
-          { label: 'Failed / Denied (24h)', value: ov?.deniedOrFailed24h ?? '—', Icon: AlertCircle },
-          { label: 'Audit Access (24h)', value: ov?.auditAccessCount24h ?? '—', Icon: Eye },
-        ].map(({ label, value, Icon }) => (
-          <Card key={label}>
-            <CardHeader className="flex flex-row items-center justify-between pb-1.5">
-              <CardDescription className="text-xs font-medium">{label}</CardDescription>
-              <Icon className="h-4 w-4 text-muted-foreground" />
+          { label: 'All events', value: ov?.totalEvents ?? '—', Icon: Database, tone: 'text-blue-600 bg-blue-50' },
+          { label: 'Last 24 hours', value: ov?.last24hEvents ?? '—', Icon: Activity, tone: 'text-violet-600 bg-violet-50' },
+          { label: 'Sign-in activity', value: ov?.authEvents24h ?? '—', Icon: Lock, tone: 'text-emerald-600 bg-emerald-50' },
+          { label: 'Failed or denied', value: ov?.deniedOrFailed24h ?? '—', Icon: AlertCircle, tone: 'text-rose-600 bg-rose-50' },
+          { label: 'Audit views', value: ov?.auditAccessCount24h ?? '—', Icon: Eye, tone: 'text-amber-600 bg-amber-50' },
+        ].map(({ label, value, Icon, tone }) => (
+          <Card key={label} className="border-slate-200/80 shadow-none">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardDescription className="text-xs font-medium text-slate-500">{label}</CardDescription>
+              <span className={`rounded-lg p-2 ${tone}`}><Icon className="h-4 w-4" /></span>
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{value}</div>
+            <CardContent className="pb-4">
+              <div className="text-2xl font-semibold tracking-tight text-slate-950">{value}</div>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-b pb-2">
+      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
         <Button
           size="sm"
           variant={tab === 'events' ? 'default' : 'ghost'}
+          className={tab === 'events' ? 'shadow-sm' : 'text-slate-600'}
           onClick={() => {
             setTab('events');
             setPage(1);
@@ -356,6 +395,7 @@ function AuditCenterInner() {
         <Button
           size="sm"
           variant={tab === 'timeline' ? 'default' : 'ghost'}
+          className={tab === 'timeline' ? 'shadow-sm' : 'text-slate-600'}
           onClick={() => {
             setTab('timeline');
             setPage(1);
@@ -368,34 +408,54 @@ function AuditCenterInner() {
             size="sm"
             variant={groupByUser ? 'secondary' : 'outline'}
             onClick={() => setGroupByUser((v) => !v)}
-            className="ml-auto"
+            className="ml-auto text-xs"
           >
-            {groupByUser ? 'View: Grouped by User' : 'View: All Raw Events'}
+            {groupByUser ? 'Grouped by user' : 'All raw events'}
           </Button>
         )}
       </div>
 
       <Card>
-        <CardContent className="p-4 space-y-3 text-xs">
-          <div className="grid gap-3 md:grid-cols-4">
+        <CardHeader className="border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Filter className="h-4 w-4 text-primary" /> Filter activity
+            </CardTitle>
+            <CardDescription className="mt-1 text-xs">
+              Narrow the verified trail by company, actor, event, or date.
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {activeFilterCount > 0 && (
+              <Badge variant="secondary">{activeFilterCount} active</Badge>
+            )}
+            {activeQuery.isFetching && <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-label="Refreshing" />}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 p-4 text-xs sm:p-5">
+          <div className="grid gap-4 md:grid-cols-4">
             <div className="space-y-1">
-              <Label htmlFor="audit-search">Search</Label>
-              <Input
-                id="audit-search"
-                placeholder="Action, target ID, correlation ID..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-              />
+              <Label htmlFor="audit-search" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Search events</Label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Input
+                  id="audit-search"
+                  className="pl-9"
+                  placeholder="Action, target, correlation ID…"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                />
+              </div>
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="audit-organization">Company</Label>
+              <Label htmlFor="audit-organization" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Company</Label>
               <select
                 id="audit-organization"
-                className="h-10 w-full rounded-md border border-input bg-background px-2 text-xs"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none transition focus:ring-2 focus:ring-ring"
                 value={orgId}
                 onChange={(e) => {
                   setOrgId(e.target.value);
@@ -411,17 +471,17 @@ function AuditCenterInner() {
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="audit-user">User</Label>
+              <Label htmlFor="audit-user" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">User</Label>
               <select
                 id="audit-user"
-                className="h-10 w-full rounded-md border border-input bg-background px-2 text-xs"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none transition focus:ring-2 focus:ring-ring"
                 value={userId}
                 onChange={(e) => {
                   setUserId(e.target.value);
                   setPage(1);
                 }}
               >
-                <option value="">All Users</option>
+                <option value="">All users</option>
                 {(usersQuery.data ?? []).map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name} ({u.org.name} · {formatRoleLabel(u.role)})
@@ -431,17 +491,17 @@ function AuditCenterInner() {
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="audit-role">Actor Role</Label>
+              <Label htmlFor="audit-role" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Actor role</Label>
               <select
                 id="audit-role"
-                className="h-10 w-full rounded-md border border-input bg-background px-2 text-xs"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none transition focus:ring-2 focus:ring-ring"
                 value={role}
                 onChange={(e) => {
                   setRole(e.target.value);
                   setPage(1);
                 }}
               >
-                <option value="">All Roles</option>
+                <option value="">All roles</option>
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
                     {formatRoleLabel(r)}
@@ -451,30 +511,30 @@ function AuditCenterInner() {
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="audit-category">Event Category</Label>
+              <Label htmlFor="audit-category" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Event category</Label>
               <select
                 id="audit-category"
-                className="h-10 w-full rounded-md border border-input bg-background px-2 text-xs"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none transition focus:ring-2 focus:ring-ring"
                 value={category}
                 onChange={(e) => {
                   setCategory(e.target.value);
                   setPage(1);
                 }}
               >
-                <option value="">All Categories</option>
+                <option value="">All categories</option>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {humanizeAuditValue(c)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="audit-action">Action</Label>
+              <Label htmlFor="audit-action" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Action</Label>
               <Input
                 id="audit-action"
-                placeholder="USER_LOGIN_FAILED, LEAD_APPROVED..."
+                placeholder="e.g. user login failed"
                 value={action}
                 onChange={(e) => {
                   setAction(e.target.value);
@@ -484,10 +544,10 @@ function AuditCenterInner() {
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="audit-entity">Target Entity</Label>
+              <Label htmlFor="audit-entity" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Target entity</Label>
               <Input
                 id="audit-entity"
-                placeholder="Lead, User, AuditLog..."
+                placeholder="e.g. Lead, User, Company"
                 value={entityType}
                 onChange={(e) => {
                   setEntityType(e.target.value);
@@ -497,20 +557,20 @@ function AuditCenterInner() {
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="audit-result">Result</Label>
+              <Label htmlFor="audit-result" className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Result</Label>
               <select
                 id="audit-result"
-                className="h-10 w-full rounded-md border border-input bg-background px-2 text-xs"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none transition focus:ring-2 focus:ring-ring"
                 value={result}
                 onChange={(e) => {
                   setResult(e.target.value);
                   setPage(1);
                 }}
               >
-                <option value="">All Results</option>
+                <option value="">All results</option>
                 {RESULTS.map((resOpt) => (
                   <option key={resOpt} value={resOpt}>
-                    {resOpt}
+                    {humanizeAuditValue(resOpt)}
                   </option>
                 ))}
               </select>
@@ -518,7 +578,7 @@ function AuditCenterInner() {
 
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <Label htmlFor="audit-from">From</Label>
+                <Label htmlFor="audit-from" className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" /> From</Label>
                 <Input
                   id="audit-from"
                   type="date"
@@ -530,7 +590,7 @@ function AuditCenterInner() {
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="audit-to">To</Label>
+                <Label htmlFor="audit-to" className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" /> To</Label>
                 <Input
                   id="audit-to"
                   type="date"
@@ -544,9 +604,12 @@ function AuditCenterInner() {
             </div>
           </div>
 
-          <div className="flex justify-end">
-            <Button size="sm" variant="ghost" onClick={resetFilters}>
-              Reset Filters
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+            <p className="text-[11px] text-muted-foreground">
+              {tab === 'timeline' && userId ? 'Showing this user’s chronological activity.' : 'Filters apply to the current view.'}
+            </p>
+            <Button size="sm" variant="ghost" onClick={resetFilters} disabled={!activeFilterCount} className="text-xs">
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Reset filters
             </Button>
           </div>
         </CardContent>
@@ -565,17 +628,17 @@ function AuditCenterInner() {
           </CardContent>
         </Card>
       ) : (
-        <Card>
+        <Card className="overflow-hidden border-slate-200 shadow-sm">
           <CardContent className="p-0 overflow-x-auto">
             {tab === 'events' && groupByUser ? (
-              <table className="w-full text-left text-xs">
-                <thead className="border-b bg-muted/40 text-muted-foreground">
+              <table className={`w-full min-w-[850px] text-left text-xs ${activeQuery.isLoading || items.length === 0 ? 'hidden' : ''}`}>
+                <thead className="border-b bg-slate-50 text-muted-foreground">
                   <tr>
-                    <th className="p-3 font-medium">Latest Activity</th>
-                    <th className="p-3 font-medium">User / Actor</th>
+                    <th className="p-3 font-medium">Latest activity</th>
+                    <th className="p-3 font-medium">User / actor</th>
                     <th className="p-3 font-medium">Role</th>
                     <th className="p-3 font-medium">Events</th>
-                    <th className="p-3 font-medium">Latest Action</th>
+                    <th className="p-3 font-medium">Latest action</th>
                     <th className="p-3 font-medium">Result</th>
                     <th className="p-3 font-medium">History</th>
                   </tr>
@@ -602,7 +665,7 @@ function AuditCenterInner() {
                     const latest = grp.events[0];
                     const resStatus = latest?.result || 'SUCCESS';
                     return (
-                      <tr key={grp.key} className="border-b last:border-0 hover:bg-muted/20">
+                      <tr key={grp.key} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70">
                         <td className="p-3 whitespace-nowrap text-muted-foreground">
                           {latest ? new Date(latest.createdAt).toLocaleString() : '—'}
                         </td>
@@ -611,24 +674,18 @@ function AuditCenterInner() {
                           <p className="text-[10px] text-muted-foreground">{grp.email}</p>
                         </td>
                         <td className="p-3">
-                          <Badge variant="outline">{grp.role}</Badge>
+                          <Badge variant="outline">{formatRoleLabel(grp.role)}</Badge>
                         </td>
                         <td className="p-3 font-semibold">{grp.events.length}</td>
                         <td className="p-3 font-mono text-[11px]">
-                          {latest?.action || '—'}
+                          {humanizeAuditValue(latest?.action)}
                           <span className="block text-[10px] text-muted-foreground font-sans">
-                            {latest?.category || 'GENERAL'} • {latest?.entityType}
+                            {humanizeAuditValue(latest?.category || 'GENERAL')} · {latest?.entityType || '—'}
                           </span>
                         </td>
                         <td className="p-3">
-                          <Badge
-                            variant={
-                              resStatus === 'DENIED' || resStatus === 'FAILURE'
-                                ? 'default'
-                                : 'secondary'
-                            }
-                          >
-                            {resStatus}
+                          <Badge variant="outline" className={resultClass(resStatus)}>
+                            {humanizeAuditValue(resStatus)}
                           </Badge>
                         </td>
                         <td className="p-3">
@@ -637,7 +694,7 @@ function AuditCenterInner() {
                             variant="outline"
                             onClick={() => setSelectedUserGroup(grp)}
                           >
-                            <Eye className="h-3.5 w-3.5 mr-1" /> View Detail ({grp.events.length})
+                            <Eye className="mr-1 h-3.5 w-3.5" /> View history ({grp.events.length})
                           </Button>
                         </td>
                       </tr>
@@ -646,10 +703,10 @@ function AuditCenterInner() {
                 </tbody>
               </table>
             ) : (
-            <table className="w-full text-left text-xs">
-              <thead className="border-b bg-muted/40 text-muted-foreground">
+            <table className={`w-full min-w-[1100px] text-left text-xs ${activeQuery.isLoading || items.length === 0 ? 'hidden' : ''}`}>
+              <thead className="border-b bg-slate-50 text-muted-foreground">
                 <tr>
-                  <th className="p-3 font-medium">Local Time</th>
+                  <th className="p-3 font-medium">Local time</th>
                   <th className="p-3 font-medium">Company</th>
                   <th className="p-3 font-medium">Actor</th>
                   <th className="p-3 font-medium">Category</th>
@@ -657,14 +714,14 @@ function AuditCenterInner() {
                   <th className="p-3 font-medium">Target</th>
                   <th className="p-3 font-medium">Result</th>
                   <th className="p-3 font-medium">IP</th>
-                  <th className="p-3 font-medium">Inspect</th>
+                  <th className="p-3 font-medium">Details</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((log) => {
                   const resStatus = log.result || 'SUCCESS';
                   return (
-                    <tr key={log.id} className="border-b last:border-0 hover:bg-muted/20">
+                    <tr key={log.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70">
                       <td className="p-3 whitespace-nowrap text-muted-foreground">
                         {new Date(log.createdAt).toLocaleString()}
                       </td>
@@ -676,9 +733,9 @@ function AuditCenterInner() {
                         </p>
                       </td>
                       <td className="p-3">
-                        <Badge variant="outline">{log.category || 'GENERAL'}</Badge>
+                        <Badge variant="outline">{humanizeAuditValue(log.category || 'GENERAL')}</Badge>
                       </td>
-                      <td className="p-3 font-mono text-[11px]">{log.action}</td>
+                      <td className="p-3 font-mono text-[11px]">{humanizeAuditValue(log.action)}</td>
                       <td className="p-3">
                         <span>{log.entityType}</span>{' '}
                         <span className="text-muted-foreground font-mono text-[10px]">
@@ -687,14 +744,8 @@ function AuditCenterInner() {
                         <div className="mt-0.5">{renderEntityLink(log)}</div>
                       </td>
                       <td className="p-3">
-                        <Badge
-                          variant={
-                            resStatus === 'DENIED' || resStatus === 'FAILURE'
-                              ? 'default'
-                              : 'secondary'
-                          }
-                        >
-                          {resStatus}
+                        <Badge variant="outline" className={resultClass(resStatus)}>
+                          {humanizeAuditValue(resStatus)}
                         </Badge>
                       </td>
                       <td className="p-3 text-muted-foreground">{log.ipAddress || '—'}</td>
@@ -705,7 +756,7 @@ function AuditCenterInner() {
                           aria-label={`Inspect audit event ${log.id}`}
                           onClick={() => setSelectedEventId(log.id)}
                         >
-                          <Eye className="h-3.5 w-3.5 mr-1" /> View
+                          <Eye className="mr-1 h-3.5 w-3.5" /> Inspect
                         </Button>
                       </td>
                     </tr>
@@ -716,14 +767,17 @@ function AuditCenterInner() {
             )}
 
             {activeQuery.isLoading && (
-              <p className="p-6 text-center text-xs text-muted-foreground">
-                Loading audit records...
-              </p>
+              <div className="space-y-3 p-5" role="status" aria-label="Loading audit events">
+                {[1, 2, 3, 4].map((row) => <div key={row} className="h-10 animate-pulse rounded-md bg-slate-100" />)}
+              </div>
             )}
             {!activeQuery.isLoading && items.length === 0 && (
-              <p className="p-6 text-center text-xs text-muted-foreground">
-                No audit events match the selected filters.
-              </p>
+              <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
+                <div className="rounded-full bg-slate-100 p-3"><Search className="h-5 w-5 text-slate-400" /></div>
+                <p className="font-medium text-slate-700">No matching audit events</p>
+                <p className="max-w-sm text-xs text-muted-foreground">Try clearing a filter or changing the date range to see more activity.</p>
+                {activeFilterCount > 0 && <Button size="sm" variant="outline" onClick={resetFilters}>Clear filters</Button>}
+              </div>
             )}
           </CardContent>
         </Card>
@@ -759,16 +813,19 @@ function AuditCenterInner() {
           role="dialog"
           aria-modal="true"
           aria-label="User Audit History"
-          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
         >
-          <Card className="w-full max-w-4xl max-h-[85vh] flex flex-col shadow-xl">
-            <CardHeader className="flex flex-row items-start justify-between border-b pb-3 shrink-0">
+          <Card className="w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden border-slate-200 shadow-2xl">
+            <CardHeader className="flex flex-row items-start justify-between border-b bg-slate-50/80 pb-4 shrink-0">
               <div>
-                <CardTitle className="text-base">
-                  {selectedUserGroup.name} — Complete Audit History
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-blue-100 bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-700">
+                  <Activity className="h-3 w-3" /> User activity timeline
+                </div>
+                <CardTitle className="text-lg">
+                  {selectedUserGroup.name}
                 </CardTitle>
-                <CardDescription className="text-xs">
-                  {selectedUserGroup.email} • {selectedUserGroup.role} • {selectedUserGroup.events.length} event(s)
+                <CardDescription className="mt-1 text-xs">
+                  {selectedUserGroup.email} · {formatRoleLabel(selectedUserGroup.role)} · {selectedUserGroup.events.length} recorded events
                 </CardDescription>
               </div>
               <Button
@@ -781,8 +838,8 @@ function AuditCenterInner() {
               </Button>
             </CardHeader>
             <CardContent className="p-0 overflow-y-auto flex-1 text-xs">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b bg-muted/40 text-muted-foreground sticky top-0">
+              <table className="w-full min-w-[850px] text-left text-xs">
+                <thead className="sticky top-0 border-b bg-white text-muted-foreground shadow-sm">
                   <tr>
                     <th className="p-3 font-medium">Time</th>
                     <th className="p-3 font-medium">Category</th>
@@ -802,13 +859,13 @@ function AuditCenterInner() {
                       <td className="p-3">
                         <Badge variant="outline">{ev.category || 'GENERAL'}</Badge>
                       </td>
-                      <td className="p-3 font-mono text-[11px]">{ev.action}</td>
+                      <td className="p-3 font-mono text-[11px]">{humanizeAuditValue(ev.action)}</td>
                       <td className="p-3">
                         {ev.entityType} ({ev.entityId.slice(0, 8)}…)
                       </td>
                       <td className="p-3">
-                        <Badge variant={ev.result === 'DENIED' || ev.result === 'FAILURE' ? 'default' : 'secondary'}>
-                          {ev.result || 'SUCCESS'}
+                        <Badge variant="outline" className={resultClass(ev.result)}>
+                          {humanizeAuditValue(ev.result || 'SUCCESS')}
                         </Badge>
                       </td>
                       <td className="p-3 text-muted-foreground">{ev.ipAddress || '—'}</td>
@@ -835,14 +892,17 @@ function AuditCenterInner() {
           role="dialog"
           aria-modal="true"
           aria-label="Audit Event Detail"
-          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
         >
-          <Card className="w-full max-w-2xl max-h-[85vh] overflow-y-auto shadow-xl">
-            <CardHeader className="flex flex-row items-start justify-between border-b pb-3">
+          <Card className="w-full max-w-3xl max-h-[88vh] overflow-y-auto border-slate-200 shadow-2xl">
+            <CardHeader className="flex flex-row items-start justify-between border-b bg-slate-50/80 pb-4">
               <div>
-                <CardTitle className="text-base">Audit Event Details</CardTitle>
-                <CardDescription className="font-mono text-[11px]">
-                  {selectedEventId}
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600">
+                  <Eye className="h-3 w-3" /> Event details
+                </div>
+                <CardTitle className="text-lg">Audit event details</CardTitle>
+                <CardDescription className="mt-1 max-w-[34rem] truncate font-mono text-[11px]">
+                  Event ID · {selectedEventId}
                 </CardDescription>
               </div>
               <Button
@@ -856,67 +916,71 @@ function AuditCenterInner() {
             </CardHeader>
             <CardContent className="space-y-4 pt-4 text-xs">
               {detailQuery.isLoading && (
-                <p className="text-muted-foreground">Loading redacted event payload...</p>
+                <div className="space-y-3" role="status">
+                  <div className="h-24 animate-pulse rounded-lg bg-slate-100" />
+                  <div className="grid gap-3 md:grid-cols-2"><div className="h-32 animate-pulse rounded-lg bg-slate-100" /><div className="h-32 animate-pulse rounded-lg bg-slate-100" /></div>
+                </div>
               )}
+              {detailQuery.isError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">This event could not be loaded. Close this panel and try again.</div>}
               {detailQuery.data && (
                 <>
-                  <div className="grid gap-3 sm:grid-cols-2 rounded-md border p-3 bg-muted/20">
+                  <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
                     <div>
                       <p className="text-muted-foreground">UTC Timestamp</p>
-                      <p className="font-mono mt-0.5">
+                      <p className="mt-1 font-mono text-[11px] text-slate-700">
                         {new Date(detailQuery.data.createdAt).toISOString()}
                       </p>
                     </div>
                     <div>
                       <p className="text-muted-foreground">Local Time ({timezone})</p>
-                      <p className="mt-0.5">
+                      <p className="mt-1">
                         {new Date(detailQuery.data.createdAt).toLocaleString()}
                       </p>
                     </div>
                     <div>
                       <p className="text-muted-foreground">Actor</p>
-                      <p className="mt-0.5 font-medium">
+                      <p className="mt-1 font-medium">
                         {detailQuery.data.user?.name || 'System / Unauthenticated'} (
-                        {detailQuery.data.actorRole || detailQuery.data.user?.role || 'SYSTEM'})
+                        {formatRoleLabel(detailQuery.data.actorRole || detailQuery.data.user?.role || 'SYSTEM')})
                       </p>
                     </div>
                     <div>
                       <p className="text-muted-foreground">Action & Result</p>
-                      <p className="mt-0.5 font-mono">
-                        {detailQuery.data.action} [{detailQuery.data.result || 'SUCCESS'}]
+                      <p className="mt-1 font-mono text-[11px]">
+                        {humanizeAuditValue(detailQuery.data.action)} <Badge variant="outline" className={`ml-1 ${resultClass(detailQuery.data.result)}`}>{humanizeAuditValue(detailQuery.data.result || 'SUCCESS')}</Badge>
                       </p>
                     </div>
                     <div>
                       <p className="text-muted-foreground">Target</p>
-                      <p className="mt-0.5">
+                      <p className="mt-1 break-all">
                         {detailQuery.data.entityType} / {detailQuery.data.entityId}
                       </p>
                     </div>
                     <div>
                       <p className="text-muted-foreground">Correlation / IP</p>
-                      <p className="mt-0.5 font-mono text-[11px] break-all">
-                        {detailQuery.data.correlationId || '—'} • {detailQuery.data.ipAddress || '—'}
+                      <p className="mt-1 break-all font-mono text-[11px]">
+                        {detailQuery.data.correlationId || '—'} · {detailQuery.data.ipAddress || '—'}
                       </p>
                     </div>
                   </div>
 
                   {detailQuery.data.reason && (
-                    <div className="rounded border p-2.5">
-                      <span className="font-semibold">Recorded Reason: </span>
+                    <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-sm">
+                      <span className="font-semibold text-blue-900">Recorded reason: </span>
                       <span>{detailQuery.data.reason}</span>
                     </div>
                   )}
 
                   <div className="grid gap-3 md:grid-cols-2">
                     <div>
-                      <p className="font-semibold mb-1">Previous Value (Redacted)</p>
-                      <pre className="rounded border bg-muted/40 p-2.5 text-[11px] overflow-auto max-h-48">
+                      <p className="mb-1.5 text-xs font-semibold text-slate-700">Previous value · redacted</p>
+                      <pre className="max-h-48 overflow-auto rounded-lg border border-slate-200 bg-slate-950 p-3 text-[11px] leading-5 text-slate-200">
                         {JSON.stringify(detailQuery.data.previousValue ?? null, null, 2)}
                       </pre>
                     </div>
                     <div>
-                      <p className="font-semibold mb-1">New Value / Summary (Redacted)</p>
-                      <pre className="rounded border bg-muted/40 p-2.5 text-[11px] overflow-auto max-h-48">
+                      <p className="mb-1.5 text-xs font-semibold text-slate-700">New value / summary · redacted</p>
+                      <pre className="max-h-48 overflow-auto rounded-lg border border-slate-200 bg-slate-950 p-3 text-[11px] leading-5 text-slate-200">
                         {JSON.stringify(detailQuery.data.newValue ?? null, null, 2)}
                       </pre>
                     </div>
@@ -933,14 +997,17 @@ function AuditCenterInner() {
           role="dialog"
           aria-modal="true"
           aria-label="Export Audit Records"
-          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
         >
-          <Card className="w-full max-w-md shadow-xl">
-            <CardHeader className="flex flex-row items-start justify-between border-b pb-3">
+          <Card className="w-full max-w-md border-slate-200 shadow-2xl">
+            <CardHeader className="flex flex-row items-start justify-between border-b bg-slate-50/80 pb-4">
               <div>
-                <CardTitle className="text-base">Confirm Audit Export</CardTitle>
+                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-amber-100 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">
+                  <Download className="h-3 w-3" /> Controlled export
+                </div>
+                <CardTitle className="text-lg">Export audit records</CardTitle>
                 <CardDescription className="text-xs">
-                  Exports are redacted and logged in the Audit Trail.
+                  Exports are redacted and recorded in the audit trail.
                 </CardDescription>
               </div>
               <Button
@@ -960,19 +1027,18 @@ function AuditCenterInner() {
                   </div>
                 )}
 
-                <div className="rounded border bg-muted/30 p-2.5 space-y-1">
-                  <p className="font-semibold">Selected Export Scope:</p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
+                  <p className="font-semibold text-slate-700">Selected scope</p>
                   <p className="text-muted-foreground">
-                    Category: {category || 'All'} • Role: {role || 'All'} • Result:{' '}
-                    {result || 'All'} • Date: {fromDate || 'Any'} to {toDate || 'Now'}
+                    {humanizeAuditValue(category || 'All categories')} · {humanizeAuditValue(role || 'All roles')} · {humanizeAuditValue(result || 'All results')} · {fromDate || 'Any date'} to {toDate || 'Now'}
                   </p>
                 </div>
 
                 <div className="space-y-1">
-                  <Label htmlFor="export-format">Format</Label>
+                  <Label htmlFor="export-format">File format</Label>
                   <select
                     id="export-format"
-                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-xs outline-none transition focus:ring-2 focus:ring-ring"
                     value={exportFormat}
                     onChange={(e) => setExportFormat(e.target.value as 'csv' | 'json')}
                   >
@@ -982,7 +1048,7 @@ function AuditCenterInner() {
                 </div>
 
                 <div className="space-y-1">
-                  <Label htmlFor="export-reason">Reason for Export (required)</Label>
+                  <Label htmlFor="export-reason">Reason for export <span className="text-muted-foreground">(required)</span></Label>
                   <Input
                     id="export-reason"
                     required
@@ -999,7 +1065,7 @@ function AuditCenterInner() {
                     checked={exportConfirmed}
                     onChange={(e) => setExportConfirmed(e.target.checked)}
                   />
-                  <span>I confirm this export will be recorded with my Super Admin ID and reason.</span>
+                  <span>I confirm this export will be recorded with my Platform Admin ID and reason.</span>
                 </label>
 
                 <div className="flex justify-end gap-2 pt-2">
@@ -1012,7 +1078,7 @@ function AuditCenterInner() {
                     Cancel
                   </Button>
                   <Button type="submit" size="sm" disabled={exporting}>
-                    {exporting ? 'Exporting...' : 'Download Audit Export'}
+                    {exporting ? 'Preparing export…' : 'Download export'}
                   </Button>
                 </div>
               </form>
