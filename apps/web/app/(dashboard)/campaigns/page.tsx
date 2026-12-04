@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkPlus, CheckCircle2, Eye, Plus, Radio, Sparkles, Trash2 } from 'lucide-react';
@@ -62,6 +62,11 @@ const TECHNOLOGY_OPTIONS = [
   'Custom ERP', 'Cloud Infrastructure', 'E-commerce Platform',
 ];
 
+const BUSINESS_TYPE_OPTIONS = [
+  'Manufacturer', 'Distributor', 'Wholesaler', 'Retailer', 'Importer', 'Exporter',
+  'Service Provider', 'Startup', 'Enterprise', 'Government', 'Nonprofit', 'Marketplace',
+];
+
 const BUYING_SIGNAL_OPTIONS = [
   'TAX_REGISTRY', 'JOB_POSTING_SPECIFIC', 'TECH_CHANGE', 'EXPANSION', 'MANUAL_PROCESS',
   'FUNDING', 'IMPORT_EXPORT', 'NEW_BRANCH', 'WAREHOUSE_GROWTH',
@@ -89,30 +94,57 @@ function SelectionDropdown({
   onChange: (values: string[]) => void;
   formatOption?: (value: string) => string;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
   const summary = selected.length === 0 ? `Select ${label.toLowerCase()}` : `${selected.length} selected`;
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
   return (
-    <details className="group relative">
-      <summary className="flex h-10 cursor-pointer list-none items-center justify-between rounded-md border border-input bg-background px-3 text-sm marker:hidden">
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-left text-sm"
+      >
         <span className={selected.length === 0 ? 'text-muted-foreground' : 'text-foreground'}>{summary}</span>
-        <span className="text-muted-foreground transition-transform group-open:rotate-180">⌄</span>
-      </summary>
-      <div className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-md border bg-background p-2 shadow-lg">
-        {options.map((option) => (
-          <label key={option} className="flex items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-muted">
-            <input
-              type="checkbox"
-              checked={selected.includes(option)}
-              onChange={(event) => onChange(
-                event.target.checked
-                  ? [...selected, option]
-                  : selected.filter((item) => item !== option),
-              )}
-            />
-            <span>{formatOption(option)}</span>
-          </label>
-        ))}
-      </div>
-    </details>
+        <span className={open ? 'rotate-180 text-muted-foreground transition-transform' : 'text-muted-foreground transition-transform'}>⌄</span>
+      </button>
+      {open && (
+        <div className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-md border bg-background p-2 shadow-lg">
+          {options.map((option) => (
+            <label key={option} className="flex items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-muted">
+              <input
+                type="checkbox"
+                checked={selected.includes(option)}
+                onChange={(event) => onChange(
+                  event.target.checked
+                    ? [...selected, option]
+                    : selected.filter((item) => item !== option),
+                )}
+              />
+              <span>{formatOption(option)}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -146,7 +178,7 @@ export default function CampaignsPage() {
   const [selectedIndustries, setSelectedIndustries] = useState<string[]>(['Pharmaceuticals']);
   const [selectedServiceCodes, setSelectedServiceCodes] = useState<string[]>([]);
   const [companySize, setCompanySize] = useState('');
-  const [businessType, setBusinessType] = useState('');
+  const [selectedBusinessTypes, setSelectedBusinessTypes] = useState<string[]>([]);
   const [selectedTechnologies, setSelectedTechnologies] = useState<string[]>([]);
   const [selectedBuyingSignals, setSelectedBuyingSignals] = useState<string[]>(['TAX_REGISTRY', 'JOB_POSTING_SPECIFIC']);
   const [selectedIcpId, setSelectedIcpId] = useState<string | undefined>(undefined);
@@ -155,6 +187,8 @@ export default function CampaignsPage() {
   const [selectedCampaign, setSelectedCampaign] = useState<CampaignRecord | null>(null);
   const [matchPreview, setMatchPreview] = useState<IcpMatchPreviewResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [modeDropdownOpen, setModeDropdownOpen] = useState(false);
+  const modeDropdownRef = useRef<HTMLDivElement>(null);
 
   const campaignsQuery = useCampaigns();
   const servicesQuery = useQuery({
@@ -171,6 +205,7 @@ export default function CampaignsPage() {
   const city = selectedCities.join(', ');
   const area = selectedAreas.join(', ');
   const industry = selectedIndustries.join(', ');
+  const businessType = selectedBusinessTypes.join(', ');
   const technologies = selectedTechnologies.join(', ');
   const buyingSignals = selectedBuyingSignals.join(', ');
   const mode = selectedModes[0] ?? 'INDUSTRY_DISCOVERY';
@@ -210,6 +245,23 @@ export default function CampaignsPage() {
       return next.length === current.length ? current : next;
     });
   }, [country, selectedProvinces, selectedCities]);
+
+  useEffect(() => {
+    if (!modeDropdownOpen) return undefined;
+
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!modeDropdownRef.current?.contains(event.target as Node)) setModeDropdownOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setModeDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [modeDropdownOpen]);
 
   const saveIcpMutation = useMutation({
     mutationFn: () =>
@@ -279,7 +331,7 @@ export default function CampaignsPage() {
     setSelectedCities(restoredCities);
     setSelectedIndustries(icp.industries);
     setCompanySize(icp.companySizes.join(', '));
-    setBusinessType(icp.businessTypes.join(', '));
+    setSelectedBusinessTypes(icp.businessTypes);
     setSelectedTechnologies(icp.technologies);
     setSelectedBuyingSignals(icp.buyingSignals);
     const availableCodes = new Set(activeServices.map((item) => item.code));
@@ -408,37 +460,44 @@ export default function CampaignsPage() {
               </div>
               <div className="space-y-1">
                 <Label>Discovery approach</Label>
-                <details className="group relative">
-                  <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm marker:hidden">
+                <div ref={modeDropdownRef} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={modeDropdownOpen}
+                    onClick={() => setModeDropdownOpen((current) => !current)}
+                    className="flex min-h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-left text-sm"
+                  >
                     <span>{selectedModes.length} approach{selectedModes.length === 1 ? '' : 'es'} selected</span>
-                    <span className="text-muted-foreground transition-transform group-open:rotate-180">⌄</span>
-                  </summary>
-                  <div className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-md border bg-background p-2 shadow-lg">
-                    <div className="mb-2 flex gap-2">
-                      <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setSelectedModes(DISCOVERY_MODE_OPTIONS.map((item) => item.value))}>
-                        Select all
-                      </Button>
-                      <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedModes([])}>
-                        Clear
-                      </Button>
+                    <span className={modeDropdownOpen ? 'rotate-180 text-muted-foreground transition-transform' : 'text-muted-foreground transition-transform'}>⌄</span>
+                  </button>
+                  {modeDropdownOpen && (
+                    <div className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-md border bg-background p-2 shadow-lg">
+                      <div className="mb-2 flex gap-2">
+                        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setSelectedModes(DISCOVERY_MODE_OPTIONS.map((item) => item.value))}>
+                          Select all
+                        </Button>
+                        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedModes([])}>
+                          Clear
+                        </Button>
+                      </div>
+                      {DISCOVERY_MODE_OPTIONS.map((item) => (
+                        <label key={item.value} className="flex items-start gap-2 rounded px-2 py-2 text-xs hover:bg-muted">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={selectedModes.includes(item.value)}
+                            onChange={(event) => setSelectedModes((current) =>
+                              event.target.checked
+                                ? [...current, item.value]
+                                : current.filter((value) => value !== item.value),
+                            )}
+                          />
+                          <span><strong>{item.label}</strong><br /><span className="text-muted-foreground">{item.description}</span></span>
+                        </label>
+                      ))}
                     </div>
-                    {DISCOVERY_MODE_OPTIONS.map((item) => (
-                      <label key={item.value} className="flex items-start gap-2 rounded px-2 py-2 text-xs hover:bg-muted">
-                        <input
-                          type="checkbox"
-                          className="mt-0.5"
-                          checked={selectedModes.includes(item.value)}
-                          onChange={(event) => setSelectedModes((current) =>
-                            event.target.checked
-                              ? [...current, item.value]
-                              : current.filter((value) => value !== item.value),
-                          )}
-                        />
-                        <span><strong>{item.label}</strong><br /><span className="text-muted-foreground">{item.description}</span></span>
-                      </label>
-                    ))}
-                  </div>
-                </details>
+                  )}
+                </div>
                 <p className="text-[11px] text-muted-foreground">Use the focused approaches you need; selecting every approach broadens search and uses more provider quota.</p>
               </div>
               <div className="space-y-1">
@@ -595,7 +654,12 @@ export default function CampaignsPage() {
               </div>
               <div className="space-y-1">
                 <Label>Business Type</Label>
-                <Input value={businessType} onChange={(e) => setBusinessType(e.target.value)} placeholder="Manufacturer, Distributor" />
+                <SelectionDropdown
+                  label="business types"
+                  options={BUSINESS_TYPE_OPTIONS}
+                  selected={selectedBusinessTypes}
+                  onChange={setSelectedBusinessTypes}
+                />
               </div>
               <div className="space-y-1">
                 <Label>Technologies</Label>

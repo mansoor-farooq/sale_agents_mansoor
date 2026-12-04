@@ -39,12 +39,14 @@ export class SettingsController {
   }
 
   @Get('services')
+  @RequireModule()
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER)
   getServices(@CurrentUser() user: AuthUser) {
     return this.settingsService.getServices(user.orgId);
   }
 
   @Post('services')
+  @RequireModule()
   @Roles(UserRole.SUPER_ADMIN)
   createService(
     @CurrentUser() user: AuthUser,
@@ -55,6 +57,7 @@ export class SettingsController {
   }
 
   @Patch('services/:id')
+  @RequireModule()
   @Roles(UserRole.SUPER_ADMIN)
   updateService(
     @CurrentUser() user: AuthUser,
@@ -66,6 +69,7 @@ export class SettingsController {
   }
 
   @Delete('services/:id')
+  @RequireModule()
   @Roles(UserRole.SUPER_ADMIN)
   deleteService(
     @CurrentUser() user: AuthUser,

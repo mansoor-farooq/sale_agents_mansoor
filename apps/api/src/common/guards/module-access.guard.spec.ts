@@ -44,4 +44,12 @@ describe('ModuleAccessGuard', () => {
     );
     expect(guard.canActivate(context)).toBe(true);
   });
+
+  it('allows a tenant route that explicitly has no optional module requirement', () => {
+    const { guard, context } = createContext(
+      { role: 'SUPER_ADMIN', enabledModules: [] },
+      [],
+    );
+    expect(guard.canActivate(context)).toBe(true);
+  });
 });

@@ -9,7 +9,7 @@ import { Sidebar } from '@/components/layout/Sidebar';
 
 const ROLE_PAGES: Record<string, string[]> = {
   PLATFORM_ADMIN: ['/organizations', '/audit-center', '/settings/security'],
-  SUPER_ADMIN: ['/dashboard', '/workbench', '/leads', '/companies', '/campaigns', '/pipeline', '/review-queue', '/analytics', '/settings', '/settings/security'],
+  SUPER_ADMIN: ['/dashboard', '/workbench', '/leads', '/companies', '/campaigns', '/pipeline', '/review-queue', '/analytics', '/services', '/settings', '/settings/security'],
   SALES_MANAGER: ['/dashboard', '/workbench', '/leads', '/companies', '/campaigns', '/pipeline', '/review-queue', '/analytics', '/settings/security'],
   RESEARCHER: ['/dashboard', '/leads', '/companies', '/campaigns', '/review-queue', '/analytics', '/settings/security'],
   SALES_REP: ['/dashboard', '/workbench', '/leads', '/companies', '/pipeline', '/analytics', '/settings/security'],
@@ -20,15 +20,22 @@ function pageIsAllowed(role: string, pathname: string): boolean {
   const allowedPrefixes = ROLE_PAGES[role] ?? [];
   return allowedPrefixes.some((prefix) =>
     prefix === '/settings'
-      ? pathname.startsWith('/settings/') && pathname !== '/settings/security'
+      ? (pathname === '/settings' || pathname.startsWith('/settings/')) && pathname !== '/settings/security'
       : pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 }
 
 function requiredModulesForPath(pathname: string): string[] {
-  // Company user management is core tenant administration, not an optional
-  // Settings module. A Company Admin must be able to provision their team.
-  if (pathname === '/settings/users' || pathname.startsWith('/settings/users/')) return [];
+  // Company administration is core tenant access, not an optional Settings
+  // module. Company Admins must always manage users and service offerings.
+  if (
+    pathname === '/settings' ||
+    pathname === '/settings/services' ||
+    pathname.startsWith('/settings/services/') ||
+    pathname === '/settings/users' ||
+    pathname.startsWith('/settings/users/')
+  ) return [];
+  if (pathname === '/services' || pathname.startsWith('/services/')) return [];
   if (pathname.startsWith('/settings/') && pathname !== '/settings/security') return ['settings'];
   if (pathname.startsWith('/review-queue')) return ['leads', 'review-queue'];
   if (pathname.startsWith('/pipeline')) return ['workbench', 'pipeline'];

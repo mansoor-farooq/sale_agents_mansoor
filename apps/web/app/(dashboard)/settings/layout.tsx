@@ -11,7 +11,6 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user);
   const role = user?.role || '';
   const allTabs = [
-    { href: '/settings/services', label: 'Services', roles: ['SUPER_ADMIN'], module: 'settings' },
     { href: '/settings/sources', label: 'Sources', roles: ['SUPER_ADMIN'], module: 'settings' },
     { href: '/settings/waterfalls', label: 'Waterfalls', roles: ['SUPER_ADMIN'], module: 'settings' },
     { href: '/settings/scoring', label: 'Scoring', roles: ['SUPER_ADMIN'], module: 'settings' },

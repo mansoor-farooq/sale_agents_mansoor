@@ -9,7 +9,6 @@ import {
   Radar,
   Kanban,
   BarChart3,
-  Settings,
   LogOut,
   Shield,
   ShieldAlert,
@@ -97,6 +96,13 @@ const ALL_NAV_ITEMS = [
     roles: ['SUPER_ADMIN'],
   },
   {
+    href: '/services',
+    label: 'Company Services',
+    moduleKey: null,
+    icon: Briefcase,
+    roles: ['SUPER_ADMIN'],
+  },
+  {
     href: '/audit-center',
     label: 'Audit Center',
     moduleKey: null,
@@ -109,13 +115,6 @@ const ALL_NAV_ITEMS = [
     moduleKey: null,
     icon: KeyRound,
     roles: ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER', 'SALES_REP', 'READ_ONLY'],
-  },
-  {
-    href: '/settings',
-    label: 'Settings',
-    moduleKey: 'settings',
-    icon: Settings,
-    roles: ['SUPER_ADMIN'],
   },
 ];
 
