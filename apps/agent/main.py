@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 import redis
 import structlog
@@ -14,6 +14,7 @@ from config import settings
 from models.enums import AgentStage, DiscoveryMode, JobStatus
 from orchestrator.graph import build_agent_graph
 from tools.db import DatabaseClient
+from tools.cache_manager import CacheManager
 
 logger = structlog.get_logger()
 
@@ -37,6 +38,10 @@ class DispatchCampaignResponse(BaseModel):
 class ResearchCompanyRequest(BaseModel):
     orgId: str = Field(..., min_length=1)
     forceRefresh: bool = True
+
+
+class CacheClearRequest(BaseModel):
+    namespaces: list[str] = Field(default_factory=list)
 
 
 def _is_redis_reachable() -> bool:
@@ -122,6 +127,20 @@ async def health_check() -> dict[str, Any]:
         "redis_reachable": _is_redis_reachable(),
         "agent_graph_ready": graph_ready,
     }
+
+
+@app.post("/internal/cache/clear")
+async def clear_cache(
+    payload: CacheClearRequest,
+    x_internal_secret: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Invalidate Redis and in-process agent caches after an admin clear request."""
+    expected = settings.INTERNAL_AGENT_SECRET.strip()
+    if expected and x_internal_secret != expected:
+        raise HTTPException(status_code=403, detail="Invalid internal secret")
+    namespaces = [item.strip() for item in payload.namespaces if item.strip()]
+    removed = CacheManager.clear_all(namespaces or None)
+    return {"cleared": True, "mode": "agent", "namespaces": namespaces, "localKeysRemoved": removed}
 
 
 @app.post("/internal/campaigns/dispatch", response_model=DispatchCampaignResponse)

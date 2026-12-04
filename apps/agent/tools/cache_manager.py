@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 import time
+import weakref
 from typing import Any
 
 import redis
@@ -32,12 +33,17 @@ CACHE_TTL_DAYS: dict[str, int] = {
 class CacheManager:
     """Hybrid Redis + in-memory TTL cache with spec-defined domain TTLs."""
 
+    _instances: weakref.WeakSet["CacheManager"] = weakref.WeakSet()
+
     def __init__(self, redis_url: str | None = None, prefix: str = "infa:cache") -> None:
         self.redis_url = redis_url or settings.REDIS_URL
         self.prefix = prefix
         self._memory: dict[str, tuple[float, Any]] = {}
         self._redis_client: redis.Redis | None = None
         self._redis_available: bool | None = None
+        # The API cache-clear command can invalidate every live graph/agent cache,
+        # including the local fallback used when Redis is unavailable.
+        self._instances.add(self)
 
     def _get_redis(self) -> redis.Redis | None:
         if self._redis_available is False:
@@ -117,6 +123,34 @@ class CacheManager:
                 client.delete(full_key)
             except Exception:
                 self._redis_available = False
+
+    @classmethod
+    def clear_all(cls, namespaces: list[str] | None = None) -> int:
+        """Clear local fallback entries and best-effort Redis keys for all live caches."""
+        selected = set(namespaces or [])
+        removed = 0
+        for instance in list(cls._instances):
+            for full_key in list(instance._memory):
+                if selected and not any(full_key.startswith(f"{instance.prefix}:{ns}:") for ns in selected):
+                    continue
+                instance._memory.pop(full_key, None)
+                removed += 1
+
+            client = instance._get_redis()
+            if client is None:
+                continue
+            try:
+                patterns = [f"{instance.prefix}:*"] if not selected else [
+                    f"{instance.prefix}:{ns}:*" for ns in selected
+                ]
+                # scan_iter is supported by redis-py and avoids blocking Redis with KEYS.
+                for pattern in patterns:
+                    for key in client.scan_iter(match=pattern):
+                        client.delete(key)
+            except Exception as exc:
+                logger.debug("cache_clear_failed", error=str(exc))
+                instance._redis_available = False
+        return removed
 
     @staticmethod
     def should_refresh_company(

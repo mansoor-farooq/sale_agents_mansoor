@@ -542,6 +542,30 @@ export class SettingsService {
     const available = Boolean(ping && ping.includes('PONG'));
     let cleared = false;
 
+    const namespaceMap: Record<string, string[]> = {
+      companies: ['company_profile', 'website_analysis', 'social_analysis', 'chamber_directory', 'fbr_atl'],
+      leads: ['b2b_provider', 'dm_research'],
+      search: ['search_results'],
+      llm: ['llm'],
+      verification: ['email_verification', 'phone_verification'],
+    };
+    const namespaces = category === 'all' ? [] : namespaceMap[category] || [category];
+    let agentCleared = false;
+    try {
+      const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (process.env.INTERNAL_AGENT_SECRET) headers['x-internal-secret'] = process.env.INTERNAL_AGENT_SECRET;
+      const response = await fetch(`${agentUrl}/internal/cache/clear`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ namespaces }),
+        signal: AbortSignal.timeout(1500),
+      });
+      agentCleared = response.ok;
+    } catch {
+      agentCleared = false;
+    }
+
     if (available && category === 'all') {
       const res = await this.runRedisCommand('FLUSHDB');
       cleared = Boolean(res && res.includes('OK'));
@@ -556,7 +580,8 @@ export class SettingsService {
       newValue: {
         category,
         mode: available ? 'redis' : 'local-fallback',
-        cleared,
+        cleared: cleared || agentCleared,
+        agentCleared,
       },
       ipAddress: meta?.ipAddress,
       userAgent: meta?.userAgent,
@@ -566,7 +591,8 @@ export class SettingsService {
       category,
       available,
       mode: available ? 'redis' : 'local-fallback',
-      cleared,
+      cleared: cleared || agentCleared,
+      agentCleared,
       message: available
         ? `Cache operation processed for category "${category}"`
         : 'Redis unavailable; local fallback acknowledged cache clear',

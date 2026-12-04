@@ -25,6 +25,13 @@ export function DecisionMakerCard({
           : 'bg-slate-100 text-slate-700';
 
   const isFallback = !dm.fullName;
+  const contactQuality = dm.quality;
+  const qualityClass =
+    contactQuality?.status === 'VERIFIED'
+      ? 'bg-emerald-100 text-emerald-800'
+      : contactQuality?.status === 'LIKELY'
+        ? 'bg-amber-100 text-amber-800'
+        : 'bg-slate-100 text-slate-700';
 
   return (
     <Card className="h-full flex flex-col">
@@ -40,6 +47,11 @@ export function DecisionMakerCard({
             </p>
           </div>
           {priority && <Badge variant="secondary">DM #{priority}</Badge>}
+          {contactQuality && (
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${qualityClass}`}>
+              {contactQuality.label}
+            </span>
+          )}
         </div>
         {relevance && (
           <p className="text-xs text-primary/90 mt-1">{relevance}</p>
@@ -50,6 +62,12 @@ export function DecisionMakerCard({
           <div className="flex items-center gap-1.5 rounded bg-amber-50 p-2 text-amber-800">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>No named DM verified — using official company contact route</span>
+          </div>
+        )}
+
+        {contactQuality && contactQuality.status !== 'VERIFIED' && (
+          <div className="rounded bg-amber-50 p-2 text-[11px] text-amber-800">
+            {contactQuality.reasons[0] || 'Keep this contact in review before outreach.'}
           </div>
         )}
 

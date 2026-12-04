@@ -58,6 +58,9 @@ async function tryRefreshSession(): Promise<boolean> {
 async function request<T>(path: string, init: RequestInit = {}, canRetry = true): Promise<T> {
   const res = await fetch(`${getApiBase()}${path}`, {
     ...init,
+    // Product data is user/tenant scoped and must not be served from a browser cache.
+    // React Query controls in-memory reuse; the network request always asks for current data.
+    cache: 'no-store',
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',

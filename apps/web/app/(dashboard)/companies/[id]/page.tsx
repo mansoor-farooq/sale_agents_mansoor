@@ -112,6 +112,14 @@ export default function CompanyDetailPage() {
             </p>
             <div className="flex flex-wrap gap-1.5 pt-2">
               <Badge>Completeness {c.completeness ?? 0}%</Badge>
+              {c.quality && (
+                <Badge
+                  variant={c.quality.status === 'REVIEW_REQUIRED' ? 'outline' : 'secondary'}
+                  className={c.quality.status === 'REVIEW_REQUIRED' ? 'border-amber-300 text-amber-700' : ''}
+                >
+                  {c.quality.label}
+                </Badge>
+              )}
               {c.ntn && <Badge variant="outline">NTN: {c.ntn}</Badge>}
               {c.website && <Badge variant="secondary">{c.website}</Badge>}
             </div>
@@ -127,6 +135,53 @@ export default function CompanyDetailPage() {
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Refresh Research
             </Button>
           )}
+        </CardContent>
+      </Card>
+
+      {c.quality && c.quality.status !== 'VERIFIED' && (
+        <Card className="border-amber-200 bg-amber-50/40">
+          <CardContent className="p-4 text-xs text-amber-900">
+            <p className="font-semibold">Data quality gate</p>
+            <p className="mt-1">This record is not a 100% verified company profile. Review the evidence before contacting.</p>
+            {c.quality.reasons.length > 0 && (
+              <ul className="mt-2 list-disc space-y-1 pl-4">
+                {c.quality.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Company profile</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <p className="text-xs text-muted-foreground">Location</p>
+            <p className="font-medium">{[c.fullAddress, c.area, c.city, c.province, c.country].filter(Boolean).join(', ') || 'Not captured'}</p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Industry / business type</p>
+            <p className="font-medium">{[c.industry, c.subIndustry, c.businessType].filter(Boolean).join(' • ') || 'Not captured'}</p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Company contact route</p>
+            <p className="font-medium">{c.mainEmail || c.mainPhone || c.whatsappNumber || 'Not captured'}</p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Sales context</p>
+            <p className="font-medium">{[c.existingERP, c.existingPOS, c.existingEcommerce, ...c.techStackSignals].filter(Boolean).join(' • ') || 'No software signals yet'}</p>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-4 border-t pt-3">
+            <p className="text-xs text-muted-foreground">Products / brands</p>
+            <p className="font-medium">{[...c.products, ...c.brands].filter(Boolean).join(' • ') || 'Not captured'}</p>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-4 border-t pt-3 text-xs text-muted-foreground">
+            Last researched: {c.lastResearchedAt ? new Date(c.lastResearchedAt).toLocaleString() : 'Not researched'}
+            {' • '}
+            Last verified: {c.lastVerifiedAt ? new Date(c.lastVerifiedAt).toLocaleString() : 'Not verified'}
+          </div>
         </CardContent>
       </Card>
 

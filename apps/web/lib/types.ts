@@ -95,6 +95,21 @@ export interface DecisionMakerItem {
   dateFound: string;
   lastVerifiedAt: string | null;
   confidenceScore: number | null;
+  quality?: {
+    status: 'VERIFIED' | 'LIKELY' | 'UNVERIFIED';
+    isStale: boolean;
+    reasons: string[];
+    label: string;
+  };
+}
+
+export interface CompanyQuality {
+  status: 'VERIFIED' | 'LIKELY' | 'REVIEW_REQUIRED';
+  isSalesReady: boolean;
+  isStale: boolean;
+  reasons: string[];
+  sourceCount: number;
+  label: string;
 }
 
 export interface EvidenceItem {
@@ -176,6 +191,8 @@ export interface CompanyRecord {
   firstDiscoveredAt: string;
   lastResearchedAt: string | null;
   lastVerifiedAt: string | null;
+  nextVerificationDue?: string | null;
+  quality?: CompanyQuality;
   completeness?: number;
   _count?: {
     leads: number;

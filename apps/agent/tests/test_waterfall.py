@@ -34,6 +34,17 @@ def test_cache_manager_ttls_and_refresh_check():
     assert CacheManager.should_refresh_company(None) is True
 
 
+def test_cache_clear_all_removes_local_fallback_entries():
+    cache = CacheManager(redis_url="redis://127.0.0.1:59999")
+    cache.set("search_results", "stale", {"hits": 1})
+    cache.set("email_verification", "stale@example.com", {"status": "UNVERIFIED"})
+    removed = CacheManager.clear_all(["search_results"])
+    assert removed >= 1
+    assert cache.get("search_results", "stale") is None
+    assert cache.get("email_verification", "stale@example.com") is not None
+    CacheManager.clear_all()
+
+
 def test_rate_limiter_in_memory_acquire():
     rl = RateLimiter(redis_url="redis://127.0.0.1:59999")
     asyncio.run(rl.acquire("serper", rpm=60))

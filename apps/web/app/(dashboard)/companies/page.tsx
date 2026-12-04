@@ -163,6 +163,7 @@ export default function CompaniesPage() {
             <tbody>
               {(companiesQuery.data?.items ?? []).map((c) => {
                 const leadCount = c._count?.leads ?? 0;
+                const quality = c.quality;
                 return (
                   <tr key={c.id} className="border-b last:border-0 hover:bg-muted/20">
                     <td className="p-3 font-semibold">
@@ -196,7 +197,19 @@ export default function CompaniesPage() {
                         {leadCount === 0 ? 'No leads yet' : `${leadCount} lead(s)`}
                       </Badge>
                     </td>
-                    <td className="p-3 text-muted-foreground">{c.primarySource || '—'}</td>
+                    <td className="p-3">
+                      <div className="flex flex-col gap-1">
+                        <span className="text-muted-foreground">{c.primarySource || '—'}</span>
+                        {quality && (
+                          <Badge
+                            variant={quality.status === 'REVIEW_REQUIRED' ? 'outline' : 'secondary'}
+                            className={quality.status === 'REVIEW_REQUIRED' ? 'border-amber-300 text-amber-700' : ''}
+                          >
+                            {quality.label}
+                          </Badge>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })}

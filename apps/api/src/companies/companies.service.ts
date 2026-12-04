@@ -8,6 +8,7 @@ import {
 import { PersonStatus, PhoneSource, Prisma, UserRole } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { assessCompanyQuality, assessContactQuality } from './company-quality';
 import {
   ImportCompaniesDto,
   MergeCompanyDto,
@@ -145,6 +146,7 @@ export class CompaniesService {
     const items = rows.map((row) => ({
       ...row,
       completeness: computeCompleteness(row as unknown as Record<string, unknown>),
+      quality: assessCompanyQuality(row),
     }));
 
     return {
@@ -191,6 +193,11 @@ export class CompaniesService {
     return {
       ...company,
       completeness: computeCompleteness(company as unknown as Record<string, unknown>),
+      quality: assessCompanyQuality(company),
+      decisionMakers: company.decisionMakers.map((dm) => ({
+        ...dm,
+        quality: assessContactQuality(dm),
+      })),
     };
   }
 
