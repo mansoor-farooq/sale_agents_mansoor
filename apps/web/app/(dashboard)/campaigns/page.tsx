@@ -48,6 +48,74 @@ const PAKISTAN_GEO: Record<string, Record<string, string[]>> = {
   },
 };
 
+const INDUSTRY_OPTIONS = [
+  'FMCG', 'Pharmaceuticals', 'Healthcare', 'Textiles', 'Apparel', 'Food & Beverage',
+  'Manufacturing', 'Logistics & Distribution', 'Retail', 'Wholesale', 'Construction',
+  'Real Estate', 'Banking & Finance', 'Insurance', 'Education', 'Hospitality',
+  'Agriculture', 'Automotive', 'Energy & Utilities', 'Software & IT', 'Telecom',
+  'Professional Services', 'Government',
+];
+
+const TECHNOLOGY_OPTIONS = [
+  'SAP', 'Oracle', 'Microsoft Dynamics', 'Odoo', 'Salesforce', 'HubSpot', 'Shopify',
+  'WooCommerce', 'QuickBooks', 'Xero', 'Zoho', 'Tally', 'Excel / Manual Process',
+  'Custom ERP', 'Cloud Infrastructure', 'E-commerce Platform',
+];
+
+const BUYING_SIGNAL_OPTIONS = [
+  'TAX_REGISTRY', 'JOB_POSTING_SPECIFIC', 'TECH_CHANGE', 'EXPANSION', 'MANUAL_PROCESS',
+  'FUNDING', 'IMPORT_EXPORT', 'NEW_BRANCH', 'WAREHOUSE_GROWTH',
+];
+
+const DISCOVERY_MODE_OPTIONS = [
+  { value: 'INDUSTRY_DISCOVERY', label: 'Industry & market search', description: 'Find companies in the selected industries.' },
+  { value: 'SERVICE_OPPORTUNITY', label: 'Service need search', description: 'Find companies likely to need your selected services.' },
+  { value: 'GEOGRAPHIC', label: 'Location-focused search', description: 'Prioritize the selected country, province, city, and area.' },
+  { value: 'SOURCE_IMPORT', label: 'Imported list search', description: 'Process companies from an uploaded or imported list.' },
+  { value: 'CROSS_SELL', label: 'Existing customer cross-sell', description: 'Find another service opportunity in companies you already know.' },
+  { value: 'SIMILAR_COMPANY', label: 'Lookalike company search', description: 'Find companies similar to your selected examples.' },
+];
+
+function SelectionDropdown({
+  label,
+  options,
+  selected,
+  onChange,
+  formatOption = (value) => value,
+}: {
+  label: string;
+  options: string[];
+  selected: string[];
+  onChange: (values: string[]) => void;
+  formatOption?: (value: string) => string;
+}) {
+  const summary = selected.length === 0 ? `Select ${label.toLowerCase()}` : `${selected.length} selected`;
+  return (
+    <details className="group relative">
+      <summary className="flex h-10 cursor-pointer list-none items-center justify-between rounded-md border border-input bg-background px-3 text-sm marker:hidden">
+        <span className={selected.length === 0 ? 'text-muted-foreground' : 'text-foreground'}>{summary}</span>
+        <span className="text-muted-foreground transition-transform group-open:rotate-180">⌄</span>
+      </summary>
+      <div className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-md border bg-background p-2 shadow-lg">
+        {options.map((option) => (
+          <label key={option} className="flex items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-muted">
+            <input
+              type="checkbox"
+              checked={selected.includes(option)}
+              onChange={(event) => onChange(
+                event.target.checked
+                  ? [...selected, option]
+                  : selected.filter((item) => item !== option),
+              )}
+            />
+            <span>{formatOption(option)}</span>
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function serviceKeywordsFor(services: ServiceConfigItem[]): string[] {
   const values: unknown[] = [];
   for (const service of services) {
@@ -66,17 +134,21 @@ export default function CampaignsPage() {
   const qc = useQueryClient();
 
   const [name, setName] = useState('');
-  const [mode, setMode] = useState('INDUSTRY_DISCOVERY');
+  const [selectedModes, setSelectedModes] = useState<string[]>([
+    'INDUSTRY_DISCOVERY',
+    'SERVICE_OPPORTUNITY',
+    'GEOGRAPHIC',
+  ]);
   const [country, setCountry] = useState('Pakistan');
   const [selectedProvinces, setSelectedProvinces] = useState<string[]>(['Sindh']);
   const [selectedCities, setSelectedCities] = useState<string[]>(['Karachi']);
   const [selectedAreas, setSelectedAreas] = useState<string[]>(['SITE']);
-  const [industry, setIndustry] = useState('Pharmaceuticals');
+  const [selectedIndustries, setSelectedIndustries] = useState<string[]>(['Pharmaceuticals']);
   const [selectedServiceCodes, setSelectedServiceCodes] = useState<string[]>([]);
   const [companySize, setCompanySize] = useState('');
   const [businessType, setBusinessType] = useState('');
-  const [technologies, setTechnologies] = useState('');
-  const [buyingSignals, setBuyingSignals] = useState('TAX_REGISTRY, JOB_POSTING_SPECIFIC');
+  const [selectedTechnologies, setSelectedTechnologies] = useState<string[]>([]);
+  const [selectedBuyingSignals, setSelectedBuyingSignals] = useState<string[]>(['TAX_REGISTRY', 'JOB_POSTING_SPECIFIC']);
   const [selectedIcpId, setSelectedIcpId] = useState<string | undefined>(undefined);
   const [saveAsTemplate, setSaveAsTemplate] = useState(true);
   const [maxCompanies, setMaxCompanies] = useState('50');
@@ -98,6 +170,10 @@ export default function CampaignsPage() {
   );
   const city = selectedCities.join(', ');
   const area = selectedAreas.join(', ');
+  const industry = selectedIndustries.join(', ');
+  const technologies = selectedTechnologies.join(', ');
+  const buyingSignals = selectedBuyingSignals.join(', ');
+  const mode = selectedModes[0] ?? 'INDUSTRY_DISCOVERY';
   const campaignDetailQuery = useQuery({
     queryKey: ['campaign', selectedCampaign?.id],
     queryFn: () => api.getCampaign(selectedCampaign!.id),
@@ -198,14 +274,14 @@ export default function CampaignsPage() {
   function loadIcpIntoForm(icp: SavedIcpItem) {
     setSelectedIcpId(icp.id);
     setName(`${icp.name} Run`);
-    setMode(icp.discoveryMode || 'INDUSTRY_DISCOVERY');
+    setSelectedModes(icp.discoveryMode ? [icp.discoveryMode] : ['INDUSTRY_DISCOVERY', 'SERVICE_OPPORTUNITY', 'GEOGRAPHIC']);
     const restoredCities = icp.cities.filter((cityName) => cityOptions.includes(cityName));
     setSelectedCities(restoredCities);
-    setIndustry(icp.industries.join(', '));
+    setSelectedIndustries(icp.industries);
     setCompanySize(icp.companySizes.join(', '));
     setBusinessType(icp.businessTypes.join(', '));
-    setTechnologies(icp.technologies.join(', '));
-    setBuyingSignals(icp.buyingSignals.join(', '));
+    setSelectedTechnologies(icp.technologies);
+    setSelectedBuyingSignals(icp.buyingSignals);
     const availableCodes = new Set(activeServices.map((item) => item.code));
     const restoredServices = icp.targetServices.filter((code) => availableCodes.has(code));
     setSelectedServiceCodes(restoredServices.length > 0 ? restoredServices : activeServices.map((item) => item.code));
@@ -224,6 +300,7 @@ export default function CampaignsPage() {
         config: {
           city,
           country,
+          discoveryModes: selectedModes,
           area,
           industry,
           province: selectedProvinces[0] ?? '',
@@ -330,19 +407,39 @@ export default function CampaignsPage() {
                 />
               </div>
               <div className="space-y-1">
-                <Label>Discovery Mode</Label>
-                <select
-                  className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value)}
-                >
-                  <option value="INDUSTRY_DISCOVERY">INDUSTRY_DISCOVERY</option>
-                  <option value="SERVICE_OPPORTUNITY">SERVICE_OPPORTUNITY</option>
-                  <option value="GEOGRAPHIC">GEOGRAPHIC</option>
-                  <option value="SOURCE_IMPORT">SOURCE_IMPORT</option>
-                  <option value="CROSS_SELL">CROSS_SELL</option>
-                  <option value="SIMILAR_COMPANY">SIMILAR_COMPANY</option>
-                </select>
+                <Label>Discovery approach</Label>
+                <details className="group relative">
+                  <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm marker:hidden">
+                    <span>{selectedModes.length} approach{selectedModes.length === 1 ? '' : 'es'} selected</span>
+                    <span className="text-muted-foreground transition-transform group-open:rotate-180">⌄</span>
+                  </summary>
+                  <div className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-md border bg-background p-2 shadow-lg">
+                    <div className="mb-2 flex gap-2">
+                      <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setSelectedModes(DISCOVERY_MODE_OPTIONS.map((item) => item.value))}>
+                        Select all
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedModes([])}>
+                        Clear
+                      </Button>
+                    </div>
+                    {DISCOVERY_MODE_OPTIONS.map((item) => (
+                      <label key={item.value} className="flex items-start gap-2 rounded px-2 py-2 text-xs hover:bg-muted">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={selectedModes.includes(item.value)}
+                          onChange={(event) => setSelectedModes((current) =>
+                            event.target.checked
+                              ? [...current, item.value]
+                              : current.filter((value) => value !== item.value),
+                          )}
+                        />
+                        <span><strong>{item.label}</strong><br /><span className="text-muted-foreground">{item.description}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                </details>
+                <p className="text-[11px] text-muted-foreground">Use the focused approaches you need; selecting every approach broadens search and uses more provider quota.</p>
               </div>
               <div className="space-y-1">
                 <Label>Services / Products to search</Label>
@@ -475,7 +572,12 @@ export default function CampaignsPage() {
               </div>
               <div className="space-y-1">
                 <Label>Industry</Label>
-                <Input value={industry} onChange={(e) => setIndustry(e.target.value)} placeholder="Pharmaceuticals, Textiles" />
+                <SelectionDropdown
+                  label="industries"
+                  options={INDUSTRY_OPTIONS}
+                  selected={selectedIndustries}
+                  onChange={setSelectedIndustries}
+                />
               </div>
               <div className="space-y-1">
                 <Label>Max Companies</Label>
@@ -497,14 +599,24 @@ export default function CampaignsPage() {
               </div>
               <div className="space-y-1">
                 <Label>Technologies</Label>
-                <Input value={technologies} onChange={(e) => setTechnologies(e.target.value)} placeholder="SAP, Odoo, Shopify" />
+                <SelectionDropdown
+                  label="technologies"
+                  options={TECHNOLOGY_OPTIONS}
+                  selected={selectedTechnologies}
+                  onChange={setSelectedTechnologies}
+                />
               </div>
               <div className="space-y-1">
                 <Label>Buying Signals</Label>
-                <Input value={buyingSignals} onChange={(e) => setBuyingSignals(e.target.value)} placeholder="HIRING, TECH_CHANGE" />
+                <SelectionDropdown
+                  label="buying signals"
+                  options={BUYING_SIGNAL_OPTIONS}
+                  selected={selectedBuyingSignals}
+                  onChange={setSelectedBuyingSignals}
+                />
               </div>
               <div className="md:col-span-4 flex flex-wrap items-center gap-2 pt-1">
-                <Button type="submit" disabled={createMutation.isPending || servicesQuery.isLoading || selectedServices.length === 0}>
+                <Button type="submit" disabled={createMutation.isPending || servicesQuery.isLoading || selectedServices.length === 0 || selectedModes.length === 0}>
                   <Plus className="mr-1.5 h-4 w-4" /> Launch Campaign
                 </Button>
                 {canAuthorIcp && (

@@ -23,6 +23,9 @@ class DiscoveryAgent(BaseAgent):
     async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:
         mode = state.get("mode") or DiscoveryMode.INDUSTRY_DISCOVERY.value
         config = dict(state.get("config") or {})
+        discovery_modes = config.get("discoveryModes") or config.get("discovery_modes") or []
+        if not isinstance(discovery_modes, list):
+            discovery_modes = [str(discovery_modes)]
         raw_limit = config.get("limit") or config.get("maxCompanies") or config.get("max_companies")
         def as_terms(value: Any) -> list[str]:
             if isinstance(value, str):
@@ -36,6 +39,7 @@ class DiscoveryAgent(BaseAgent):
             "org_id": state.get("org_id"),
             "campaign_id": state.get("campaign_id"),
             "country": config.get("country") or "Pakistan",
+            "discovery_modes": discovery_modes,
             "service_focus": config.get("service_focus") or config.get("service") or "",
             "service_focuses": config.get("service_focuses") or [],
             "provinces": config.get("provinces") or [],

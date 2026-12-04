@@ -5,6 +5,15 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { AgentProgressBar } from './AgentProgressBar';
 
+const MODE_LABELS: Record<string, string> = {
+  INDUSTRY_DISCOVERY: 'Industry & market search',
+  SERVICE_OPPORTUNITY: 'Service need search',
+  GEOGRAPHIC: 'Location-focused search',
+  SOURCE_IMPORT: 'Imported list search',
+  CROSS_SELL: 'Existing customer cross-sell',
+  SIMILAR_COMPANY: 'Lookalike company search',
+};
+
 export function CampaignCard({
   campaign,
   onSelect,
@@ -19,6 +28,9 @@ export function CampaignCard({
   onCancel: (id: string) => void;
 }) {
   const maxCompanies = Number(campaign.config?.maxCompanies || 50);
+  const selectedModes = Array.isArray(campaign.config?.discoveryModes)
+    ? campaign.config.discoveryModes.map((mode) => MODE_LABELS[String(mode)] || String(mode))
+    : [MODE_LABELS[campaign.mode] || campaign.mode];
 
   return (
     <Card className="cursor-pointer hover:border-primary/40" onClick={() => onSelect(campaign)}>
@@ -27,7 +39,7 @@ export function CampaignCard({
           <div>
             <CardTitle className="text-base">{campaign.name}</CardTitle>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Mode: {campaign.mode}
+              Search: {selectedModes.join(' + ')}
             </p>
           </div>
           <Badge>{campaign.status}</Badge>

@@ -83,7 +83,18 @@ class SourceWaterfall:
             for item in query_params["seed_companies"]:
                 discovered.append(item if isinstance(item, RawCompany) else RawCompany(**item))
 
-        for source in self.layers_for_discovery_mode(mode):
+        selected_modes = query_params.get("discovery_modes") or query_params.get("discoveryModes") or [mode]
+        if isinstance(selected_modes, str):
+            selected_modes = [selected_modes]
+        sources: list[BaseSource] = []
+        seen_source_codes: set[str] = set()
+        for selected_mode in selected_modes:
+            for candidate in self.layers_for_discovery_mode(selected_mode):
+                if candidate.code not in seen_source_codes:
+                    seen_source_codes.add(candidate.code)
+                    sources.append(candidate)
+
+        for source in sources:
             if len(discovered) >= limit:
                 break
             if not is_pakistan and source.code in pakistan_only_discovery:
