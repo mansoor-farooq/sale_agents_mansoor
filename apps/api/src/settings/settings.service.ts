@@ -595,7 +595,9 @@ export class SettingsService {
       agentCleared,
       message: available
         ? `Cache operation processed for category "${category}"`
-        : 'Redis unavailable; local fallback acknowledged cache clear',
+        : agentCleared
+          ? 'Redis unavailable; in-process agent fallback cache was cleared'
+          : 'Redis unavailable; no shared cache was reachable',
     };
   }
 }
