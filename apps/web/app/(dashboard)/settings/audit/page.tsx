@@ -11,19 +11,19 @@ export default function LegacyAuditRedirectPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (user?.role === 'SUPER_ADMIN' || user?.role === 'PLATFORM_ADMIN') {
+    if (user?.role === 'PLATFORM_ADMIN') {
       router.replace('/audit-center');
     }
   }, [user, router]);
 
-  if (user && user.role !== 'SUPER_ADMIN' && user.role !== 'PLATFORM_ADMIN') {
+  if (user && user.role !== 'PLATFORM_ADMIN') {
     return (
       <Card>
         <CardContent className="p-8 text-center space-y-2">
           <ShieldAlert className="mx-auto h-8 w-8 text-destructive" />
-          <h3 className="text-base font-semibold">403 — Super Admin Access Required</h3>
+          <h3 className="text-base font-semibold">403 — Platform Admin Access Required</h3>
           <p className="text-xs text-muted-foreground">
-            The Audit Center is strictly restricted to SUPER_ADMIN accounts.
+            The Audit Center is strictly restricted to Platform Super Admin accounts.
           </p>
         </CardContent>
       </Card>

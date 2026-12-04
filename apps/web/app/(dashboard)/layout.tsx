@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { Sidebar } from '@/components/layout/Sidebar';
 
 const ROLE_PAGES: Record<string, string[]> = {
-  PLATFORM_ADMIN: ['/organizations', '/audit-center', '/settings/security'],
+  PLATFORM_ADMIN: ['/organizations', '/audit-center', '/settings/security', '/settings/audit'],
   SUPER_ADMIN: ['/dashboard', '/workbench', '/leads', '/companies', '/campaigns', '/pipeline', '/review-queue', '/analytics', '/services', '/settings', '/settings/security'],
   SALES_MANAGER: ['/dashboard', '/workbench', '/leads', '/companies', '/campaigns', '/pipeline', '/review-queue', '/analytics', '/settings/security'],
   RESEARCHER: ['/dashboard', '/leads', '/companies', '/campaigns', '/review-queue', '/analytics', '/settings/security'],

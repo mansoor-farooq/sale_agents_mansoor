@@ -2,11 +2,15 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 const PROTECTED_PREFIXES = [
   '/dashboard',
+  '/workbench',
   '/leads',
   '/companies',
   '/campaigns',
   '/pipeline',
+  '/review-queue',
   '/analytics',
+  '/organizations',
+  '/services',
   '/audit-center',
   '/settings',
 ];
@@ -36,11 +40,15 @@ export const config = {
   matcher: [
     '/login',
     '/dashboard/:path*',
+    '/workbench/:path*',
     '/leads/:path*',
     '/companies/:path*',
     '/campaigns/:path*',
     '/pipeline/:path*',
+    '/review-queue/:path*',
     '/analytics/:path*',
+    '/organizations/:path*',
+    '/services/:path*',
     '/audit-center/:path*',
     '/settings/:path*',
   ],
