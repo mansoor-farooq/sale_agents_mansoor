@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { APP_NAME, WORKSPACE_LABEL } from '@/lib/branding';
 import { useAuthStore } from '@/stores/auth-store';
 import { Sidebar } from '@/components/layout/Sidebar';
 
@@ -94,12 +95,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between border-b bg-card/95 px-6 backdrop-blur">
           <div>
             <h1 className="text-base font-semibold">
-              Sales Prospecting & Lead Intelligence
+              {APP_NAME}
             </h1>
             <p className="text-xs text-muted-foreground">
-              {currentUser?.org
-                ? `${currentUser.org.name} · ${currentUser.org.slug}`
-                : 'Tenant Workspace'}
+              {currentUser?.org?.name || WORKSPACE_LABEL}
             </p>
           </div>
           <div className="text-xs text-muted-foreground">

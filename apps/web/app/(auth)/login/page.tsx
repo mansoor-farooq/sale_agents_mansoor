@@ -4,6 +4,7 @@ import { Suspense, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ShieldCheck, AlertCircle, Loader2, KeyRound } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
+import { APP_NAME } from '@/lib/branding';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -81,12 +82,12 @@ function LoginForm() {
           )}
         </div>
         <CardTitle className="text-2xl font-bold">
-          {challengeToken ? 'Two-Factor Verification' : 'INFA Field Agent'}
+          {challengeToken ? 'Two-Factor Verification' : APP_NAME}
         </CardTitle>
         <CardDescription>
           {challengeToken
             ? 'Enter the 6-digit code from your authenticator app'
-            : 'Sign in to your company workspace'}
+            : 'Sign in to your private sales workspace'}
         </CardDescription>
       </CardHeader>
       <CardContent>

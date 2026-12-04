@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
+import { APP_NAME, WORKSPACE_LABEL } from '@/lib/branding';
 import { formatRoleLabel, isAdminRole } from '@/lib/types';
 import { useAuthStore } from '@/stores/auth-store';
 import { Button } from '@/components/ui/button';
@@ -150,9 +151,9 @@ export function Sidebar() {
           <Shield className="h-4 w-4" />
         </div>
         <div>
-          <p className="text-sm font-bold tracking-tight">INFA Platform</p>
+            <p className="text-sm font-bold tracking-tight">{APP_NAME}</p>
           <p className="text-[11px] text-muted-foreground">
-            {role === 'PLATFORM_ADMIN' ? 'Platform HQ' : 'Tenant Workspace'}
+            {WORKSPACE_LABEL}
           </p>
         </div>
       </div>

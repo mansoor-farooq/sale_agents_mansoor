@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import { Providers } from '@/components/providers';
+import { APP_NAME } from '@/lib/branding';
 
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'INFA — InfoTech Next-Gen Field Agent',
+  title: APP_NAME,
   description:
-    'Enterprise AI Sales Prospecting & Lead Intelligence Platform for InfoTech Solutions',
+    'Private AI sales prospecting and lead intelligence workspace',
 };
 
 export default function RootLayout({
