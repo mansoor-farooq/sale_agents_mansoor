@@ -24,14 +24,41 @@ function splitCsv(val: string): string[] {
     .filter(Boolean);
 }
 
-function serviceKeywordsFor(service: ServiceConfigItem | undefined): string[] {
+const PAKISTAN_GEO: Record<string, Record<string, string[]>> = {
+  Sindh: {
+    Karachi: ['SITE', 'Korangi', 'Landhi', 'Port Qasim', 'KATI', 'DHA', 'Clifton', 'Shahrah-e-Faisal'],
+    Hyderabad: [],
+    Sukkur: [],
+    Larkana: [],
+  },
+  Punjab: {
+    Lahore: ['Sundar Industrial Estate', 'Kot Lakhpat', 'Quaid-e-Azam Industrial Estate', 'Gulberg', 'DHA Lahore'],
+    Faisalabad: ['FIEDMC', 'M3 Industrial City', 'Khurrianwala'],
+    Multan: [],
+    Rawalpindi: ['Rawat Industrial Estate', 'Chaklala'],
+    Islamabad: ['I-9 Industrial Area', 'I-10 Industrial Area', 'Blue Area'],
+  },
+  'Khyber Pakhtunkhwa': {
+    Peshawar: [],
+    Abbottabad: [],
+  },
+  Balochistan: {
+    Quetta: [],
+    Gwadar: [],
+  },
+};
+
+function serviceKeywordsFor(services: ServiceConfigItem[]): string[] {
   const values: unknown[] = [];
-  if (Array.isArray(service?.signals)) values.push(...service.signals);
-  if (service?.qualificationRules && typeof service.qualificationRules === 'object') {
-    const keywords = (service.qualificationRules as { keywords?: unknown }).keywords;
-    if (Array.isArray(keywords)) values.push(...keywords);
+  for (const service of services) {
+    if (Array.isArray(service.signals)) values.push(...service.signals);
+    if (service.qualificationRules && typeof service.qualificationRules === 'object') {
+      const keywords = (service.qualificationRules as { keywords?: unknown }).keywords;
+      if (Array.isArray(keywords)) values.push(...keywords);
+    }
+    values.push(service.description);
   }
-  return Array.from(new Set([...values, service?.description].filter((value): value is string => typeof value === 'string' && Boolean(value.trim())).map((value) => value.trim())));
+  return Array.from(new Set(values.filter((value): value is string => typeof value === 'string' && Boolean(value.trim())).map((value) => value.trim())));
 }
 
 export default function CampaignsPage() {
@@ -40,11 +67,12 @@ export default function CampaignsPage() {
 
   const [name, setName] = useState('');
   const [mode, setMode] = useState('INDUSTRY_DISCOVERY');
-  const [city, setCity] = useState('Karachi');
   const [country, setCountry] = useState('Pakistan');
-  const [area, setArea] = useState('SITE');
+  const [selectedProvinces, setSelectedProvinces] = useState<string[]>(['Sindh']);
+  const [selectedCities, setSelectedCities] = useState<string[]>(['Karachi']);
+  const [selectedAreas, setSelectedAreas] = useState<string[]>(['SITE']);
   const [industry, setIndustry] = useState('Pharmaceuticals');
-  const [service, setService] = useState('');
+  const [selectedServiceCodes, setSelectedServiceCodes] = useState<string[]>([]);
   const [companySize, setCompanySize] = useState('');
   const [businessType, setBusinessType] = useState('');
   const [technologies, setTechnologies] = useState('');
@@ -62,7 +90,14 @@ export default function CampaignsPage() {
     queryFn: api.getServicesSettings,
   });
   const activeServices = (servicesQuery.data ?? []).filter((item) => item.isActive);
-  const selectedService = activeServices.find((item) => item.code === service) ?? activeServices[0];
+  const selectedServices = activeServices.filter((item) => selectedServiceCodes.includes(item.code));
+  const provinceOptions = country.trim().toLowerCase() === 'pakistan' ? Object.keys(PAKISTAN_GEO) : [];
+  const cityOptions = selectedProvinces.flatMap((province) => Object.keys(PAKISTAN_GEO[province] ?? {}));
+  const areaOptions = selectedCities.flatMap((cityName) =>
+    selectedProvinces.flatMap((province) => PAKISTAN_GEO[province]?.[cityName] ?? []),
+  );
+  const city = selectedCities.join(', ');
+  const area = selectedAreas.join(', ');
   const campaignDetailQuery = useQuery({
     queryKey: ['campaign', selectedCampaign?.id],
     queryFn: () => api.getCampaign(selectedCampaign!.id),
@@ -77,21 +112,41 @@ export default function CampaignsPage() {
   const socketState = useAgentSocket(selectedCampaign?.id);
 
   useEffect(() => {
-    if (!service && activeServices.length > 0) setService(activeServices[0].code);
-  }, [activeServices, service]);
+    if (selectedServiceCodes.length === 0 && activeServices.length > 0) {
+      setSelectedServiceCodes(activeServices.map((item) => item.code));
+    }
+  }, [activeServices, selectedServiceCodes.length]);
+
+  useEffect(() => {
+    const isPakistan = country.trim().toLowerCase() === 'pakistan';
+    const validCities = isPakistan
+      ? selectedProvinces.flatMap((province) => Object.keys(PAKISTAN_GEO[province] ?? {}))
+      : [];
+    const validAreas = isPakistan
+      ? selectedCities.flatMap((cityName) => selectedProvinces.flatMap((province) => PAKISTAN_GEO[province]?.[cityName] ?? []))
+      : [];
+    setSelectedCities((current) => {
+      const next = current.filter((item) => validCities.includes(item));
+      return next.length === current.length ? current : next;
+    });
+    setSelectedAreas((current) => {
+      const next = current.filter((item) => validAreas.includes(item));
+      return next.length === current.length ? current : next;
+    });
+  }, [country, selectedProvinces, selectedCities]);
 
   const saveIcpMutation = useMutation({
     mutationFn: () =>
       api.createIcp({
-        name: name.trim() || `${city || 'Pakistan'} ${industry || 'B2B'} ICP`,
+        name: name.trim() || `${city || country || 'Pakistan'} ${industry || 'B2B'} ICP`,
         isTemplate: saveAsTemplate,
         industries: splitCsv(industry),
-        cities: splitCsv(city),
+        cities: selectedCities,
         companySizes: splitCsv(companySize),
         businessTypes: splitCsv(businessType),
         technologies: splitCsv(technologies),
         buyingSignals: splitCsv(buyingSignals),
-        targetServices: selectedService ? [selectedService.code] : [],
+        targetServices: selectedServiceCodes,
         discoveryMode: mode,
       }),
     onSuccess: (icp) => {
@@ -144,13 +199,16 @@ export default function CampaignsPage() {
     setSelectedIcpId(icp.id);
     setName(`${icp.name} Run`);
     setMode(icp.discoveryMode || 'INDUSTRY_DISCOVERY');
-    setCity(icp.cities.join(', '));
+    const restoredCities = icp.cities.filter((cityName) => cityOptions.includes(cityName));
+    setSelectedCities(restoredCities);
     setIndustry(icp.industries.join(', '));
     setCompanySize(icp.companySizes.join(', '));
     setBusinessType(icp.businessTypes.join(', '));
     setTechnologies(icp.technologies.join(', '));
     setBuyingSignals(icp.buyingSignals.join(', '));
-    if (icp.targetServices[0]) setService(icp.targetServices[0]);
+    const availableCodes = new Set(activeServices.map((item) => item.code));
+    const restoredServices = icp.targetServices.filter((code) => availableCodes.has(code));
+    setSelectedServiceCodes(restoredServices.length > 0 ? restoredServices : activeServices.map((item) => item.code));
     setNotice(`Loaded ICP "${icp.name}".`);
   }
 
@@ -168,9 +226,22 @@ export default function CampaignsPage() {
           country,
           area,
           industry,
-          service: selectedService?.code ?? '',
-          service_focus: selectedService?.name ?? '',
-          serviceKeywords: serviceKeywordsFor(selectedService),
+          province: selectedProvinces[0] ?? '',
+          provinces: selectedProvinces,
+          cities: selectedCities,
+          areas: selectedAreas,
+          locationScope: {
+            country,
+            provinces: selectedProvinces,
+            cities: selectedCities,
+            areas: selectedAreas,
+          },
+          service: selectedServices[0]?.code ?? '',
+          serviceCodes: selectedServices.map((item) => item.code),
+          service_codes: selectedServices.map((item) => item.code),
+          service_focus: selectedServices.map((item) => item.name).join(', '),
+          service_focuses: selectedServices.map((item) => item.name),
+          serviceKeywords: serviceKeywordsFor(selectedServices),
           companySizes: splitCsv(companySize),
           businessTypes: splitCsv(businessType),
           technologies: splitCsv(technologies),
@@ -274,19 +345,37 @@ export default function CampaignsPage() {
                 </select>
               </div>
               <div className="space-y-1">
-                <Label>Service Focus</Label>
-                <select
-                  className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
-                  value={selectedService?.code ?? ''}
-                  onChange={(e) => setService(e.target.value)}
-                  disabled={servicesQuery.isLoading || activeServices.length === 0}
-                >
-                  {activeServices.map((item) => (
-                    <option key={item.id} value={item.code}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
+                <Label>Services / Products to search</Label>
+                <fieldset className="rounded-md border border-input p-2.5" disabled={servicesQuery.isLoading || activeServices.length === 0}>
+                  <legend className="sr-only">Services / Products to search</legend>
+                  <div className="mb-2 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setSelectedServiceCodes(activeServices.map((item) => item.code))}>
+                      Select all
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedServiceCodes([])}>
+                      Clear
+                    </Button>
+                  </div>
+                  <div className="grid gap-1.5">
+                    {activeServices.map((item) => (
+                      <label key={item.id} className="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={selectedServiceCodes.includes(item.code)}
+                          onChange={(event) => setSelectedServiceCodes((current) =>
+                            event.target.checked
+                              ? [...current, item.code]
+                              : current.filter((code) => code !== item.code),
+                          )}
+                        />
+                        <span>{item.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {selectedServices.length > 0 && (
+                  <p className="text-xs text-muted-foreground">{selectedServices.length} service{selectedServices.length === 1 ? '' : 's'} selected. Their signals will be combined for discovery.</p>
+                )}
                 {activeServices.length === 0 && (
                   <p className="text-xs text-destructive">Add and enable at least one service in Settings → Services.</p>
                 )}
@@ -299,20 +388,90 @@ export default function CampaignsPage() {
                     const nextCountry = e.target.value;
                     setCountry(nextCountry);
                     if (nextCountry.trim().toLowerCase() !== 'pakistan') {
-                      if (city.trim().toLowerCase() === 'karachi') setCity('');
-                      if (area.trim().toLowerCase() === 'site') setArea('');
+                      setSelectedProvinces([]);
+                      setSelectedCities([]);
+                      setSelectedAreas([]);
                     }
                   }}
                   placeholder="Pakistan, United Arab Emirates"
                 />
               </div>
               <div className="space-y-1">
-                <Label>City / Geography</Label>
-                <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Karachi, Lahore" />
+                <Label>Provinces / Regions</Label>
+                <fieldset className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-input p-2.5" disabled={provinceOptions.length === 0}>
+                  <legend className="sr-only">Provinces / Regions</legend>
+                  <div className="mb-1 flex gap-2">
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setSelectedProvinces(provinceOptions)}>
+                      All four provinces
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedProvinces([])}>
+                      Pakistan-wide
+                    </Button>
+                  </div>
+                  {provinceOptions.map((province) => (
+                    <label key={province} className="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={selectedProvinces.includes(province)}
+                        onChange={(event) => setSelectedProvinces((current) =>
+                          event.target.checked
+                            ? [...current, province]
+                            : current.filter((item) => item !== province),
+                        )}
+                      />
+                      <span>{province}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                <p className="text-[11px] text-muted-foreground">
+                  No province means all of {country || 'the selected country'}; province + city narrows to the selected cities.
+                </p>
               </div>
               <div className="space-y-1">
-                <Label>Area</Label>
-                <Input value={area} onChange={(e) => setArea(e.target.value)} />
+                <Label>City / Geography</Label>
+                <fieldset className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-input p-2.5" disabled={cityOptions.length === 0}>
+                  <legend className="sr-only">City / Geography</legend>
+                  {cityOptions.map((cityName) => (
+                    <label key={cityName} className="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={selectedCities.includes(cityName)}
+                        onChange={(event) => setSelectedCities((current) =>
+                          event.target.checked
+                            ? [...current, cityName]
+                            : current.filter((item) => item !== cityName),
+                        )}
+                      />
+                      <span>{cityName}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                {selectedCities.length > 0 && (
+                  <p className="text-[11px] text-muted-foreground">Selected: {selectedCities.join(', ')}</p>
+                )}
+              </div>
+              <div className="space-y-1">
+                <Label>Specific Areas</Label>
+                <fieldset className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-input p-2.5" disabled={areaOptions.length === 0}>
+                  <legend className="sr-only">Specific Areas</legend>
+                  {areaOptions.map((areaName) => (
+                    <label key={areaName} className="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={selectedAreas.includes(areaName)}
+                        onChange={(event) => setSelectedAreas((current) =>
+                          event.target.checked
+                            ? [...current, areaName]
+                            : current.filter((item) => item !== areaName),
+                        )}
+                      />
+                      <span>{areaName}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                {selectedAreas.length > 0 && (
+                  <p className="text-[11px] text-muted-foreground">Selected: {selectedAreas.join(', ')}</p>
+                )}
               </div>
               <div className="space-y-1">
                 <Label>Industry</Label>
@@ -345,7 +504,7 @@ export default function CampaignsPage() {
                 <Input value={buyingSignals} onChange={(e) => setBuyingSignals(e.target.value)} placeholder="HIRING, TECH_CHANGE" />
               </div>
               <div className="md:col-span-4 flex flex-wrap items-center gap-2 pt-1">
-                <Button type="submit" disabled={createMutation.isPending || servicesQuery.isLoading || activeServices.length === 0}>
+                <Button type="submit" disabled={createMutation.isPending || servicesQuery.isLoading || selectedServices.length === 0}>
                   <Plus className="mr-1.5 h-4 w-4" /> Launch Campaign
                 </Button>
                 {canAuthorIcp && (

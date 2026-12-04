@@ -58,25 +58,49 @@ class QueryBuilder:
         area: str | None = None,
         keywords: Iterable[str] | None = None,
         service_focus: str | None = None,
+        service_focuses: Iterable[str] | None = None,
+        provinces: Iterable[str] | None = None,
+        cities: Iterable[str] | None = None,
+        areas: Iterable[str] | None = None,
         country: str | None = None,
     ) -> list[str]:
+        def as_terms(value: str | Iterable[str] | None) -> list[str]:
+            if isinstance(value, str):
+                return [term.strip() for term in value.split(",") if term.strip()]
+            return [str(term).strip() for term in (value or []) if str(term).strip()]
+
         country_term = (country or self.country).strip()
         is_pakistan = country_search_code(country_term) == "pk"
-        city_term = (city or ("Karachi" if is_pakistan else "")).strip()
         ind_term = (industry or "manufacturing distribution").strip()
+        province_terms = as_terms(provinces)
+        city_terms = as_terms(cities) or as_terms(city)
+        area_terms = as_terms(areas) or as_terms(area)
+        if not city_terms and is_pakistan and not province_terms and not area_terms and city:
+            city_terms = [city.strip()]
         queries: list[str] = []
 
-        if area and city_term:
-            queries.append(f'"{ind_term}" companies "{area}" "{city_term}" {country_term}')
+        if area_terms:
+            city_context = " ".join(f'"{item}"' for item in city_terms)
+            for area_name in area_terms:
+                queries.append(f'"{ind_term}" companies "{area_name}" {city_context} {country_term}'.strip())
+        elif city_terms:
+            for city_name in city_terms:
+                hubs = PAKISTAN_INDUSTRIAL_HUBS.get(city_name.lower(), []) if is_pakistan else []
+                queries.append(f'{ind_term} companies in "{city_name}" {country_term} contact website')
+                for hub in hubs[:2]:
+                    queries.append(f'{ind_term} "{hub}" "{city_name}" {country_term}')
+        elif province_terms:
+            for province in province_terms:
+                queries.append(f'{ind_term} companies in "{province}" {country_term} contact website')
         else:
-            hubs = PAKISTAN_INDUSTRIAL_HUBS.get(city_term.lower(), []) if is_pakistan else []
-            location = f" in {city_term}" if city_term else ""
-            queries.append(f'{ind_term} companies{location} {country_term} contact website')
-            for hub in hubs[:2]:
-                queries.append(f'{ind_term} "{hub}" {city_term} {country_term}')
+            location = f" in {country_term}" if country_term else ""
+            queries.append(f'{ind_term} companies{location} contact website')
 
-        if service_focus:
-            queries.append(f'{ind_term} {city_term} "{service_focus}" {country_term}')
+        focus_terms = as_terms(service_focuses) or as_terms(service_focus)
+        location_terms = city_terms or province_terms
+        location_context = " ".join(f'"{item}"' for item in location_terms)
+        for focus in focus_terms:
+            queries.append(f'{ind_term} {location_context} "{focus}" {country_term}'.strip())
 
         if keywords:
             kw_part = " ".join(str(k).strip() for k in keywords if str(k).strip())

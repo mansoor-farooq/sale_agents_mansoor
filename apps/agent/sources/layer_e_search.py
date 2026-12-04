@@ -163,13 +163,20 @@ class SearchEngineSource(BaseSource):
             area=query_params.get("area"),
             keywords=query_params.get("keywords"),
             service_focus=query_params.get("service_focus"),
+            service_focuses=query_params.get("service_focuses"),
+            provinces=query_params.get("provinces"),
+            cities=query_params.get("cities"),
+            areas=query_params.get("areas"),
             country=query_params.get("country"),
         )
         limit = int(query_params.get("limit") or 10)
         discovered: list[RawCompany] = []
         seen_domains: set[str] = set()
 
-        for q in queries[:3]:
+        # Keep the waterfall bounded while allowing each selected service/location
+        # to contribute at least one targeted query.
+        query_limit = min(10, max(3, len(query_params.get("service_focuses") or []) + len(query_params.get("cities") or []) + len(query_params.get("provinces") or [])))
+        for q in queries[:query_limit]:
             hits = await self.search(
                 q,
                 num=max(limit * 2, 10),

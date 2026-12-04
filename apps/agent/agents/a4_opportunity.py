@@ -172,6 +172,10 @@ class ServiceOpportunityAgent(BaseAgent):
         companies = list(state.get("enriched_companies") or [])
         evidences_by_company = dict(state.get("evidences_by_company") or {})
         service_configs = list(state.get("service_configs") or []) or list(DEFAULT_SERVICE_CATALOG)
+        requested_codes = state.get("config", {}).get("serviceCodes") or state.get("config", {}).get("service_codes") or []
+        if isinstance(requested_codes, list) and requested_codes:
+            requested_code_set = {str(code).strip() for code in requested_codes if str(code).strip()}
+            service_configs = [item for item in service_configs if str(item.get("code")) in requested_code_set]
 
         opportunities_by_company: dict[str, list[dict[str, Any]]] = {}
         flat_opportunities: list[dict[str, Any]] = []

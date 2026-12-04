@@ -76,7 +76,7 @@ class SourceWaterfall:
         discovered: list[RawCompany] = []
         guard = SourceGuard(org_id=query_params.get("org_id"))
         cfg_map = {s["code"]: s for s in (source_configs or []) if s.get("code")}
-        is_pakistan = country_search_code(query_params.get("country")) == "pk"
+        is_pakistan = country_search_code(query_params.get("country") or "Pakistan") == "pk"
         pakistan_only_discovery = {"LAYER_B_REGISTRIES", "LAYER_C_CHAMBERS"}
 
         if isinstance(query_params.get("seed_companies"), list):

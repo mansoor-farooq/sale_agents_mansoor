@@ -46,6 +46,21 @@ def test_query_builder_pakistan_hubs():
     assert any("rozee.pk" in q for q in job_queries)
 
 
+def test_query_builder_multi_service_and_geography():
+    qb = QueryBuilder()
+    queries = qb.discovery_queries(
+        industry="FMCG distribution",
+        country="Pakistan",
+        provinces=["Sindh", "Punjab"],
+        cities=["Karachi", "Lahore"],
+        areas=["SITE", "Korangi"],
+        service_focuses=["Sales Order Booker", "Distributor Management"],
+    )
+    assert any('"SITE"' in query and '"Karachi"' in query for query in queries)
+    assert any('"Sales Order Booker"' in query for query in queries)
+    assert any('"Distributor Management"' in query for query in queries)
+
+
 def test_fbr_xlsx_parser_and_need_assessment():
     wb = openpyxl.Workbook()
     ws = wb.active

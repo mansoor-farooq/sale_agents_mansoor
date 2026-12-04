@@ -72,6 +72,25 @@ export class CampaignsService {
   ) {
     this.ensureNotReadOnly(user);
 
+    const rawConfig = (dto.config ?? {}) as Record<string, unknown>;
+    const rawServiceCodes = rawConfig.serviceCodes ?? rawConfig.service_codes;
+    const requestedServiceCodes = Array.isArray(rawServiceCodes)
+      ? Array.from(new Set(rawServiceCodes.map((code) => String(code).trim()).filter(Boolean)))
+      : [];
+    if (requestedServiceCodes.length > 0) {
+      const availableServices = await this.prisma.serviceConfig.findMany({
+        where: {
+          orgId: user.orgId,
+          isActive: true,
+          code: { in: requestedServiceCodes },
+        },
+        select: { code: true },
+      });
+      if (availableServices.length !== requestedServiceCodes.length) {
+        throw new BadRequestException('One or more selected services are not active for this company');
+      }
+    }
+
     let icpId: string | null = null;
     if (dto.icpId) {
       const icp = await this.prisma.savedIcp.findFirst({
@@ -96,7 +115,10 @@ export class CampaignsService {
         description: dto.description?.trim() || null,
         mode: dto.mode ?? 'INDUSTRY_DISCOVERY',
         status: CampaignStatus.PENDING,
-        config: (dto.config ?? {}) as Prisma.InputJsonValue,
+        config: {
+          ...rawConfig,
+          ...(requestedServiceCodes.length > 0 ? { serviceCodes: requestedServiceCodes } : {}),
+        } as Prisma.InputJsonValue,
       },
     });
 

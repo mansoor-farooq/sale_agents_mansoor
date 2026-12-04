@@ -37,6 +37,10 @@ class DiscoveryAgent(BaseAgent):
             "campaign_id": state.get("campaign_id"),
             "country": config.get("country") or "Pakistan",
             "service_focus": config.get("service_focus") or config.get("service") or "",
+            "service_focuses": config.get("service_focuses") or [],
+            "provinces": config.get("provinces") or [],
+            "cities": config.get("cities") or [],
+            "areas": config.get("areas") or [],
             "keywords": list(dict.fromkeys([
                 *as_terms(config.get("keywords")),
                 *as_terms(config.get("serviceKeywords")),
