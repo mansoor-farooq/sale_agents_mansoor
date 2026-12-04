@@ -11,6 +11,7 @@ Build a private, company-specific sales intelligence system that finds and quali
 - [Competitive benchmark plan](./COMPETITIVE_BENCHMARK_PLAN.md) — a fair test against Apollo, Clay, HubSpot, and Salesforce.
 - [Free-tier cost-control plan](./FREE_TIER_COST_CONTROL_PLAN.md) — how to validate value without uncontrolled API spend.
 - [Implementation roadmap](./IMPLEMENTATION_ROADMAP.md) — staged delivery from private pilot to paid scale.
+- [Secure Company Workspace Plan](./SECURE_COMPANY_WORKSPACE_PLAN.md) — role, route, API, 404, and fail-closed hardening before the next security release.
 
 ## Guardrails
 
