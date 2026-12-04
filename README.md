@@ -267,6 +267,13 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8001 --reload
 
 Open `http://localhost:3000`; the API and agent health checks are available at `http://localhost:3001/api/health` and `http://localhost:8001/health`. `docker-compose.yml` also describes a full containerized app stack; configure environment values and complete database migrations/bootstrap before expecting a usable tenant login.
 
+### Cache and CSS freshness
+
+- Tenant pages, API responses, and Next static assets send `no-store` cache headers; browser/proxy cache is not a source of truth.
+- The web API client and React Query also request fresh data on every navigation/focus.
+- `pnpm --filter @infa/web dev` runs a startup guard that quarantines only the generated `.next` directory before rebuilding. It does not touch source code, dependencies, or the database.
+- If a previous dev process is still listening on port 3000, stop it before starting another one; otherwise two Next processes can serve different build manifests.
+
 ## Configuration reference
 
 Keep `.env`, `.env.local`, and credentials out of commits. Common variables in `.env.example` include:

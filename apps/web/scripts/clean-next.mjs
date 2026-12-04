@@ -1,0 +1,23 @@
+import { rename } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+// Only remove Next's generated dev output. Source, dependencies, and database
+// files are intentionally outside this target.
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const nextDir = resolve(appDir, '.next');
+const quarantineDir = resolve(appDir, `.next.stale-${Date.now()}`);
+try {
+  // Rename is atomic and does not wait on individual generated files. The next
+  // process therefore always starts with a new build directory, even on Windows.
+  await rename(nextDir, quarantineDir);
+} catch (error) {
+  // No existing .next is already a clean state. If another dev process owns the
+  // directory, leave it untouched and let the caller restart that process first.
+  if (error?.code !== 'ENOENT' && error?.code !== 'EPERM' && error?.code !== 'EBUSY') {
+    throw error;
+  }
+  if (error?.code !== 'ENOENT') {
+    console.warn('Could not quarantine .next because another dev process is active; restart it before serving the app.');
+  }
+}
