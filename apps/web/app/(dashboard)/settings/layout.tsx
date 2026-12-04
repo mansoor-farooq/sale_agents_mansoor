@@ -30,7 +30,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
       <div>
         <h2 className="text-2xl font-bold tracking-tight">Settings</h2>
         <p className="text-sm text-muted-foreground">
-          Company settings, account security, and platform audit controls
+          Workspace configuration and account security
         </p>
       </div>
 

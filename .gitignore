@@ -4,6 +4,7 @@ dist/
 .turbo/
 *.tsbuildinfo
 .web-dev*.log
+backups/database/
 .env
 .env.local
 .venv/

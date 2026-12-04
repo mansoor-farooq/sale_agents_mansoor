@@ -315,7 +315,7 @@ function AuditCenterInner() {
         <div>
           <p className="font-semibold">Audit & Monitoring Notice</p>
           <p className="text-blue-900/90 mt-0.5">
-            INFA records server-verified authentication, permission, data-export, configuration,
+            Sales Agent Team records server-verified authentication, permission, data-export, configuration,
             and Audit Center access events with sensitive field redaction. Keystrokes, passwords,
             clipboard contents, and unrelated screen data are never collected.
           </p>
@@ -402,8 +402,8 @@ function AuditCenterInner() {
                   setPage(1);
                 }}
               >
-                <option value="">All Companies and Platform</option>
-                {user?.orgId && <option value={user.orgId}>Platform HQ</option>}
+                <option value="">All company records</option>
+                {user?.orgId && <option value={user.orgId}>Current company</option>}
                 {(organizationsQuery.data ?? []).map((org) => (
                   <option key={org.id} value={org.id}>{org.name}</option>
                 ))}

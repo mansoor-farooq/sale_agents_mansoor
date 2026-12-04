@@ -52,7 +52,7 @@ export default function CacheSettingsPage() {
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
               <p className="text-muted-foreground">
-                Cache namespace: infa:{cat}:*
+                Application cache namespace: {cat}
               </p>
               {isAdmin && (
                 <Button
