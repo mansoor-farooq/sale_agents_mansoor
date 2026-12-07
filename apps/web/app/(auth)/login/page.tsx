@@ -111,7 +111,7 @@ function LoginForm() {
                   type="text"
                   required
                   autoComplete="username"
-                  placeholder="superadmin@infotech.com.pk or user@company.com"
+                  placeholder="platform admin email or user@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />

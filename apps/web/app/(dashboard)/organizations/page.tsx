@@ -141,9 +141,9 @@ export default function OrganizationsPage() {
       <Card>
         <CardContent className="p-8 text-center space-y-2">
           <ShieldAlert className="mx-auto h-8 w-8 text-destructive" />
-          <h3 className="text-base font-semibold">403 — Platform Super Admin Access Required</h3>
+          <h3 className="text-base font-semibold">403 — Sales Agent Team Admin Access Required</h3>
           <p className="text-xs text-muted-foreground">
-            Company Admins manage only their assigned company. Multi-company control is restricted to Platform Super Admin.
+            Company Admins manage only their assigned company. Multi-company control is restricted to Sales Agent Team Admin.
           </p>
         </CardContent>
       </Card>

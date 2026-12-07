@@ -199,9 +199,9 @@ function AuditCenterInner() {
       <Card>
         <CardContent className="p-10 text-center space-y-3" role="alert">
           <Lock className="mx-auto h-10 w-10 text-destructive" />
-          <h2 className="text-xl font-bold">403 — Platform Super Admin Access Required</h2>
+          <h2 className="text-xl font-bold">403 — Sales Agent Team Admin Access Required</h2>
           <p className="text-sm text-muted-foreground max-w-md mx-auto">
-            The Security & Audit Center is restricted to Platform Super Admin accounts.
+            The Security & Audit Center is restricted to Sales Agent Team Admin accounts.
             Your role ({user.role}) is not permitted to view or export audit records.
           </p>
         </CardContent>

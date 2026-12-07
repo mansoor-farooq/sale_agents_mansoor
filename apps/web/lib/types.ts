@@ -17,7 +17,7 @@ export function isAdminRole(role?: string | null): boolean {
 }
 
 export function formatRoleLabel(role?: string | null): string {
-  if (role === 'PLATFORM_ADMIN') return 'Platform Super Admin';
+  if (role === 'PLATFORM_ADMIN') return 'Sales Agent Team Admin';
   if (role === 'SUPER_ADMIN') return 'Company Admin';
   if (role === 'SALES_MANAGER') return 'Sales Manager';
   if (role === 'RESEARCHER') return 'Researcher';

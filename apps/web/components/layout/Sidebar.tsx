@@ -190,7 +190,7 @@ export function Sidebar() {
           <div className="mb-3 rounded-md bg-muted/60 p-2.5">
             <p className="truncate text-xs font-semibold">{user.name}</p>
             <p className="truncate text-[11px] text-muted-foreground">
-              {user.email}
+              {user.role === 'PLATFORM_ADMIN' ? 'Platform account' : user.email}
             </p>
             {user.org && (
               <p className="mt-1 truncate text-[11px] text-muted-foreground" title={`${user.org.name} · ${user.org.slug}`}>

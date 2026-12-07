@@ -69,7 +69,7 @@ async function ensurePlatformAdmin() {
     data: {
       orgId: org.id,
       email,
-      name: process.env.PLATFORM_BOOTSTRAP_NAME?.trim() || 'Platform Super Admin',
+      name: process.env.PLATFORM_BOOTSTRAP_NAME?.trim() || 'Sales Agent Team Admin',
       passwordHash,
       role: UserRole.PLATFORM_ADMIN,
       isActive: true,
