@@ -12,7 +12,7 @@ function required(name: string): string {
 }
 
 async function main() {
-  const email = (process.env.PLATFORM_ADMIN_EMAIL || 'superadmin@infotech.com.pk')
+  const email = (process.env.PLATFORM_ADMIN_EMAIL || 'superadmin@salesagentteam.com.pk')
     .trim()
     .toLowerCase();
   const password = required('PLATFORM_RESET_PASSWORD');

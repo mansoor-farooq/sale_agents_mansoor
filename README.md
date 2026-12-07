@@ -227,8 +227,8 @@ pnpm --filter @infa/api db:bootstrap-admins
 
 Bootstrap is designed to preserve existing accounts/passwords and mark newly provisioned accounts for a first-login password change. InfoTech company-admin provisioning uses separate `INFOTECH_ADMIN_NAME`, `INFOTECH_ADMIN_EMAIL`, and `INFOTECH_ADMIN_INITIAL_PASSWORD` variables. Do not put real credentials in this README or commit them.
 
-The Platform Super Admin signs in with `superadmin` (an alias for
-`superadmin@infotech.com.pk`). The password is supplied through the local
+The Sales Agent Team Admin signs in with `superadmin` (an alias for
+`superadmin@salesagentteam.com.pk`). The password is supplied through the local
 environment and is never stored in Git. If an existing local bootstrap
 password is lost, set `PLATFORM_RESET_PASSWORD` temporarily and run:
 

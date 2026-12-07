@@ -213,7 +213,7 @@ export class AuthService {
   private resolveLoginEmail(identifier: string): string {
     const trimmed = identifier.trim().toLowerCase();
     if (trimmed === 'superadmin') {
-      return 'superadmin@infotech.com.pk';
+      return 'superadmin@salesagentteam.com.pk';
     }
     return trimmed;
   }

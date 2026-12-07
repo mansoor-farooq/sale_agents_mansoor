@@ -31,7 +31,7 @@ async function ensurePlatformAdmin() {
     },
   });
 
-  const email = 'superadmin@infotech.com.pk';
+  const email = 'superadmin@salesagentteam.com.pk';
   const existing = await prisma.user.findUnique({
     where: { email_orgId: { email, orgId: org.id } },
     select: { id: true, role: true },
