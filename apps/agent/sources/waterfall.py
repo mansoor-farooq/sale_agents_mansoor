@@ -156,12 +156,38 @@ class SourceWaterfall:
 
         return discovered[:limit]
 
+    @staticmethod
+    def _b2b_credit_gate_reason(
+        enriched: EnrichedCompany,
+        *,
+        icp_policy: Any = None,
+    ) -> str | None:
+        raw_data = enriched.raw_data or {}
+        if raw_data.get("force_b2b_enrich"):
+            return None
+        if raw_data.get("website_team_snippets") or raw_data.get("chamber_representative"):
+            return "free_dm_already_observed"
+        if icp_policy is not None and getattr(icp_policy, "confirmed", False):
+            from tools.evidence_shadow import build_shadow_decision
+
+            org_id = str(raw_data.get("org_id") or "")
+            shadow = build_shadow_decision(
+                enriched.model_dump(mode="json"),
+                org_id=org_id,
+                policy=icp_policy,
+            )
+            outcome = ((shadow.get("decision") or {}).get("outcome") or "").upper()
+            if outcome == "REJECTED":
+                return "eligibility_rejected_before_b2b"
+        return None
+
     async def enrich_company(
         self,
         company: RawCompany | EnrichedCompany,
         active_source_codes: set[str] | None = None,
         source_configs: list[dict[str, Any]] | None = None,
         include_job_signals: bool = False,
+        icp_policy: Any = None,
     ) -> tuple[EnrichedCompany, list[BusinessSignal]]:
         enriched = (
             company
@@ -199,6 +225,15 @@ class SourceWaterfall:
             if skip_reason:
                 logger.info("waterfall_enrich_skipped", source=layer.code, reason=skip_reason)
                 continue
+
+            # Credit protection gate: never burn paid B2B credits (Apollo/Hunter) when a
+            # free DM was already observed on the website/chamber or the company fails ICP.
+            if layer.code == self.layer_i.code:
+                b2b_skip = self._b2b_credit_gate_reason(enriched, icp_policy=icp_policy)
+                if b2b_skip:
+                    enriched.raw_data["b2b_skip_reason"] = b2b_skip
+                    logger.info("waterfall_enrich_skipped", source=layer.code, reason=b2b_skip)
+                    continue
 
             started = time.monotonic()
             try:

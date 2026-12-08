@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     # Empty = default OpenAI endpoint; set for Gemini/Groq/OpenRouter/Ollama OpenAI-compatible APIs.
     OPENAI_BASE_URL: str = ""
+    # Optional fallback OpenAI-compatible LLM (e.g. Groq free tier or local Ollama) when primary fails/rate-limits.
+    FALLBACK_LLM_API_KEY: str = ""
+    FALLBACK_LLM_MODEL: str = "llama-3.3-70b-versatile"
+    FALLBACK_LLM_BASE_URL: str = "https://api.groq.com/openai/v1"
 
     # Search & Verification
     SERPER_API_KEY: str = ""

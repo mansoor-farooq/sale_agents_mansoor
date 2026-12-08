@@ -183,3 +183,185 @@ def test_datagama_key_alone_does_not_mark_b2b_configured(monkeypatch):
     monkeypatch.setattr(settings, "DATAGAMA_API_KEY", "phantom-key")
 
     assert B2BProviderSource().is_configured is False
+
+
+def test_a4_consumes_validated_website_claims_and_ignores_negations():
+    from agents.a4_opportunity import DEFAULT_SERVICE_CATALOG, ServiceOpportunityAgent
+
+    agent = ServiceOpportunityAgent()
+    wms = next(s for s in DEFAULT_SERVICE_CATALOG if s["code"] == "WMS")
+
+    negated_company = {
+        "name": "No Warehouse Co",
+        "raw_data": {
+            "evidence_claims": [
+                {
+                    "field": "company.operation",
+                    "value": "warehouse",
+                    "excerpt": "We do not operate any warehouse or cold chain facility.",
+                    "status": "VERIFIED",
+                    "basis": "OBSERVED",
+                    "source_url": "https://nowarehouse.pk/about",
+                }
+            ]
+        },
+    }
+    assert agent._evaluate_service_for_company(wms, negated_company, []) is None
+
+    positive_company = {
+        "name": "Real Depot Co",
+        "raw_data": {
+            "evidence_claims": [
+                {
+                    "field": "company.operation",
+                    "value": "warehouse",
+                    "excerpt": "We operate a 50,000 sq ft warehouse and distribution depot in Korangi.",
+                    "status": "VERIFIED",
+                    "basis": "OBSERVED",
+                    "source_url": "https://realdepot.pk/about",
+                }
+            ]
+        },
+    }
+    opp = agent._evaluate_service_for_company(wms, positive_company, [])
+    assert opp is not None
+    assert opp.service == "WMS"
+    assert "https://realdepot.pk/about" in opp.evidence_urls
+
+
+def test_waterfall_b2b_credit_gate_skips_when_free_dm_exists_or_icp_rejects():
+    from datetime import datetime, timedelta, timezone
+    from models.company import EnrichedCompany
+    from sources.waterfall import SourceWaterfall
+    from tools.claims import ClaimRecord
+    from tools.eligibility import IcpPolicy
+
+    # 1. Free DM already observed on website -> skip paid B2B
+    with_free_dm = EnrichedCompany(
+        name="Alpha Foods",
+        domain="alphafoods.pk",
+        source_url="https://alphafoods.pk",
+        raw_data={"website_team_snippets": ["https://alphafoods.pk/team::Ali Khan - CEO"]},
+    )
+    assert SourceWaterfall._b2b_credit_gate_reason(with_free_dm) == "free_dm_already_observed"
+
+    # 2. ICP policy rejects company (wrong city) -> skip paid B2B
+    now = datetime.now(timezone.utc)
+    policy = IcpPolicy(id="pilot", version=1, confirmed=True, cities=["Karachi"])
+    wrong_city_claim = ClaimRecord(
+        id="c1",
+        org_id="org-1",
+        company_id="comp-1",
+        subject_type="COMPANY",
+        subject_id="comp-1",
+        field="company.city",
+        value="Lahore",
+        basis="OBSERVED",
+        status="VERIFIED",
+        source_document_id="doc-1",
+        source_url="https://lahoreco.pk/contact",
+        source_content_hash="a" * 64,
+        excerpt="Located in Lahore",
+        observed_at=now - timedelta(days=2),
+        retrieved_at=now - timedelta(hours=1),
+        valid_until=now + timedelta(days=90),
+        reason="Matched on company contact page",
+    ).model_dump(mode="json")
+    rejected_comp = EnrichedCompany(
+        id="comp-1",
+        name="Lahore Co",
+        domain="lahoreco.pk",
+        source_url="https://lahoreco.pk",
+        raw_data={"org_id": "org-1", "evidence_claims": [wrong_city_claim]},
+    )
+    assert (
+        SourceWaterfall._b2b_credit_gate_reason(rejected_comp, icp_policy=policy)
+        == "eligibility_rejected_before_b2b"
+    )
+
+    # 3. No free DM and not rejected -> allowed to proceed to B2B
+    eligible_comp = EnrichedCompany(
+        id="comp-2",
+        name="Karachi Co",
+        domain="karachico.pk",
+        source_url="https://karachico.pk",
+        raw_data={"org_id": "org-1"},
+    )
+    assert SourceWaterfall._b2b_credit_gate_reason(eligible_comp, icp_policy=policy) is None
+
+
+def test_a5_extracts_multiline_and_title_first_leadership():
+    from agents.a5_dm_finder import DecisionMakerFinderAgent
+
+    snippets = [
+        "https://acme.pk/team::Tariq Mehmood\nChief Executive Officer\nManaging Director: Faisal Ahmed",
+    ]
+    found = DecisionMakerFinderAgent._extract_from_team_snippets(snippets, "comp-1")
+    names_roles = {(dm.full_name, dm.job_title) for dm in found}
+    assert ("Tariq Mehmood", "Chief Executive Officer") in names_roles
+    assert ("Faisal Ahmed", "Managing Director") in names_roles
+
+
+def test_a5_active_dm_search_uses_dm_queries_and_skips_linkedin():
+    import asyncio
+    from agents.a5_dm_finder import DecisionMakerFinderAgent
+
+    class _FakeSearch:
+        def __init__(self):
+            self.queries = []
+
+        async def search(self, query, num=5, country_code=None):
+            self.queries.append(query)
+            return [
+                {
+                    "title": "Leadership - Acme Pharma",
+                    "link": "https://acmepharma.pk/about",
+                    "snippet": "Sana Siddiqui - Operations Manager at Acme Pharma Karachi.",
+                },
+                {
+                    "title": "LinkedIn Profile",
+                    "link": "https://www.linkedin.com/in/someone",
+                    "snippet": "Ignored Person - CEO",
+                },
+            ]
+
+    fake_search = _FakeSearch()
+    agent = DecisionMakerFinderAgent(search_source=fake_search)
+    state = {
+        "enriched_companies": [
+            {
+                "id": "comp-9",
+                "name": "Acme Pharma",
+                "domain": "acmepharma.pk",
+                "country": "Pakistan",
+                "raw_data": {},
+            }
+        ],
+        "config": {"enable_active_dm_search": True},
+    }
+    result = asyncio.run(agent._aexecute(state))
+    dms = result["decision_makers"]
+    assert fake_search.queries
+    assert all("linkedin.com" not in q.lower() for q in fake_search.queries)
+    assert any(dm["full_name"] == "Sana Siddiqui" and dm["source_type"] == "LAYER_E_SEARCH" for dm in dms)
+    assert all("linkedin.com" not in (dm.get("source_url") or "") for dm in dms)
+
+
+def test_a9_rejects_llm_pitch_with_fabricated_percentage_or_currency():
+    import asyncio
+    from agents.a9_sales_intel import PITCH_NOT_GENERATED, SalesIntelligenceAgent
+
+    class _HallucinatingLLM:
+        async def agenerate(self, system_prompt, user_prompt, evidence_items=None):
+            return "Our WMS will cut your warehouse costs by 40% and save $50,000 a year."
+
+    intel = asyncio.run(
+        SalesIntelligenceAgent(llm=_HallucinatingLLM()).generate_for_company(
+            {"name": "Real Depot Co"},
+            {"primary_service": "WMS", "service_opportunities": []},
+            [],
+            [{"signal": "Operates a warehouse in Korangi", "source_url": "https://realdepot.pk/about"}],
+        )
+    )
+    assert intel.grounded_in_evidence is False
+    assert intel.recommendedOpeningPitch == PITCH_NOT_GENERATED

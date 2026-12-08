@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Iterable
+import re
 from urllib.parse import urlparse
 
 import structlog
@@ -22,10 +23,13 @@ def _is_external_custom_base_url(base_url: str) -> bool:
     return bool(host) and host not in _LOCAL_HOSTS
 
 
-def redact_pii(text: str) -> str:
-    """Strip emails and phone numbers before sending prompts to free/external custom LLM endpoints."""
+def redact_pii(text: str, person_names: Iterable[str] | None = None) -> str:
+    """Strip emails, phone numbers, and known person names before external free-tier LLM calls."""
     redacted = EMAIL_REGEX.sub("[EMAIL]", text)
-    return PHONE_REGEX.sub("[PHONE]", redacted)
+    redacted = PHONE_REGEX.sub("[PHONE]", redacted)
+    for name in sorted({str(n).strip() for n in (person_names or []) if str(n).strip()}, key=len, reverse=True):
+        redacted = re.sub(rf"\b{re.escape(name)}\b", "[PERSON]", redacted, flags=re.IGNORECASE)
+    return redacted
 
 
 class LLMClient:
@@ -42,8 +46,12 @@ class LLMClient:
     @property
     def is_configured(self) -> bool:
         if self.provider == "openai":
-            return bool(settings.OPENAI_API_KEY.strip())
-        return bool(settings.ANTHROPIC_API_KEY.strip()) or bool(settings.OPENAI_API_KEY.strip())
+            return bool(settings.OPENAI_API_KEY.strip() or settings.FALLBACK_LLM_API_KEY.strip())
+        return bool(
+            settings.ANTHROPIC_API_KEY.strip()
+            or settings.OPENAI_API_KEY.strip()
+            or settings.FALLBACK_LLM_API_KEY.strip()
+        )
 
     def _build_chat_model(self):
         use_openai = bool(settings.OPENAI_API_KEY.strip()) and (
@@ -72,6 +80,21 @@ class LLMClient:
             )
         return None
 
+    def _build_fallback_chat_model(self):
+        fallback_key = settings.FALLBACK_LLM_API_KEY.strip()
+        if not fallback_key:
+            return None
+        from langchain_openai import ChatOpenAI
+
+        kwargs: dict[str, Any] = {
+            "model": settings.FALLBACK_LLM_MODEL,
+            "api_key": fallback_key,
+            "temperature": 0.1,
+        }
+        if settings.FALLBACK_LLM_BASE_URL.strip():
+            kwargs["base_url"] = settings.FALLBACK_LLM_BASE_URL.strip()
+        return ChatOpenAI(**kwargs)
+
     @staticmethod
     def _reply_text(content: Any) -> str:
         """Return only the answer text; thinking and other blocks never reach users."""
@@ -84,30 +107,21 @@ class LLMClient:
         ]
         return " ".join(parts).strip()
 
-    async def agenerate(
+    async def _invoke_model(
         self,
+        model: Any,
         system_prompt: str,
         user_prompt: str,
-        evidence_items: list[str] | None = None,
+        *,
+        base_url: str,
+        provider_label: str,
+        person_names: Iterable[str] | None = None,
     ) -> str | None:
-        """Return model-written text, or None when no complete reply was produced.
-
-        There is no template fallback: callers must say that nothing was generated.
-        """
-        if evidence_items is not None and not any(item and item.strip() for item in evidence_items):
-            return None
-
-        model = self._build_chat_model()
-        if model is None:
-            logger.warning("llm_not_configured", provider=self.provider)
-            return None
-
         safe_user_prompt = (
-            redact_pii(user_prompt)
-            if _is_external_custom_base_url(settings.OPENAI_BASE_URL)
+            redact_pii(user_prompt, person_names=person_names)
+            if _is_external_custom_base_url(base_url)
             else user_prompt
         )
-
         try:
             await self.rate_limiter.acquire("llm", settings.LLM_REQUESTS_PER_MINUTE)
             from langchain_core.messages import HumanMessage, SystemMessage
@@ -119,12 +133,55 @@ class LLMClient:
                 ]
             )
         except Exception as exc:
-            logger.warning("llm_generation_failed", provider=self.provider, error=str(exc))
+            logger.warning("llm_generation_failed", provider=provider_label, error=str(exc))
             return None
 
         metadata = getattr(response, "response_metadata", None) or {}
         stop_reason = metadata.get("stop_reason") or metadata.get("finish_reason")
         if stop_reason in {"refusal", "max_tokens", "length", "content_filter"}:
-            logger.warning("llm_reply_incomplete", provider=self.provider, stop_reason=stop_reason)
+            logger.warning("llm_reply_incomplete", provider=provider_label, stop_reason=stop_reason)
             return None
         return self._reply_text(getattr(response, "content", "")) or None
+
+    async def agenerate(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        evidence_items: list[str] | None = None,
+        person_names: Iterable[str] | None = None,
+    ) -> str | None:
+        """Return model-written text, or None when no complete reply was produced.
+
+        There is no template fallback: callers must say that nothing was generated.
+        """
+        if evidence_items is not None and not any(item and item.strip() for item in evidence_items):
+            return None
+
+        model = self._build_chat_model()
+        if model is not None:
+            reply = await self._invoke_model(
+                model,
+                system_prompt,
+                user_prompt,
+                base_url=settings.OPENAI_BASE_URL,
+                provider_label=self.provider,
+                person_names=person_names,
+            )
+            if reply is not None:
+                return reply
+
+        fallback_model = self._build_fallback_chat_model()
+        if fallback_model is not None:
+            logger.info("llm_using_fallback", primary=self.provider, fallback_model=settings.FALLBACK_LLM_MODEL)
+            return await self._invoke_model(
+                fallback_model,
+                system_prompt,
+                user_prompt,
+                base_url=settings.FALLBACK_LLM_BASE_URL,
+                provider_label="fallback_openai_compat",
+                person_names=person_names,
+            )
+
+        if model is None:
+            logger.warning("llm_not_configured", provider=self.provider)
+        return None

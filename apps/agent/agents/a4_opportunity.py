@@ -1,12 +1,38 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from agents.base import BaseAgent
 from models.enums import AgentStage, JobStatus, NeedStatus
 from models.lead import ServiceOpportunity
 from tools.llm import LLMClient
+
+_NEGATION_RE = re.compile(
+    r"\b(?:no|not|never|without|none|zero|don't|do\s+not|does\s+not|doesn't|did\s+not|didn't)\b",
+    re.IGNORECASE,
+)
+_CLAIM_FIELDS_FOR_FIT = frozenset({"company.operation", "company.industry", "company.product"})
+
+
+def _has_affirmative_keyword(haystack: str, keyword: str) -> bool:
+    """Return True only when `keyword` appears in `haystack` without an immediate negation cue."""
+    if not keyword:
+        return False
+    lowered = haystack.lower()
+    needle = keyword.lower()
+    start = 0
+    while True:
+        idx = lowered.find(needle, start)
+        if idx < 0:
+            return False
+        window = lowered[max(0, idx - 40) : idx]
+        # Only check negation within the same clause (after the last sentence/clause boundary).
+        clause_prefix = re.split(r"[.;!?\n]", window)[-1]
+        if not _NEGATION_RE.search(clause_prefix):
+            return True
+        start = idx + len(needle)
 
 DIRECT_CONFIRMED_SIGNAL_TYPES = frozenset(
     {
@@ -125,9 +151,35 @@ class ServiceOpportunityAgent(BaseAgent):
                 continue
             if ev.get("signal_type") in NEUTRAL_SIGNAL_TYPES:
                 continue
-            haystack = f"{ev.get('signal', '')} {ev.get('raw_text', '')}".lower()
-            if any(kw in haystack for kw in keywords):
+            haystack = f"{ev.get('signal', '')} {ev.get('raw_text', '')}"
+            if any(_has_affirmative_keyword(haystack, kw) for kw in keywords):
                 matched_evs.append(ev)
+
+        # Consume validated, observed website claims from raw_data["evidence_claims"]
+        # (with exact source_url and negation filtering) so real crawled facts drive fit.
+        raw_claims = (company.get("raw_data") or {}).get("evidence_claims") or []
+        for claim in raw_claims:
+            if not isinstance(claim, dict):
+                continue
+            if claim.get("status") != "VERIFIED" or claim.get("basis") != "OBSERVED":
+                continue
+            if claim.get("field") not in _CLAIM_FIELDS_FOR_FIT:
+                continue
+            src_url = (claim.get("source_url") or "").strip()
+            if not src_url:
+                continue
+            excerpt_text = str(claim.get("excerpt") or "").strip()
+            claim_text = excerpt_text or str(claim.get("value") or "").strip()
+            if any(_has_affirmative_keyword(claim_text, kw) for kw in keywords):
+                matched_evs.append(
+                    {
+                        "service": code,
+                        "signal": claim.get("excerpt") or str(claim.get("value") or ""),
+                        "signal_type": "WEBSITE_CLAIM",
+                        "source_url": src_url,
+                        "raw_text": claim.get("excerpt") or "",
+                    }
+                )
 
         # Structural profile hints (still strictly derived from observed company attributes)
         profile_hits: list[str] = []

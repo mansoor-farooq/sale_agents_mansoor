@@ -175,6 +175,19 @@ class SearchEngineSource(BaseSource):
         "goodfirms.co",
     }
 
+    @staticmethod
+    def _select_balanced_queries(queries: list[str], limit: int) -> list[str]:
+        """Select up to `limit` queries evenly across the full list so later hubs and families run."""
+        if limit <= 0 or not queries:
+            return []
+        if len(queries) <= limit:
+            return list(queries)
+        if limit == 1:
+            return [queries[0]]
+        last_index = len(queries) - 1
+        indices = sorted({round(i * last_index / (limit - 1)) for i in range(limit)})
+        return [queries[i] for i in indices]
+
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
         queries = query_params.get("queries") or self.query_builder.discovery_queries(
             industry=query_params.get("industry"),
@@ -192,9 +205,15 @@ class SearchEngineSource(BaseSource):
         seen_domains: set[str] = set()
         list_pages: list[str] = []
 
-        # Keep the waterfall bounded while allowing each selected location to
-        # contribute at least one targeted query.
-        query_limit = min(10, max(3, len(query_params.get("cities") or []) + len(query_params.get("provinces") or [])))
+        # Keep the waterfall bounded while allowing each selected location/area to
+        # contribute without starving later hubs or keyword families.
+        location_count = (
+            len(query_params.get("cities") or [])
+            + len(query_params.get("provinces") or [])
+            + len(query_params.get("areas") or [])
+        )
+        requested_cap = int(query_params.get("max_queries") or 0)
+        query_limit = min(10, max(4, requested_cap or (location_count + 2)))
         async def search_query(query: str) -> list[dict[str, Any]]:
             return await self.search(
                 query,
@@ -208,7 +227,10 @@ class SearchEngineSource(BaseSource):
             async with semaphore:
                 return await search_query(query)
 
-        query_batch = queries[:query_limit]
+        query_batch = self._select_balanced_queries(queries, query_limit)
+        skipped_queries = [q for q in queries if q not in query_batch]
+        if skipped_queries:
+            query_params["_skipped_queries"] = skipped_queries
         query_results = await asyncio.gather(
             *(bounded_search(query) for query in query_batch),
             return_exceptions=True,

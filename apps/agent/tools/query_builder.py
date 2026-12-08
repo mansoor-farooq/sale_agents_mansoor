@@ -86,11 +86,19 @@ class QueryBuilder:
             for area_name in area_terms:
                 queries.append(f'"{ind_term}" companies "{area_name}" {city_context} {country_term}'.strip())
         elif city_terms:
+            # Round-robin: emit each city's main query first, then interleave all hubs
+            # across cities so no city or industrial hub (e.g. Landhi) is starved.
             for city_name in city_terms:
-                hubs = PAKISTAN_INDUSTRIAL_HUBS.get(city_name.lower(), []) if is_pakistan else []
                 queries.append(f'{ind_term} companies in "{city_name}" {country_term} contact website')
-                for hub in hubs[:2]:
-                    queries.append(f'{ind_term} "{hub}" "{city_name}" {country_term}')
+            city_hubs = [
+                (city_name, PAKISTAN_INDUSTRIAL_HUBS.get(city_name.lower(), []) if is_pakistan else [])
+                for city_name in city_terms
+            ]
+            max_hubs = max((len(h) for _, h in city_hubs), default=0)
+            for idx in range(max_hubs):
+                for city_name, hubs in city_hubs:
+                    if idx < len(hubs):
+                        queries.append(f'{ind_term} "{hubs[idx]}" "{city_name}" {country_term}')
         elif province_terms:
             for province in province_terms:
                 queries.append(f'{ind_term} companies in "{province}" {country_term} contact website')

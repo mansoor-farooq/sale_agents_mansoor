@@ -188,3 +188,30 @@ def test_scraper_extracts_structured_address_and_public_contacts():
 
     assert page.addresses == ["12 Main Road, Karachi, Pakistan"]
     assert "info@example.pk" in page.emails
+
+
+def test_query_builder_includes_landhi_and_all_karachi_hubs():
+    queries = QueryBuilder().discovery_queries(industry="FMCG", city="Karachi")
+    joined = " | ".join(queries)
+    assert "SITE Industrial Area" in joined
+    assert "Korangi Industrial Area" in joined
+    assert "Landhi" in joined
+    assert "Port Qasim" in joined
+
+
+def test_query_builder_interleaves_multiple_cities_round_robin():
+    queries = QueryBuilder().discovery_queries(industry="FMCG", cities=["Karachi", "Lahore"])
+    # Both cities get their main query before any city's hub queries consume the batch.
+    assert "Karachi" in queries[0]
+    assert "Lahore" in queries[1]
+
+
+def test_balanced_query_selection_keeps_tail_families_and_records_skipped():
+    from sources.layer_e_search import SearchEngineSource
+
+    queries = [f"q{i}" for i in range(10)]
+    selected = SearchEngineSource._select_balanced_queries(queries, 4)
+    assert len(selected) == 4
+    assert selected[0] == "q0"
+    assert selected[-1] == "q9"
+    assert len(set(selected)) == 4

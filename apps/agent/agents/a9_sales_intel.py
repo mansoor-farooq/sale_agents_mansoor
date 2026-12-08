@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from agents.base import BaseAgent
@@ -9,6 +10,20 @@ from models.lead import SalesIntelligence
 from tools.llm import LLMClient
 
 PITCH_NOT_GENERATED = "Pitch not generated: no language model reply. Review the evidence before outreach."
+_UNSUPPORTED_METRIC_RE = re.compile(
+    r"(?:\b\d+(?:\.\d+)?\s*%|\$\s*\d[\d,]*(?:\.\d+)?|\bPKR\s*\d[\d,]*(?:\.\d+)?|\bRs\.?\s*\d[\d,]*(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+
+
+def _has_ungrounded_metric(pitch: str, evidence_lines: list[str]) -> bool:
+    """Block LLM pitches that invent percentages or currency figures absent from evidence."""
+    evidence_blob = " ".join(evidence_lines).lower()
+    for match in _UNSUPPORTED_METRIC_RE.finditer(pitch):
+        token = re.sub(r"\s+", "", match.group(0).lower())
+        if token not in re.sub(r"\s+", "", evidence_blob):
+            return True
+    return False
 
 
 class SalesIntelligenceAgent(BaseAgent):
@@ -83,11 +98,17 @@ class SalesIntelligenceAgent(BaseAgent):
             f"Write a concise 2-sentence B2B opening pitch for {company_name} regarding {what_str}. "
             f"Use ONLY these observed facts: {'; '.join(evidence_lines[:4])}. Do not invent any metrics or facts."
         )
-        pitch = await self.llm.agenerate(
-            system_prompt="You are a factual B2B sales analyst. Cite only provided evidence. Never fabricate facts.",
-            user_prompt=pitch_prompt,
-            evidence_items=evidence_lines,
-        )
+        person_names = [str(dm["full_name"]).strip() for dm in dms if dm.get("full_name")]
+        pitch_kwargs: dict[str, Any] = {
+            "system_prompt": "You are a factual B2B sales analyst. Cite only provided evidence. Never fabricate facts.",
+            "user_prompt": pitch_prompt,
+            "evidence_items": evidence_lines,
+        }
+        if person_names and isinstance(self.llm, LLMClient):
+            pitch_kwargs["person_names"] = person_names
+        pitch = await self.llm.agenerate(**pitch_kwargs)
+        if pitch and _has_ungrounded_metric(pitch, evidence_lines):
+            pitch = None
 
         summary = f"{company_name}: {why_str}."
         return SalesIntelligence(

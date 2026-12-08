@@ -8,8 +8,10 @@ from agents.base import BaseAgent
 from models.company import EnrichedCompany, RawCompany
 from models.enums import AgentStage, JobStatus
 from models.evidence import EvidenceRecord
+from pydantic import ValidationError
 from sources.waterfall import SourceWaterfall
 from tools.cache_manager import CacheManager
+from tools.eligibility import IcpPolicy
 from tools.lead_quality import job_signals_enabled
 from tools.source_guard import build_source_registry
 
@@ -46,6 +48,13 @@ class CompanyResearchAgent(BaseAgent):
         # The job layer also writes company facts (warehouse, field sales), so filtering
         # its evidence is not enough: sales-only research must not run it at all.
         include_job_signals = include_job_signals and not sales_only
+        icp_policy: IcpPolicy | None = None
+        raw_icp_policy = state.get("icp_policy")
+        if raw_icp_policy:
+            try:
+                icp_policy = IcpPolicy.model_validate(raw_icp_policy)
+            except (ValidationError, TypeError, ValueError):
+                icp_policy = None
 
         enriched_list: list[dict[str, Any]] = []
         evidence_by_company: dict[str, list[dict[str, Any]]] = {}
@@ -69,6 +78,7 @@ class CompanyResearchAgent(BaseAgent):
                         active_source_codes=active_codes,
                         source_configs=source_configs,
                         include_job_signals=include_job_signals,
+                        icp_policy=icp_policy,
                     )
                     enriched_obj.last_researched_at = datetime.now(timezone.utc)
                 else:

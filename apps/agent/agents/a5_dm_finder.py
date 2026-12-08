@@ -8,11 +8,20 @@ from agents.base import BaseAgent
 from models.decision_maker import RawDecisionMaker
 from models.enums import AgentStage, JobStatus, PersonStatus, PhoneSource
 from tools.identity_matcher import normalize_name
+from tools.query_builder import QueryBuilder
+
+_DEFAULT_ROLES = (
+    "CEO|Chief Executive Officer|Managing Director|CFO|Chief Financial Officer|CTO|COO|"
+    "Head of IT|IT Manager|Finance Director|Supply Chain Director|Operations Manager|"
+    "Director|Founder|Owner|General Manager|Head of Sales|Sales Director"
+)
+_NAME_GROUP = r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})"
 
 ROLE_PATTERN = re.compile(
-    r"([A-Z][a-z]+\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s*(?:-|–|,|\(|is)\s*"
-    r"(CEO|Chief Executive Officer|Managing Director|CFO|Chief Financial Officer|CTO|COO|"
-    r"Head of IT|IT Manager|Finance Director|Supply Chain Director|Operations Manager)",
+    rf"{_NAME_GROUP}\s*(?:-|–|,|\(|\||\bis\b|\n+)\s*({_DEFAULT_ROLES})\b",
+)
+TITLE_FIRST_PATTERN = re.compile(
+    rf"\b({_DEFAULT_ROLES})\s*(?::|-|–|\|)\s*{_NAME_GROUP}\b",
 )
 
 
@@ -22,23 +31,30 @@ class DecisionMakerFinderAgent(BaseAgent):
     name = "dm_finder"
     stage = AgentStage.DM_FINDER
 
+    def __init__(self, search_source: Any = None, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.search_source = search_source
+
     @staticmethod
     def _extract_from_team_snippets(
         snippets: list[str],
         company_id: str | None,
         preferred_roles: list[str] | None = None,
+        source_type: str = "LAYER_G_WEBSITE",
     ) -> list[RawDecisionMaker]:
         found: list[RawDecisionMaker] = []
         seen_names: set[str] = set()
         custom_roles = [str(role).strip() for role in (preferred_roles or []) if str(role).strip()]
         role_pattern = ROLE_PATTERN
+        title_first_pattern = TITLE_FIRST_PATTERN
         if custom_roles:
             role_options = sorted(set(custom_roles), key=len, reverse=True)
+            roles_re = "(?i:" + "|".join(re.escape(role) for role in role_options) + ")"
             role_pattern = re.compile(
-                r"([A-Z][a-z]+\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s*(?:-|–|,|\(|is)\s*("
-                # Only the role is case-insensitive; the name must stay capitalised.
-                + "(?i:" + "|".join(re.escape(role) for role in role_options) + ")"
-                + r")\b",
+                rf"{_NAME_GROUP}\s*(?:-|–|,|\(|\||\bis\b|\n+)\s*({roles_re})\b",
+            )
+            title_first_pattern = re.compile(
+                rf"\b({roles_re})\s*(?::|-|–|\|)\s*{_NAME_GROUP}\b",
             )
         for entry in snippets:
             if "::" in entry:
@@ -48,9 +64,13 @@ class DecisionMakerFinderAgent(BaseAgent):
                 continue
             if not src_url:
                 continue
-            for match in role_pattern.finditer(text):
-                full_name = match.group(1).strip()
-                job_title = match.group(2).strip()
+            matches: list[tuple[str, str]] = [
+                (m.group(1).strip(), m.group(2).strip()) for m in role_pattern.finditer(text)
+            ]
+            matches.extend(
+                (m.group(2).strip(), m.group(1).strip()) for m in title_first_pattern.finditer(text)
+            )
+            for full_name, job_title in matches:
                 norm = normalize_name(full_name)
                 if not norm or norm in seen_names:
                     continue
@@ -63,13 +83,55 @@ class DecisionMakerFinderAgent(BaseAgent):
                         job_title=job_title,
                         person_status=PersonStatus.PROBABLE_MATCH,
                         source_url=src_url,
-                        source_type="LAYER_G_WEBSITE",
-                        source_reliability=0.90,
-                        confidence_score=0.80,
+                        source_type=source_type,
+                        source_reliability=0.90 if source_type == "LAYER_G_WEBSITE" else 0.78,
+                        confidence_score=0.80 if source_type == "LAYER_G_WEBSITE" else 0.68,
                         priority=len(found) + 1,
                     )
                 )
         return found
+
+    async def _active_dm_search(
+        self,
+        comp: dict[str, Any],
+        company_id: str | None,
+        preferred_roles: list[str] | None = None,
+    ) -> list[RawDecisionMaker]:
+        """Bounded active DM search using QueryBuilder.dm_search_queries (never scrapes LinkedIn)."""
+        name = (comp.get("name") or "").strip()
+        if not name:
+            return []
+        search = self.search_source
+        if search is None:
+            from sources.layer_e_search import SearchEngineSource
+
+            search = SearchEngineSource()
+        raw_queries = QueryBuilder().dm_search_queries(
+            company_name=name,
+            domain=comp.get("domain"),
+            country=comp.get("country"),
+        )
+        # Respect LinkedIn User Agreement: skip site:linkedin.com queries.
+        safe_queries = [q for q in raw_queries if "linkedin.com" not in q.lower()][:2]
+        snippets: list[str] = []
+        for q in safe_queries:
+            try:
+                hits = await search.search(q, num=5, country_code=comp.get("country"))
+            except Exception:
+                continue
+            for hit in hits or []:
+                link = (hit.get("link") or "").strip()
+                if not link or "linkedin.com" in link.lower():
+                    continue
+                text = f"{hit.get('title') or ''} | {hit.get('snippet') or ''}".strip()
+                if text:
+                    snippets.append(f"{link}::{text}")
+        return self._extract_from_team_snippets(
+            snippets,
+            company_id,
+            preferred_roles=preferred_roles,
+            source_type="LAYER_E_SEARCH",
+        )
 
     async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:
         companies = list(state.get("enriched_companies") or [])
@@ -135,6 +197,14 @@ class DecisionMakerFinderAgent(BaseAgent):
                         confidence_score=float(item.get("confidence") or 0.70),
                         priority=len(candidates) + 1,
                     )
+                )
+
+            # 3b. Bounded active DM search (opt-in via config.enable_active_dm_search)
+            # Only runs when no named DM was found from free website/chamber/B2B sources.
+            config = state.get("config") or {}
+            if not candidates and config.get("enable_active_dm_search"):
+                candidates.extend(
+                    await self._active_dm_search(comp, comp_id, preferred_roles=preferred_roles)
                 )
 
             # 4. Keep an official company route in state for outreach fallback, but do not
