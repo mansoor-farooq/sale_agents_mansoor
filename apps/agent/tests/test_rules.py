@@ -139,7 +139,9 @@ def test_rule6_evaluates_all_active_services_without_industry_lockin():
 
     opps = out["opportunities_by_company"]["alnoortextiles.pk"]
     services = {o["service"] for o in opps}
-    assert {"WMS", "FBR_INVOICING", "WEBSITE_DEV"}.issubset(services)
+    assert {"WMS", "FBR_INVOICING"}.issubset(services)
+    # An unobserved website is not evidence that the company needs one.
+    assert "WEBSITE_DEV" not in services
 
 
 def test_rule7_fallback_dm_and_honest_email_verification(monkeypatch):

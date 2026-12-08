@@ -73,6 +73,27 @@ export class LeadsService {
     }
   }
 
+  private assertEvidenceGate(lead: { scoringBreakdown: Prisma.JsonValue }): void {
+    if (process.env.EVIDENCE_GATE_MODE !== 'enforce') return;
+    const breakdown = lead.scoringBreakdown;
+    const shadow = breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown)
+      ? (breakdown as Record<string, unknown>)._evidenceShadow
+      : undefined;
+    const decision = shadow && typeof shadow === 'object'
+      ? (shadow as Record<string, unknown>).decision
+      : undefined;
+    const outcome = decision && typeof decision === 'object'
+      ? (decision as Record<string, unknown>).outcome
+      : undefined;
+    const expiresAt = decision && typeof decision === 'object'
+      ? (decision as Record<string, unknown>).expires_at
+      : undefined;
+    if (outcome !== 'ACCEPTED' || typeof expiresAt !== 'string' ||
+        !Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now()) {
+      throw new BadRequestException('Current accepted evidence decision is required');
+    }
+  }
+
   private ensureCanReadLead(user: AuthUser, lead: { assignedToId: string | null }): void {
     this.ensureCanAccessLeads(user);
     if (user.role === UserRole.SALES_REP && lead.assignedToId !== user.id) {
@@ -266,6 +287,7 @@ export class LeadsService {
           assignedTo: { select: { id: true, name: true, email: true } },
           approvedBy: { select: { id: true, name: true } },
           decisionMakers: {
+            where: { decisionMaker: { fullName: { not: null }, sourceUrl: { not: null } } },
             include: { decisionMaker: true },
             orderBy: { priority: 'asc' },
           },
@@ -309,6 +331,7 @@ export class LeadsService {
         assignedTo: { select: { id: true, name: true, email: true } },
         approvedBy: { select: { id: true, name: true } },
         decisionMakers: {
+          where: { decisionMaker: { fullName: { not: null }, sourceUrl: { not: null } } },
           include: { decisionMaker: true },
           orderBy: { priority: 'asc' },
         },
@@ -412,10 +435,25 @@ export class LeadsService {
 
     const lead = await this.prisma.lead.findFirst({
       where: { id, orgId: user.orgId },
+      include: {
+        company: true,
+        decisionMakers: { include: { decisionMaker: true } },
+      },
     });
 
     if (!lead) {
       throw new NotFoundException(`Lead ${id} not found`);
+    }
+
+    this.assertEvidenceGate(lead);
+    if (process.env.EVIDENCE_GATE_MODE === 'enforce') {
+      const suppressions = await this.prisma.suppressionEntry.findMany({
+        where: { orgId: user.orgId },
+        select: { entryType: true, value: true, reason: true },
+      });
+      if (matchSuppressionReasons(lead, suppressions).length > 0) {
+        throw new BadRequestException('Suppressed leads cannot be approved');
+      }
     }
 
     const previousStatus = lead.status;
@@ -599,6 +637,31 @@ export class LeadsService {
   async bulkApprove(user: AuthUser, dto: BulkApproveLeadsDto, meta?: RequestMeta) {
     this.ensureCanManageLeads(user);
 
+    if (process.env.EVIDENCE_GATE_MODE === 'enforce') {
+      const leads = await this.prisma.lead.findMany({
+        where: {
+          id: { in: dto.leadIds },
+          orgId: user.orgId,
+        },
+        include: {
+          company: true,
+          decisionMakers: { include: { decisionMaker: true } },
+        },
+      });
+      for (const lead of leads) {
+        this.assertEvidenceGate(lead);
+      }
+      const suppressions = await this.prisma.suppressionEntry.findMany({
+        where: { orgId: user.orgId },
+        select: { entryType: true, value: true, reason: true },
+      });
+      for (const lead of leads) {
+        if (matchSuppressionReasons(lead, suppressions).length > 0) {
+          throw new BadRequestException('Suppressed leads cannot be approved');
+        }
+      }
+    }
+
     const now = new Date();
     const result = await this.prisma.lead.updateMany({
       where: {
@@ -703,6 +766,7 @@ export class LeadsService {
           company: true,
           assignedTo: { select: { id: true, name: true, email: true } },
           decisionMakers: {
+            where: { decisionMaker: { fullName: { not: null }, sourceUrl: { not: null } } },
             include: { decisionMaker: true },
             orderBy: { priority: 'asc' },
           },
@@ -715,9 +779,11 @@ export class LeadsService {
       }),
     ]);
 
-    const leads = rawLeads.filter(
-      (l) => matchSuppressionReasons(l, suppressions).length === 0,
-    );
+    const leads = rawLeads.filter((l) => {
+      if (matchSuppressionReasons(l, suppressions).length > 0) return false;
+      this.assertEvidenceGate(l);
+      return true;
+    });
     const suppressedExcludedCount = rawLeads.length - leads.length;
 
     const format = query.format ?? 'xlsx';
@@ -763,6 +829,7 @@ export class LeadsService {
           company: true,
           assignedTo: { select: { id: true, name: true, email: true } },
           decisionMakers: {
+            where: { decisionMaker: { fullName: { not: null }, sourceUrl: { not: null } } },
             include: { decisionMaker: true },
             orderBy: { priority: 'asc' },
           },
@@ -775,9 +842,11 @@ export class LeadsService {
       }),
     ]);
 
-    const leads = rawLeads.filter(
-      (l) => matchSuppressionReasons(l, suppressions).length === 0,
-    );
+    const leads = rawLeads.filter((l) => {
+      if (matchSuppressionReasons(l, suppressions).length > 0) return false;
+      this.assertEvidenceGate(l);
+      return true;
+    });
     const suppressedExcludedCount = rawLeads.length - leads.length;
 
     const format = dto.format ?? 'xlsx';
@@ -922,7 +991,10 @@ export class LeadsService {
           },
         },
         evidences: { orderBy: { dateFound: 'desc' } },
-        decisionMakers: { include: { decisionMaker: true } },
+        decisionMakers: {
+          where: { decisionMaker: { fullName: { not: null }, sourceUrl: { not: null } } },
+          include: { decisionMaker: true },
+        },
       },
     });
     if (!lead) {
@@ -936,7 +1008,8 @@ export class LeadsService {
       e.expiresAt ? e.expiresAt.getTime() >= now : e.dateFound.getTime() >= staleCutoff,
     );
     const verifiedDms = lead.decisionMakers.filter(
-      (l) => l.decisionMaker.emailStatus === 'VERIFIED' || l.decisionMaker.emailStatus === 'LIKELY_VALID',
+      (l) => Boolean(l.decisionMaker.fullName) && Boolean(l.decisionMaker.sourceUrl) &&
+        (l.decisionMaker.emailStatus === 'VERIFIED' || l.decisionMaker.emailStatus === 'LIKELY_VALID'),
     );
 
     const rawBreakdown = (lead.scoringBreakdown ?? {}) as Record<string, number>;

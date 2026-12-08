@@ -47,9 +47,10 @@ export default function CompanyDetailPage() {
   const refreshMutation = useMutation({
     mutationFn: () => api.refreshCompany(id),
     onSuccess: () => {
-      setMsg('Refresh timestamp updated.');
+      setMsg('Research queued. The company profile will update when enrichment finishes.');
       void qc.invalidateQueries({ queryKey: ['company', id] });
     },
+    onError: (error: Error) => setMsg(`Research could not be queued: ${error.message}`),
   });
 
   const mergeMutation = useMutation({

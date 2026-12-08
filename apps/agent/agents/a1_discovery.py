@@ -62,7 +62,6 @@ class DiscoveryAgent(BaseAgent):
             "areas": config.get("areas") or [],
             "keywords": list(dict.fromkeys([
                 *as_terms(config.get("keywords")),
-                *as_terms(config.get("serviceKeywords")),
                 *([] if not include_job_signals else as_terms(config.get("buyingSignals"))),
             ])),
             "sales_only": sales_only,

@@ -6,12 +6,50 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { CampaignStatus, JobStatus, Prisma, UserRole } from '@prisma/client';
 import { AgentsGateway } from '../agents/agents.gateway';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCampaignDto, QueryCampaignsDto } from './dto/campaign.dto';
+
+const STANDARD_SALES_BUYING_SIGNALS = [
+  'TAX_REGISTRY',
+  'MANUAL_PROCESS',
+  'EXPANSION',
+  'IMPORT_EXPORT',
+  'NEW_BRANCH',
+  'WAREHOUSE_GROWTH',
+] as const;
+
+// The only targeting options a caller may set. Everything else is dropped, so a
+// request cannot reach the agent's internal switches. sourceLayers, buying
+// signals and the sales-only flags are set by the server below.
+const CLIENT_CONFIG_KEYS = [
+  'city',
+  'country',
+  'area',
+  'industry',
+  'province',
+  'provinces',
+  'cities',
+  'areas',
+  'locationScope',
+  'discoveryModes',
+  'service',
+  'serviceCodes',
+  'service_codes',
+  'service_focus',
+  'service_focuses',
+  'serviceKeywords',
+  'keywords',
+  'companySizes',
+  'businessTypes',
+  'maxCompanies',
+  'max_companies',
+  'limit',
+] as const;
 
 @Injectable()
 export class CampaignsService {
@@ -22,6 +60,43 @@ export class CampaignsService {
     private readonly auditService: AuditService,
     @Optional() private readonly agentsGateway?: AgentsGateway,
   ) {}
+
+  private async dispatchToAgent(campaign: {
+    id: string;
+    orgId: string;
+    mode: string;
+    config: Prisma.JsonValue;
+  }): Promise<{ ok: true; totalJobs: number } | { ok: false; reason: string }> {
+    const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
+    try {
+      const response = await fetch(`${agentUrl}/internal/campaigns/dispatch`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(process.env.INTERNAL_AGENT_SECRET
+            ? { 'x-internal-secret': process.env.INTERNAL_AGENT_SECRET.trim() }
+            : {}),
+        },
+        body: JSON.stringify({
+          campaignId: campaign.id,
+          orgId: campaign.orgId,
+          mode: campaign.mode,
+          config: campaign.config,
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!response.ok) {
+        return { ok: false, reason: `Agent service returned HTTP ${response.status}` };
+      }
+      const payload = (await response.json().catch(() => ({}))) as { totalJobs?: number };
+      return { ok: true, totalJobs: payload.totalJobs ?? 0 };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        reason: `Agent service unavailable (${err instanceof Error ? err.message : String(err)})`,
+      };
+    }
+  }
 
   private ensureNotReadOnly(user: AuthUser): void {
     if (user.role === UserRole.READ_ONLY) {
@@ -38,6 +113,7 @@ export class CampaignsService {
 
     const where: Prisma.CampaignWhereInput = {
       orgId: user.orgId,
+      deletedAt: null,
     };
     if (query.status) where.status = query.status;
     if (query.mode) where.mode = query.mode;
@@ -78,8 +154,12 @@ export class CampaignsService {
       : ['A', 'B', 'C', 'E', 'F', 'G'];
     // Sales Agent Team is a sales prospecting product. Keep job-board signals
     // out of customer campaigns even when a caller bypasses the web form.
+    const clientConfig = Object.fromEntries(
+      CLIENT_CONFIG_KEYS.filter((key) => rawConfig[key] !== undefined).map((key) => [key, rawConfig[key]]),
+    );
     const campaignConfig: Record<string, unknown> = {
-      ...rawConfig,
+      ...clientConfig,
+      buyingSignals: STANDARD_SALES_BUYING_SIGNALS,
       salesOnly: true,
       verifiedOnly: true,
       includeJobSignals: false,
@@ -138,45 +218,26 @@ export class CampaignsService {
     let agentDispatchWarning: string | null = null;
     let finalCampaign = campaign;
 
-    const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
-    try {
-      const response = await fetch(`${agentUrl}/internal/campaigns/dispatch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          campaignId: campaign.id,
-          orgId: user.orgId,
-          mode: campaign.mode,
-          config: campaign.config,
-        }),
-        signal: AbortSignal.timeout(3000),
+    const dispatch = await this.dispatchToAgent(campaign);
+    if (dispatch.ok) {
+      finalCampaign = await this.prisma.campaign.update({
+        where: { id: campaign.id },
+        data: {
+          status: CampaignStatus.RUNNING,
+          startedAt: new Date(),
+        },
       });
-
-      if (response.ok) {
-        const dispatchPayload = (await response.json().catch(() => ({}))) as {
-          totalJobs?: number;
-        };
-        finalCampaign = await this.prisma.campaign.update({
-          where: { id: campaign.id },
-          data: {
-            status: CampaignStatus.RUNNING,
-            startedAt: new Date(),
-          },
-        });
-        batch = await this.prisma.agentJobBatch.create({
-          data: {
-            orgId: user.orgId,
-            campaignId: campaign.id,
-            status: JobStatus.RUNNING,
-            totalJobs: dispatchPayload.totalJobs ?? 0,
-            startedAt: new Date(),
-          },
-        });
-      } else {
-        agentDispatchWarning = `Agent service returned HTTP ${response.status}; campaign saved as PENDING.`;
-      }
-    } catch (err: unknown) {
-      agentDispatchWarning = `Agent service unavailable (${err instanceof Error ? err.message : String(err)}); campaign saved as PENDING.`;
+      batch = await this.prisma.agentJobBatch.create({
+        data: {
+          orgId: user.orgId,
+          campaignId: campaign.id,
+          status: JobStatus.RUNNING,
+          totalJobs: dispatch.totalJobs,
+          startedAt: new Date(),
+        },
+      });
+    } else {
+      agentDispatchWarning = `${dispatch.reason}; campaign saved as PENDING.`;
       this.logger.warn(agentDispatchWarning);
     }
 
@@ -220,7 +281,7 @@ export class CampaignsService {
     this.ensureNotReadOnly(user);
 
     const campaign = await this.prisma.campaign.findFirst({
-      where: { id, orgId: user.orgId },
+      where: { id, orgId: user.orgId, deletedAt: null },
       include: {
         createdBy: { select: { id: true, name: true, email: true } },
         jobBatches: {
@@ -306,6 +367,7 @@ export class CampaignsService {
 
     return {
       ...campaign,
+      runSummary: await this.latestRunSummary(user.orgId, id),
       discoveredCompanies: Array.from(companyMap.values()),
       sourcesUsed: Array.from(sourceCounts.entries()).map(([sourceCode, count]) => ({
         sourceCode,
@@ -314,11 +376,21 @@ export class CampaignsService {
     };
   }
 
+  private async latestRunSummary(orgId: string, campaignId: string) {
+    const job = await this.prisma.agentJob.findFirst({
+      where: { orgId, batch: { campaignId }, status: { in: [JobStatus.COMPLETED, JobStatus.FAILED] } },
+      orderBy: { updatedAt: 'desc' },
+      select: { stageResults: true },
+    });
+    const results = job?.stageResults as Prisma.JsonObject | null | undefined;
+    return results?.run_summary ?? null;
+  }
+
   async getProgress(user: AuthUser, id: string) {
     this.ensureNotReadOnly(user);
 
     const campaign = await this.prisma.campaign.findFirst({
-      where: { id, orgId: user.orgId },
+      where: { id, orgId: user.orgId, deletedAt: null },
       include: {
         jobBatches: {
           orderBy: { createdAt: 'desc' },
@@ -365,7 +437,7 @@ export class CampaignsService {
     this.ensureNotReadOnly(user);
 
     const campaign = await this.prisma.campaign.findFirst({
-      where: { id, orgId: user.orgId },
+      where: { id, orgId: user.orgId, deletedAt: null },
     });
 
     if (!campaign) {
@@ -430,8 +502,14 @@ export class CampaignsService {
     );
   }
 
-  resume(user: AuthUser, id: string, meta?: { ipAddress?: string | null; userAgent?: string | null }) {
-    return this.transitionStatus(
+  async resume(user: AuthUser, id: string, meta?: { ipAddress?: string | null; userAgent?: string | null }) {
+    this.ensureNotReadOnly(user);
+    const previous = await this.prisma.campaign.findFirst({
+      where: { id, orgId: user.orgId, deletedAt: null },
+      select: { status: true },
+    });
+    // The status must read RUNNING before dispatch, or the new run halts itself.
+    const updated = await this.transitionStatus(
       user,
       id,
       CampaignStatus.RUNNING,
@@ -439,6 +517,15 @@ export class CampaignsService {
       'CAMPAIGN_RESUMED',
       meta,
     );
+    const dispatch = await this.dispatchToAgent(updated);
+    if (!dispatch.ok) {
+      await this.prisma.campaign.update({
+        where: { id },
+        data: { status: previous?.status ?? CampaignStatus.PAUSED },
+      });
+      throw new ServiceUnavailableException(`Campaign was not resumed. ${dispatch.reason}.`);
+    }
+    return updated;
   }
 
   cancel(user: AuthUser, id: string, meta?: { ipAddress?: string | null; userAgent?: string | null }) {
@@ -459,27 +546,92 @@ export class CampaignsService {
   ) {
     this.ensureNotReadOnly(user);
 
+    if (user.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Only the Company Admin can delete campaigns');
+    }
+
     const existing = await this.prisma.campaign.findFirst({
-      where: { id, orgId: user.orgId },
+      where: { id, orgId: user.orgId, deletedAt: null },
     });
 
     if (!existing) {
       throw new NotFoundException(`Campaign ${id} not found`);
     }
 
-    await this.prisma.campaign.delete({ where: { id } });
+    const deletedAt = new Date();
+    const updated = await this.prisma.campaign.update({
+      where: { id },
+      data: {
+        deletedAt,
+        deletedById: user.id,
+        ...(([CampaignStatus.PENDING, CampaignStatus.RUNNING, CampaignStatus.PAUSED] as CampaignStatus[]).includes(existing.status)
+          ? { status: CampaignStatus.CANCELLED, completedAt: deletedAt }
+          : {}),
+      },
+    });
 
     await this.auditService.log({
       orgId: user.orgId,
       userId: user.id,
-      action: 'CAMPAIGN_DELETED',
+      action: 'CAMPAIGN_SOFT_DELETED',
       entityType: 'Campaign',
       entityId: id,
       previousValue: { name: existing.name, status: existing.status },
+      newValue: { status: updated.status, deletedAt: updated.deletedAt },
       ipAddress: meta?.ipAddress,
       userAgent: meta?.userAgent,
     });
 
-    return { deleted: true, id };
+    return { deleted: true, id, deletedAt: updated.deletedAt };
+  }
+
+  async bulkRemove(
+    user: AuthUser,
+    ids: string[],
+    meta?: { ipAddress?: string | null; userAgent?: string | null },
+  ) {
+    this.ensureNotReadOnly(user);
+
+    if (user.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Only the Company Admin can delete campaigns');
+    }
+
+    const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueIds.length === 0) throw new BadRequestException('Select at least one campaign');
+    if (uniqueIds.length > 100) throw new BadRequestException('You can delete at most 100 campaigns at once');
+
+    const deletedAt = new Date();
+    const existing = await this.prisma.campaign.findMany({
+      where: { orgId: user.orgId, id: { in: uniqueIds }, deletedAt: null },
+      select: { id: true, status: true },
+    });
+    await this.prisma.$transaction(
+      existing.map((campaign) => this.prisma.campaign.update({
+        where: { id: campaign.id },
+        data: {
+          deletedAt,
+          deletedById: user.id,
+          ...([CampaignStatus.PENDING, CampaignStatus.RUNNING, CampaignStatus.PAUSED] as CampaignStatus[]).includes(campaign.status)
+            ? { status: CampaignStatus.CANCELLED, completedAt: deletedAt }
+            : {},
+        },
+      })),
+    );
+    const deletedCount = existing.length;
+
+    if (deletedCount > 0) {
+      await this.auditService.log({
+        orgId: user.orgId,
+        userId: user.id,
+        action: 'CAMPAIGNS_SOFT_DELETED',
+        entityType: 'Campaign',
+        entityId: uniqueIds[0],
+        newValue: { ids: existing.map((campaign) => campaign.id), deleted: deletedCount, deletedAt },
+        ipAddress: meta?.ipAddress,
+        userAgent: meta?.userAgent,
+      });
+    }
+
+    return { deleted: deletedCount, ids: existing.map((campaign) => campaign.id) };
   }
 }

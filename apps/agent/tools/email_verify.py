@@ -12,6 +12,7 @@ from config import settings
 from models.enums import EmailStatus
 from tools.cache_manager import CacheManager
 from tools.rate_limiter import RateLimiter
+from tools.run_context import ProviderStatus, describe_exception, record_call, status_from_exception
 
 logger = structlog.get_logger()
 
@@ -97,13 +98,15 @@ async def verify_email(
                         "checked_at": now_iso,
                     }
                     cache_mgr.set("email_verification", normalized, result)
+                    record_call("zerobounce", "email_verification", ProviderStatus.OK)
                     return result
             except Exception as exc:
+                record_call("zerobounce", "email_verification", status_from_exception(exc))
                 logger.warning(
                     "zerobounce_verification_failed",
                     email=normalized,
                     key_index=idx,
-                    error=str(exc),
+                    error=describe_exception(exc),
                 )
 
     domain = normalized.split("@", 1)[1]

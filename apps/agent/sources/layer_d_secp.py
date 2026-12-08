@@ -2,12 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
-
 from models.company import EnrichedCompany, RawCompany
 from models.evidence import BusinessSignal
 from sources.base import BaseSource
-from tools.identity_matcher import normalize_name
 
 SECP_SEARCH_URL = "https://eservices.secp.gov.pk/eServices/NameSearch"
 
@@ -21,27 +18,12 @@ class SECPRegistrySource(BaseSource):
     reliability = 0.90
 
     async def validate_company(self, name: str, secp_id: str | None = None) -> dict[str, Any] | None:
-        cache_key = (secp_id or normalize_name(name)).lower()
-        if not cache_key:
-            return None
-        cached = self.cache.get("fbr_atl", f"secp:{cache_key}")
-        if cached is not None:
-            return cached
+        """Live SECP lookup is off: we have no parser for a verifiable result row.
 
-        await self.rate_limiter.acquire("secp", 15)
-        try:
-            async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
-                resp = await client.get(SECP_SEARCH_URL, params={"CompanyName": name})
-                if resp.status_code == 200 and normalize_name(name) in resp.text.lower():
-                    result = {
-                        "registered": True,
-                        "secp_id": secp_id,
-                        "source_url": str(resp.url),
-                    }
-                    self.cache.set("fbr_atl", f"secp:{cache_key}", result)
-                    return result
-        except Exception as exc:
-            self.logger.debug("secp_lookup_unavailable", name=name, error=str(exc))
+        A search page echoing the company name is not an incorporation record.
+        Returning None means "not checked". Old cache entries are ignored.
+        """
+        self.logger.info("registry_lookup_not_verifiable", registry="SECP", company=name)
         return None
 
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:

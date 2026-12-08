@@ -3,10 +3,14 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from pydantic import ValidationError
+
 from agents.base import BaseAgent
 from models.enums import AgentStage, EmailStatus, JobStatus, LeadCategory, LeadStatus, NeedStatus
 from models.lead import ScoredLead, ScoringBreakdown, ServiceOpportunity
 from tools.db import DEFAULT_SCORING_CONFIG
+from tools.eligibility import IcpPolicy
+from tools.evidence_shadow import build_shadow_decision
 
 DIMENSION_KEYS = (
     "serviceRelevance",
@@ -70,6 +74,37 @@ class LeadScoringAgent(BaseAgent):
     name = "scoring"
     stage = AgentStage.LEAD_SCORING
 
+    @staticmethod
+    def _freshness_from_evidences(evidences: list[dict[str, Any]]) -> float:
+        """Compute freshness from actual source/observed dates, never crawl timestamp."""
+        now = datetime.now(timezone.utc)
+        freshest_days: int | None = None
+        for ev in evidences:
+            raw_date = ev.get("observed_at") or ev.get("published_at") or ev.get("source_date")
+            if not raw_date:
+                continue
+            dt: datetime | None = None
+            if isinstance(raw_date, datetime):
+                dt = raw_date if raw_date.tzinfo else raw_date.replace(tzinfo=timezone.utc)
+            elif isinstance(raw_date, str):
+                try:
+                    parsed = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+                    dt = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+                except ValueError:
+                    dt = None
+            if dt is None or dt > now:
+                continue
+            age_days = (now - dt).days
+            if freshest_days is None or age_days < freshest_days:
+                freshest_days = age_days
+        if freshest_days is None:
+            return 40.0
+        if freshest_days <= 90:
+            return 95.0
+        if freshest_days <= 180:
+            return 75.0
+        return 40.0
+
     def _score_company(
         self,
         company: dict[str, Any],
@@ -127,7 +162,7 @@ class LeadScoringAgent(BaseAgent):
         avg_rel = sum(reliabilities) / len(reliabilities) if reliabilities else 0.55
         data_confidence = min(100.0, avg_rel * 100.0)
 
-        freshness = 95.0 if company.get("last_researched_at") else 70.0
+        freshness = self._freshness_from_evidences(evidences)
 
         dims = {
             "serviceRelevance": round(service_relevance, 2),
@@ -156,6 +191,14 @@ class LeadScoringAgent(BaseAgent):
         dm_by_comp = dict(state.get("decision_makers_by_company") or {})
         evs_by_comp = dict(state.get("evidences_by_company") or {})
         scoring_cfg = state.get("scoring_config") or DEFAULT_SCORING_CONFIG
+
+        icp_policy = None
+        raw_icp_policy = state.get("icp_policy")
+        if raw_icp_policy:
+            try:
+                icp_policy = IcpPolicy.model_validate(raw_icp_policy)
+            except (ValidationError, TypeError, ValueError):
+                icp_policy = None
 
         weights = resolve_8d_weights(scoring_cfg.get("weights"))
         thresholds = scoring_cfg.get("thresholds") or DEFAULT_SCORING_CONFIG["thresholds"]
@@ -200,7 +243,9 @@ class LeadScoringAgent(BaseAgent):
                 lead_category=breakdown.category,
                 scoring_breakdown=breakdown,
                 status=status,
-                metadata={"_company_key": key, "reviewReasons": review_reasons},
+                metadata={"_company_key": key, "reviewReasons": review_reasons,
+                          "evidenceShadow": build_shadow_decision(
+                              comp, org_id=org_id, policy=icp_policy)},
             )
             scored_leads.append(lead.model_dump(mode="json"))
 

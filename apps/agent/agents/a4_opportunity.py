@@ -18,6 +18,9 @@ DIRECT_CONFIRMED_SIGNAL_TYPES = frozenset(
     }
 )
 
+# Neutral "we looked" records. Their wording must not match service keywords.
+NEUTRAL_SIGNAL_TYPES = frozenset({"WEBSITE_ANALYSIS", "DIRECTORY_LISTING"})
+
 DEFAULT_SERVICE_CATALOG: list[dict[str, Any]] = [
     {
         "code": "FBR_INVOICING",
@@ -120,6 +123,8 @@ class ServiceOpportunityAgent(BaseAgent):
             if ev.get("service") == code:
                 matched_evs.append(ev)
                 continue
+            if ev.get("signal_type") in NEUTRAL_SIGNAL_TYPES:
+                continue
             haystack = f"{ev.get('signal', '')} {ev.get('raw_text', '')}".lower()
             if any(kw in haystack for kw in keywords):
                 matched_evs.append(ev)
@@ -128,11 +133,7 @@ class ServiceOpportunityAgent(BaseAgent):
         profile_hits: list[str] = []
         if code == "FBR_INVOICING" and company.get("is_sales_tax_registered"):
             profile_hits.append("Sales tax / FBR ATL active")
-        if code == "ECOMMERCE" and not company.get("website_has_ecommerce"):
-            if company.get("has_facebook_business") or company.get("has_whatsapp_business"):
-                profile_hits.append("Active social/WhatsApp channels without online checkout")
-        if code == "WEBSITE_DEV" and not company.get("has_website"):
-            profile_hits.append("No corporate website observed")
+        # No hints from what we did not see: an unobserved website or checkout is not a gap.
         if code == "WMS" and company.get("has_warehouse"):
             profile_hits.append("Warehouse operations observed")
         if code == "ORDER_BOOKING" and (company.get("has_field_sales_team") or company.get("has_distributor_network")):

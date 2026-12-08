@@ -290,6 +290,7 @@ export class WaterfallsService {
     let totalCreditsUsed = 0;
     let winningSourceCode: string | null = null;
     let runStatus = 'COMPLETED';
+    const chargedBudgetIds = new Set<string>();
     const logsToCreate: Array<{
       orgId: string;
       companyId: string;
@@ -417,12 +418,24 @@ export class WaterfallsService {
         }
 
         const hit = currentQuality !== 'EMPTY' || (src?.reliabilityScore ?? 0.7) >= 0.8;
-        const resultQuality = hit ? 'VERIFIED' : 'UNVERIFIED';
+        const resultQuality = isDryRun
+          ? hit
+            ? 'PREVIEW'
+            : 'UNVERIFIED'
+          : hit
+            ? 'SIMULATED'
+            : 'UNVERIFIED';
         const charged = isDryRun ? 0 : hit ? stepCost : 0;
         totalCreditsUsed += charged;
         if (!isDryRun && charged > 0) {
-          if (provBudget) provBudget.usedCredits += charged;
-          if (orgBudget) orgBudget.usedCredits += charged;
+          if (provBudget) {
+            provBudget.usedCredits += charged;
+            chargedBudgetIds.add(provBudget.id);
+          }
+          if (orgBudget) {
+            orgBudget.usedCredits += charged;
+            chargedBudgetIds.add(orgBudget.id);
+          }
         }
 
         logsToCreate.push({
@@ -469,6 +482,7 @@ export class WaterfallsService {
 
     if (!isDryRun && totalCreditsUsed > 0) {
       for (const [, b] of budgetMap) {
+        if (!chargedBudgetIds.has(b.id)) continue;
         await this.prisma.providerBudget.update({
           where: { id: b.id },
           data: { usedCredits: b.usedCredits, usedCallsToday: { increment: 1 } },

@@ -21,7 +21,10 @@ from agents.base import BaseAgent
 from config import settings
 from models.enums import AgentStage, JobStatus, LeadCategory
 from orchestrator.state import AgentState
-from tools.db import DatabaseClient
+from tools.db import DatabaseClient, DatabaseError
+from tools.run_context import merge_ledgers, run_scope
+from tools.run_outcome import RunOutcome, decide_run_outcome
+from tools.source_guard import unavailable_source_registry
 
 logger = structlog.get_logger()
 
@@ -77,8 +80,10 @@ def _ensure_org_context(state: AgentState, db: DatabaseClient) -> dict[str, Any]
         if svcs:
             updates["service_configs"] = svcs
     if org_id and not state.get("source_configs"):
-        srcs = db.get_active_source_configs(org_id)
-        if srcs:
+        srcs = db.get_source_configs(org_id)
+        if srcs is None:
+            updates["source_configs"] = unavailable_source_registry()
+        elif srcs:
             updates["source_configs"] = srcs
     if org_id and not state.get("scoring_config"):
         updates["scoring_config"] = db.get_scoring_config(org_id)
@@ -89,6 +94,41 @@ def _ensure_org_context(state: AgentState, db: DatabaseClient) -> dict[str, Any]
     return updates
 
 
+def _database_failure(agent: BaseAgent, state: AgentState, exc: DatabaseError) -> dict[str, Any]:
+    errors = list(state.get("errors") or [])
+    errors.append(
+        {
+            "agent": agent.name,
+            "stage": agent.stage.value,
+            "error": str(exc),
+            "status": JobStatus.FAILED_REVIEW_REQUIRED.value,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    return {
+        "current_stage": agent.stage.value,
+        "status": JobStatus.FAILED_REVIEW_REQUIRED.value,
+        "errors": errors,
+        "should_fail": True,
+        "failed_review_required": True,
+    }
+
+
+def _halt_status(db: DatabaseClient, campaign_id: str | None) -> str | None:
+    """PAUSED or CANCELLED when a person asked the run to stop."""
+    if not campaign_id:
+        return None
+    try:
+        live = db.get_campaign_status(campaign_id)
+    except DatabaseError:
+        return None
+    return live if live in ("PAUSED", "CANCELLED") else None
+
+
+def _target_total(config: dict[str, Any]) -> int:
+    return int(config.get("maxCompanies") or config.get("max_companies") or config.get("limit") or 0)
+
+
 async def _run_agent_node(agent: BaseAgent, state: AgentState) -> dict[str, Any]:
     db = DatabaseClient()
     if state.get("campaign_halted"):
@@ -96,8 +136,8 @@ async def _run_agent_node(agent: BaseAgent, state: AgentState) -> dict[str, Any]
 
     campaign_id = state.get("campaign_id")
     if campaign_id and not (state.get("config") or {}).get("skip_db_persist"):
-        live_status = db.get_campaign_status(campaign_id)
-        if live_status in ("PAUSED", "CANCELLED"):
+        live_status = _halt_status(db, campaign_id)
+        if live_status:
             logger.info("campaign_halted_cooperatively", campaign_id=campaign_id, status=live_status)
             return {
                 "current_stage": agent.stage.value,
@@ -106,29 +146,34 @@ async def _run_agent_node(agent: BaseAgent, state: AgentState) -> dict[str, Any]
                 "campaign_halted": True,
             }
 
-    context_updates = _ensure_org_context(state, db)
+    try:
+        context_updates = _ensure_org_context(state, db)
+    except DatabaseError as exc:
+        return _database_failure(agent, state, exc)
     merged_state: dict[str, Any] = {**state, **context_updates}
 
     config = merged_state.get("config") or {}
     if config.get("retry_delay_seconds") is not None:
         agent.retry_delay_seconds = float(config["retry_delay_seconds"])
 
-    # Support deterministic stage failure injection for testing Rule 3 retries
-    if config.get("fail_at_stage") == agent.name:
-        original_aexecute = agent._aexecute
+    with run_scope(merged_state.get("org_id")) as calls:
+        # Support deterministic stage failure injection for testing Rule 3 retries
+        if config.get("fail_at_stage") == agent.name:
+            original_aexecute = agent._aexecute
 
-        async def _failing_execute(_state: dict[str, Any]) -> dict[str, Any]:
-            raise RuntimeError(f"Simulated transient failure at stage {agent.name}")
+            async def _failing_execute(_state: dict[str, Any]) -> dict[str, Any]:
+                raise RuntimeError(f"Simulated transient failure at stage {agent.name}")
 
-        agent._aexecute = _failing_execute  # type: ignore[method-assign]
-        try:
+            agent._aexecute = _failing_execute  # type: ignore[method-assign]
+            try:
+                result = await agent.arun(merged_state)
+            finally:
+                agent._aexecute = original_aexecute  # type: ignore[method-assign]
+        else:
             result = await agent.arun(merged_state)
-        finally:
-            agent._aexecute = original_aexecute  # type: ignore[method-assign]
-    else:
-        result = await agent.arun(merged_state)
 
     combined = {**context_updates, **result}
+    combined["provider_calls"] = merge_ledgers(merged_state.get("provider_calls") or {}, calls)
     if result.get("should_fail"):
         combined["current_stage"] = agent.stage.value
 
@@ -137,23 +182,21 @@ async def _run_agent_node(agent: BaseAgent, state: AgentState) -> dict[str, Any]
         enriched_companies = list(combined.get("enriched_companies") or merged_state.get("enriched_companies") or [])
         scored_leads = list(combined.get("scored_leads") or merged_state.get("scored_leads") or [])
         errors = list(combined.get("errors") or merged_state.get("errors") or [])
-        db.update_campaign_counts(
-            campaign_id=campaign_id,
-            discovered=len(raw_companies),
-            researched=len(enriched_companies),
-            qualified=len(scored_leads),
-            failed=len(errors),
-        )
-        if agent.name == "discovery":
-            db.update_job_batch_total(combined.get("batch_id") or merged_state.get("batch_id"), len(raw_companies))
+        try:
+            db.update_campaign_counts(
+                campaign_id=campaign_id,
+                discovered=len(raw_companies),
+                researched=len(enriched_companies),
+                qualified=len(scored_leads),
+                failed=len(errors),
+            )
+            if agent.name == "discovery":
+                db.update_job_batch_total(combined.get("batch_id") or merged_state.get("batch_id"), len(raw_companies))
+        except DatabaseError as exc:
+            # Live counters only; the final save reports what was really stored.
+            logger.warning("progress_counts_not_saved", campaign_id=campaign_id, error=str(exc))
 
-    progress_config = merged_state.get("config") or {}
-    target_total = int(
-        progress_config.get("maxCompanies")
-        or progress_config.get("max_companies")
-        or progress_config.get("limit")
-        or 0
-    )
+    target_total = _target_total(merged_state.get("config") or {})
 
     await publish_progress_event(
         merged_state.get("campaign_id"),
@@ -224,6 +267,19 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
 
     persisted_company_ids: dict[str, str] = {}
     persisted_lead_ids: list[str] = []
+    save_failures = 0
+
+    def note_save_failure(what: str, exc: DatabaseError) -> None:
+        nonlocal save_failures
+        save_failures += 1
+        errors.append(
+            {
+                "stage": AgentStage.COMPLETED.value,
+                "error": f"Could not save {what}: {exc}",
+                "status": JobStatus.FAILED_REVIEW_REQUIRED.value,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
     if org_id and not (state.get("config") or {}).get("skip_db_persist"):
         comp_by_key = {
@@ -231,7 +287,11 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
             for c in enriched_companies
         }
         for key, comp in comp_by_key.items():
-            cid = db.upsert_company(org_id, comp)
+            try:
+                cid = db.upsert_company(org_id, comp)
+            except DatabaseError as exc:
+                note_save_failure(f"company {comp.get('name')}", exc)
+                continue
             if cid:
                 persisted_company_ids[key] = cid
 
@@ -240,46 +300,77 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
             cid = persisted_company_ids.get(key)
             if not cid:
                 continue
-            lead_id = db.persist_lead_bundle(
-                org_id=org_id,
-                campaign_id=campaign_id,
-                company_id=cid,
-                lead=lead,
-                sales_intel=intel_by_comp.get(key, {}),
-                decision_makers=dm_by_comp.get(key, []),
-                evidences=evs_by_comp.get(key, []),
-            )
+            try:
+                lead_id = db.persist_lead_bundle(
+                    org_id=org_id,
+                    campaign_id=campaign_id,
+                    company_id=cid,
+                    lead=lead,
+                    sales_intel=intel_by_comp.get(key, {}),
+                    decision_makers=dm_by_comp.get(key, []),
+                    evidences=evs_by_comp.get(key, []),
+                )
+            except DatabaseError as exc:
+                note_save_failure(f"lead for {key}", exc)
+                continue
             if lead_id:
                 persisted_lead_ids.append(lead_id)
 
-        if batch_id:
-            db.upsert_agent_job(
-                org_id=org_id,
-                batch_id=batch_id,
-                company_id=next(iter(persisted_company_ids.values()), None),
-                current_stage=AgentStage.COMPLETED,
-                status=JobStatus.COMPLETED,
-                retry_count=0,
-                stage_results=stage_results,
-                error_log=errors,
-                job_id=state.get("job_id"),
-            )
+    persisting = bool(org_id) and not (state.get("config") or {}).get("skip_db_persist")
+    providers = dict(state.get("provider_calls") or {})
+    # Without persistence (tests, smoke runs) the scored leads are the result.
+    outcome = decide_run_outcome(
+        providers=providers,
+        saved_leads=len(persisted_lead_ids) if persisting else len(scored_leads),
+        save_failures=save_failures,
+    )
+    run_summary = {
+        "outcome": outcome.value,
+        "requested": _target_total(state.get("config") or {}),
+        "discovered": len(state.get("raw_companies") or []),
+        "savedLeads": len(persisted_lead_ids),
+        "saveFailures": save_failures,
+        "providerProblems": {
+            name: entry["lastFailure"] for name, entry in providers.items() if entry["failed"]
+        },
+    }
+    stage_results["run_summary"] = run_summary
+    final_status = "FAILED" if outcome is RunOutcome.FAILED else "COMPLETED"
 
+    if persisting:
         qualified_count = sum(
             1
             for l in scored_leads
             if l.get("lead_category") in (LeadCategory.HOT.value, LeadCategory.STRONG.value)
         )
-        if campaign_id:
-            db.update_campaign_counts(
-                campaign_id=campaign_id,
-                discovered=len(state.get("raw_companies") or []),
-                researched=len(enriched_companies),
-                qualified=qualified_count,
-                failed=len(errors),
-                status="COMPLETED",
-                batch_id=batch_id,
-            )
+        try:
+            if batch_id:
+                db.upsert_agent_job(
+                    org_id=org_id,
+                    batch_id=batch_id,
+                    company_id=next(iter(persisted_company_ids.values()), None),
+                    current_stage=AgentStage.COMPLETED,
+                    status=JobStatus(final_status),
+                    retry_count=0,
+                    stage_results=stage_results,
+                    error_log=errors,
+                    job_id=state.get("job_id"),
+                )
+            if campaign_id:
+                db.update_campaign_counts(
+                    campaign_id=campaign_id,
+                    discovered=len(state.get("raw_companies") or []),
+                    researched=len(enriched_companies),
+                    qualified=qualified_count,
+                    failed=len(errors),
+                    status=final_status,
+                    batch_id=batch_id,
+                )
+        except DatabaseError as exc:
+            note_save_failure("the run result", exc)
+            final_status = "FAILED"
+            run_summary["outcome"] = RunOutcome.FAILED.value
+        final_status = _halt_status(db, campaign_id) or final_status
 
     stage_results["save_result"] = {
         "stage": AgentStage.COMPLETED.value,
@@ -293,7 +384,8 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
         campaign_id,
         "campaign:completed",
         {
-            "status": "COMPLETED",
+            "status": final_status,
+            "runSummary": run_summary,
             "totalDiscovered": len(state.get("raw_companies") or []),
             "totalResearched": len(enriched_companies),
             "totalQualified": len(scored_leads),
@@ -304,7 +396,8 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
 
     return {
         "current_stage": AgentStage.COMPLETED.value,
-        "status": JobStatus.COMPLETED.value,
+        "status": JobStatus.FAILED.value if final_status == "FAILED" else JobStatus.COMPLETED.value,
+        "run_summary": run_summary,
         "persisted_company_ids": persisted_company_ids,
         "persisted_lead_ids": persisted_lead_ids,
         "stage_results": stage_results,
@@ -352,27 +445,30 @@ async def handle_failure_node(state: AgentState) -> dict[str, Any]:
             stage_enum = AgentStage(current_stage)
         except ValueError:
             stage_enum = AgentStage.DISCOVERY
-        db.upsert_agent_job(
-            org_id=org_id,
-            batch_id=batch_id,
-            company_id=None,
-            current_stage=stage_enum,
-            status=JobStatus.FAILED_REVIEW_REQUIRED,
-            retry_count=3,
-            stage_results=stage_results,
-            error_log=errors,
-            job_id=state.get("job_id"),
-        )
-        if campaign_id:
-            db.update_campaign_counts(
-                campaign_id=campaign_id,
-                discovered=len(state.get("raw_companies") or []),
-                researched=len(state.get("enriched_companies") or []),
-                qualified=len(state.get("scored_leads") or []),
-                failed=max(1, len(errors)),
-                status="FAILED",
+        try:
+            db.upsert_agent_job(
+                org_id=org_id,
                 batch_id=batch_id,
+                company_id=None,
+                current_stage=stage_enum,
+                status=JobStatus.FAILED_REVIEW_REQUIRED,
+                retry_count=3,
+                stage_results=stage_results,
+                error_log=errors,
+                job_id=state.get("job_id"),
             )
+            if campaign_id:
+                db.update_campaign_counts(
+                    campaign_id=campaign_id,
+                    discovered=len(state.get("raw_companies") or []),
+                    researched=len(state.get("enriched_companies") or []),
+                    qualified=len(state.get("scored_leads") or []),
+                    failed=max(1, len(errors)),
+                    status="FAILED",
+                    batch_id=batch_id,
+                )
+        except DatabaseError as exc:
+            logger.error("failure_state_not_saved", campaign_id=campaign_id, error=str(exc))
 
     stage_results["handle_failure"] = {
         "stage": current_stage,

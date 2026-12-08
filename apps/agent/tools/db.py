@@ -11,7 +11,13 @@ import structlog
 
 from config import settings
 from models.enums import AgentStage, JobStatus
-from tools.identity_matcher import build_pg_trgm_query, extract_domain, normalize_name
+from tools.identity_matcher import (
+    build_pg_trgm_query,
+    extract_domain,
+    identity_domain,
+    names_compatible,
+    normalize_name,
+)
 
 logger = structlog.get_logger()
 
@@ -48,15 +54,25 @@ def _is_valid_uuid(value: str | None) -> bool:
         return False
 
 
+class DatabaseError(RuntimeError):
+    """The database could not be reached or rejected a statement."""
+
+
+# Statuses the pipeline sets itself. Anything else was set by a person and survives reruns.
+MACHINE_LEAD_STATUSES = ("DISCOVERED", "RESEARCHING", "QUALIFIED", "NEEDS_REVIEW")
+
+
 class DatabaseClient:
-    """PostgreSQL persistence layer aligned with Prisma schema (graceful when offline)."""
+    """PostgreSQL persistence layer aligned with Prisma schema.
+
+    Failures raise DatabaseError: an unreachable database must not look like an empty one.
+    """
 
     def __init__(self, dsn: str | None = None) -> None:
         self.dsn = dsn or settings.DATABASE_URL
 
     @contextmanager
     def connection(self) -> Iterator[psycopg.Connection | None]:
-        conn: psycopg.Connection | None = None
         try:
             conn = psycopg.connect(
                 self.dsn,
@@ -64,9 +80,8 @@ class DatabaseClient:
                 row_factory=dict_row,
             )
         except Exception as exc:
-            logger.debug("db_unavailable", error=str(exc))
-            yield None
-            return
+            logger.warning("db_unavailable", error=type(exc).__name__)
+            raise DatabaseError("Database is unavailable") from exc
 
         try:
             yield conn
@@ -76,7 +91,8 @@ class DatabaseClient:
                 conn.rollback()
             except Exception:
                 pass
-            logger.debug("db_query_failed", error=str(exc))
+            logger.warning("db_query_failed", error=str(exc))
+            raise DatabaseError(f"Database statement failed: {type(exc).__name__}") from exc
         finally:
             try:
                 conn.close()
@@ -87,8 +103,6 @@ class DatabaseClient:
         if not _is_valid_uuid(org_id):
             return []
         with self.connection() as conn:
-            if conn is None:
-                return []
             with conn.cursor() as cur:
                 cur.execute(
                     'SELECT id, code, name, description, signals, "dmRoles", "qualificationRules", "sortOrder" '
@@ -99,34 +113,36 @@ class DatabaseClient:
                 )
                 return list(cur.fetchall())
 
-    def get_active_source_configs(self, org_id: str) -> list[dict[str, Any]]:
+    def get_source_configs(self, org_id: str) -> list[dict[str, Any]] | None:
+        """All of the tenant's source rows, including disabled and killed ones.
+
+        The runtime guard needs the blocked rows: a row that is filtered out here
+        looks unconfigured. Returns None when the registry cannot be read.
+        """
         if not _is_valid_uuid(org_id):
             return []
-        with self.connection() as conn:
-            if conn is None:
-                return []
-            with conn.cursor() as cur:
-                cur.execute(
-                    'SELECT id, code, name, layer, "sourceType", "permissionStatus", '
-                    '"healthStatus", "killSwitch", "reliabilityScore", "rateLimit", '
-                    '"concurrencyLimit", "cadenceMinutes", "retryAfterAt", "circuitOpenUntil", "apiKeyRef" '
-                    'FROM "SourceConfig" '
-                    'WHERE "orgId" = %s::uuid AND "isActive" = true AND "killSwitch" = false '
-                    'AND "permissionStatus" = \'APPROVED\' '
-                    'AND "healthStatus" NOT IN (\'PAUSED_INCIDENT\', \'KILLED\') '
-                    'AND ("retryAfterAt" IS NULL OR "retryAfterAt" <= NOW()) '
-                    'AND ("circuitOpenUntil" IS NULL OR "circuitOpenUntil" <= NOW()) '
-                    'ORDER BY layer ASC',
-                    (org_id,),
-                )
-                return list(cur.fetchall())
+        try:
+            with self.connection() as conn:
+                if conn is None:
+                    return None
+                with conn.cursor() as cur:
+                    cur.execute(
+                        'SELECT id, code, name, layer, "sourceType", "isActive", "permissionStatus", '
+                        '"healthStatus", "killSwitch", "reliabilityScore", "rateLimit", '
+                        '"concurrencyLimit", "cadenceMinutes", "retryAfterAt", "circuitOpenUntil", "apiKeyRef" '
+                        'FROM "SourceConfig" '
+                        'WHERE "orgId" = %s::uuid '
+                        'ORDER BY layer ASC',
+                        (org_id,),
+                    )
+                    return list(cur.fetchall())
+        except DatabaseError:
+            return None
 
     def get_scoring_config(self, org_id: str) -> dict[str, Any]:
         if not _is_valid_uuid(org_id):
             return dict(DEFAULT_SCORING_CONFIG)
         with self.connection() as conn:
-            if conn is None:
-                return dict(DEFAULT_SCORING_CONFIG)
             with conn.cursor() as cur:
                 cur.execute(
                     'SELECT weights, thresholds FROM "ScoringConfig" WHERE "orgId" = %s::uuid LIMIT 1',
@@ -144,8 +160,6 @@ class DatabaseClient:
         if not _is_valid_uuid(org_id):
             return []
         with self.connection() as conn:
-            if conn is None:
-                return []
             with conn.cursor() as cur:
                 cur.execute(
                     'SELECT id, name, "normalizedName", domain, website, ntn, secp_id, city, area, '
@@ -169,8 +183,6 @@ class DatabaseClient:
             return []
         sql, thresh = build_pg_trgm_query(threshold)
         with self.connection() as conn:
-            if conn is None:
-                return []
             with conn.cursor() as cur:
                 cur.execute(sql, (norm, org_id, norm, thresh))
                 return list(cur.fetchall())
@@ -179,8 +191,6 @@ class DatabaseClient:
         if not _is_valid_uuid(company_id):
             return None
         with self.connection() as conn:
-            if conn is None:
-                return None
             with conn.cursor() as cur:
                 cur.execute('SELECT * FROM "Company" WHERE id = %s::uuid LIMIT 1', (company_id,))
                 return cur.fetchone()
@@ -189,8 +199,6 @@ class DatabaseClient:
         if not (_is_valid_uuid(org_id) and _is_valid_uuid(campaign_id)):
             return None
         with self.connection() as conn:
-            if conn is None:
-                return None
             with conn.cursor() as cur:
                 cur.execute(
                     'SELECT id FROM "AgentJobBatch" '
@@ -231,8 +239,6 @@ class DatabaseClient:
         safe_company_id = company_id if _is_valid_uuid(company_id) else None
         jid = job_id or _new_cuid()
         with self.connection() as conn:
-            if conn is None:
-                return None
             with conn.cursor() as cur:
                 cur.execute(
                     'INSERT INTO "AgentJob" '
@@ -265,8 +271,6 @@ class DatabaseClient:
         if not batch_id:
             return
         with self.connection() as conn:
-            if conn is None:
-                return
             with conn.cursor() as cur:
                 cur.execute(
                     'UPDATE "AgentJobBatch" SET "totalJobs" = GREATEST("totalJobs", %s), "updatedAt" = NOW() WHERE id = %s',
@@ -283,17 +287,15 @@ class DatabaseClient:
         company_id = company.get("id")
 
         with self.connection() as conn:
-            if conn is None:
-                return company_id
             with conn.cursor() as cur:
-                if not company_id and domain:
+                if not company_id and identity_domain(domain):
                     cur.execute(
-                        'SELECT id FROM "Company" WHERE domain = %s AND "orgId" = %s::uuid LIMIT 1',
+                        'SELECT id, name FROM "Company" WHERE domain = %s AND "orgId" = %s::uuid LIMIT 1',
                         (domain, org_id),
                     )
 
                     row = cur.fetchone()
-                    if row:
+                    if row and names_compatible(name, row.get("name"), domain):
                         company_id = str(row["id"])
                 if not company_id and ntn:
                     cur.execute(
@@ -305,6 +307,14 @@ class DatabaseClient:
                         company_id = str(row["id"])
 
                 cid = company_id or str(uuid4())
+                complete = bool(company.get("_research_complete", True))
+
+                def flag(column: str) -> str:
+                    """A full refresh replaces a yes/no fact; otherwise a stored yes is kept."""
+                    new = f'EXCLUDED."{column}"'
+                    value = new if complete else f'("Company"."{column}" OR {new})'
+                    return f'"{column}" = {value}, '
+
                 source_urls = list(dict.fromkeys(company.get("source_urls") or ([company["source_url"]] if company.get("source_url") else [])))
                 cur.execute(
                     'INSERT INTO "Company" ('
@@ -326,28 +336,51 @@ class DatabaseClient:
                     '%s, %s, %s, %s, '
                     '%s, %s, %s, %s, %s, '
                     '%s, %s, %s, %s, %s, %s, %s, '
-                    'NOW(), %s::jsonb, NOW(), NOW()'
+                    f"{'NOW()' if complete else 'NULL'}, %s::jsonb, NOW(), NOW()"
                     ') ON CONFLICT (id) DO UPDATE SET '
                     'name = EXCLUDED.name, '
                     '"normalizedName" = EXCLUDED."normalizedName", '
                     'domain = COALESCE(EXCLUDED.domain, "Company".domain), '
                     'website = COALESCE(EXCLUDED.website, "Company".website), '
-                    '"hasWebsite" = EXCLUDED."hasWebsite", '
+                    f'{flag("hasWebsite")}'
                     'ntn = COALESCE(EXCLUDED.ntn, "Company".ntn), '
                     'industry = COALESCE(EXCLUDED.industry, "Company".industry), '
+                    '"subIndustry" = COALESCE(EXCLUDED."subIndustry", "Company"."subIndustry"), '
+                    '"businessType" = COALESCE(EXCLUDED."businessType", "Company"."businessType"), '
+                    '"companySize" = COALESCE(EXCLUDED."companySize", "Company"."companySize"), '
+                    '"estimatedEmployees" = COALESCE(EXCLUDED."estimatedEmployees", "Company"."estimatedEmployees"), '
+                    'products = CASE WHEN cardinality(EXCLUDED.products) > 0 THEN EXCLUDED.products ELSE "Company".products END, '
+                    'brands = CASE WHEN cardinality(EXCLUDED.brands) > 0 THEN EXCLUDED.brands ELSE "Company".brands END, '
+                    '"branchCount" = COALESCE(EXCLUDED."branchCount", "Company"."branchCount"), '
                     'city = COALESCE(EXCLUDED.city, "Company".city), '
-                    '"websiteHasEcommerce" = EXCLUDED."websiteHasEcommerce", '
-                    '"hasFacebookBusiness" = EXCLUDED."hasFacebookBusiness", '
-                    '"hasInstagramBusiness" = EXCLUDED."hasInstagramBusiness", '
-                    '"hasWhatsappBusiness" = EXCLUDED."hasWhatsappBusiness", '
-                    '"techStackSignals" = EXCLUDED."techStackSignals", '
+                    'area = COALESCE(EXCLUDED.area, "Company".area), '
+                    'province = COALESCE(EXCLUDED.province, "Company".province), '
+                    'country = COALESCE(EXCLUDED.country, "Company".country), '
+                    '"fullAddress" = COALESCE(EXCLUDED."fullAddress", "Company"."fullAddress"), '
+                    f'{flag("websiteHasEcommerce")}'
+                    '"linkedinUrl" = COALESCE(EXCLUDED."linkedinUrl", "Company"."linkedinUrl"), '
+                    '"facebookUrl" = COALESCE(EXCLUDED."facebookUrl", "Company"."facebookUrl"), '
+                    '"instagramUrl" = COALESCE(EXCLUDED."instagramUrl", "Company"."instagramUrl"), '
+                    f'{flag("hasFacebookBusiness")}'
+                    f'{flag("hasInstagramBusiness")}'
+                    f'{flag("hasWhatsappBusiness")}'
+                    '"whatsappNumber" = COALESCE(EXCLUDED."whatsappNumber", "Company"."whatsappNumber"), '
+                    '"existingERP" = COALESCE(EXCLUDED."existingERP", "Company"."existingERP"), '
+                    '"existingPOS" = COALESCE(EXCLUDED."existingPOS", "Company"."existingPOS"), '
+                    '"existingEcommerce" = COALESCE(EXCLUDED."existingEcommerce", "Company"."existingEcommerce"), '
+                    '"techStackSignals" = CASE WHEN cardinality(EXCLUDED."techStackSignals") > 0 '
+                    'THEN EXCLUDED."techStackSignals" ELSE "Company"."techStackSignals" END, '
+                    f'{flag("hasWarehouse")}'
+                    '"warehouseCount" = COALESCE(EXCLUDED."warehouseCount", "Company"."warehouseCount"), '
+                    f'{flag("hasDistributorNetwork")}'
+                    f'{flag("hasFieldSalesTeam")}'
+                    f'{flag("hasMultipleBranches")}'
                     '"mainPhone" = COALESCE(EXCLUDED."mainPhone", "Company"."mainPhone"), '
                     '"mainEmail" = COALESCE(EXCLUDED."mainEmail", "Company"."mainEmail"), '
-                    '"isSalesTaxRegistered" = EXCLUDED."isSalesTaxRegistered", '
+                    f'{flag("isSalesTaxRegistered")}'
                     'fbr_status = COALESCE(EXCLUDED.fbr_status, "Company".fbr_status), '
                     '"sourceUrls" = EXCLUDED."sourceUrls", '
-                    '"lastResearchedAt" = NOW(), '
-                    '"sourcesLastChecked" = EXCLUDED."sourcesLastChecked", '
+                    + ('"lastResearchedAt" = NOW(), "sourcesLastChecked" = EXCLUDED."sourcesLastChecked", ' if complete else "") +
                     '"updatedAt" = NOW()',
                     (
                         cid,
@@ -399,6 +432,55 @@ class DatabaseClient:
                         json.dumps(company.get("sources_last_checked") or {}, default=str),
                     ),
                 )
+
+                raw_data = company.get("raw_data") or {}
+                source_rows = raw_data.get("evidence_sources") if isinstance(raw_data, dict) else []
+                claim_rows = raw_data.get("evidence_claims") if isinstance(raw_data, dict) else []
+                source_ids: set[str] = set()
+                if isinstance(source_rows, list):
+                    for source in source_rows:
+                        if not isinstance(source, dict) or source.get("org_id") != org_id:
+                            continue
+                        required = ("id", "url", "content_hash", "retrieved_at")
+                        if any(not source.get(key) for key in required):
+                            continue
+                        source_ids.add(str(source["id"]))
+                        cur.execute(
+                            'INSERT INTO "SourceDocument" ("id", "orgId", "companyId", "url", "contentHash", "retrievedAt", "observedAt", "createdAt") '
+                            'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, NOW()) '
+                            'ON CONFLICT ("id") DO UPDATE SET "orgId" = EXCLUDED."orgId", "companyId" = EXCLUDED."companyId", '
+                            '"url" = EXCLUDED."url", "contentHash" = EXCLUDED."contentHash", "retrievedAt" = EXCLUDED."retrievedAt", '
+                            '"observedAt" = EXCLUDED."observedAt"',
+                            (str(source["id"]), org_id, cid, source["url"], source["content_hash"],
+                             source["retrieved_at"], source.get("observed_at")),
+                        )
+
+                if isinstance(claim_rows, list):
+                    for claim in claim_rows:
+                        if not isinstance(claim, dict) or claim.get("org_id") != org_id:
+                            continue
+                        required = ("id", "source_document_id", "field", "value", "excerpt", "basis",
+                                    "source_url", "source_content_hash", "retrieved_at", "status",
+                                    "verification_method", "reason")
+                        if any(not claim.get(key) for key in required) or claim["source_document_id"] not in source_ids:
+                            continue
+                        cur.execute(
+                            'INSERT INTO "Claim" ("id", "orgId", "companyId", "subjectId", "subjectType", "field", "value", '
+                            '"sourceDocumentId", "excerpt", "basis", "sourceUrl", "sourceContentHash", "retrievedAt", "observedAt", '
+                            '"validUntil", "status", "verificationMethod", "reason", "createdAt") '
+                            'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()) '
+                            'ON CONFLICT ("id") DO UPDATE SET "orgId" = EXCLUDED."orgId", "companyId" = EXCLUDED."companyId", '
+                            '"subjectId" = EXCLUDED."subjectId", "subjectType" = EXCLUDED."subjectType", "field" = EXCLUDED."field", '
+                            '"value" = EXCLUDED."value", "sourceDocumentId" = EXCLUDED."sourceDocumentId", "excerpt" = EXCLUDED."excerpt", '
+                            '"basis" = EXCLUDED."basis", "sourceUrl" = EXCLUDED."sourceUrl", "sourceContentHash" = EXCLUDED."sourceContentHash", '
+                            '"retrievedAt" = EXCLUDED."retrievedAt", "observedAt" = EXCLUDED."observedAt", "validUntil" = EXCLUDED."validUntil", '
+                            '"status" = EXCLUDED."status", "verificationMethod" = EXCLUDED."verificationMethod", "reason" = EXCLUDED."reason"',
+                            (str(claim["id"]), org_id, cid, str(claim.get("subject_id") or cid),
+                             claim.get("subject_type") or "COMPANY", claim["field"], str(claim["value"]),
+                             claim["source_document_id"], claim["excerpt"], claim["basis"], claim["source_url"],
+                             claim["source_content_hash"], claim["retrieved_at"], claim.get("observed_at"),
+                             claim.get("valid_until"), claim["status"], claim["verification_method"], claim["reason"]),
+                        )
                 return cid
 
     def persist_lead_bundle(
@@ -414,9 +496,11 @@ class DatabaseClient:
         if not (_is_valid_uuid(org_id) and _is_valid_uuid(company_id)):
             return None
         safe_campaign_id = campaign_id if _is_valid_uuid(campaign_id) else None
+        scoring_breakdown = dict(lead.get("scoring_breakdown") or {})
+        shadow = (lead.get("metadata") or {}).get("evidenceShadow")
+        if shadow is not None:
+            scoring_breakdown["_evidenceShadow"] = shadow
         with self.connection() as conn:
-            if conn is None:
-                return None
             with conn.cursor() as cur:
                 cur.execute(
                     'SELECT id FROM "Lead" WHERE "orgId" = %s::uuid AND "companyId" = %s::uuid AND ("campaignId" IS NOT DISTINCT FROM %s::uuid) LIMIT 1',
@@ -449,7 +533,7 @@ class DatabaseClient:
                     '"whatToSell" = EXCLUDED."whatToSell", '
                     '"whoToContact" = EXCLUDED."whoToContact", '
                     '"recommendedOpeningPitch" = EXCLUDED."recommendedOpeningPitch", '
-                    'status = EXCLUDED.status, '
+                    'status = CASE WHEN "Lead".status::text = ANY(%s) THEN EXCLUDED.status ELSE "Lead".status END, '
                     '"lastResearchedAt" = NOW(), '
                     '"updatedAt" = NOW()',
                     (
@@ -463,18 +547,37 @@ class DatabaseClient:
                         json.dumps(lead.get("service_opportunities") or [], default=str),
                         float(lead.get("lead_score") or 0.0),
                         lead.get("lead_category") or "LOW_PRIORITY",
-                        json.dumps(lead.get("scoring_breakdown") or {}, default=str),
+                        json.dumps(scoring_breakdown, default=str),
                         sales_intel.get("salesIntelligenceSummary"),
                         sales_intel.get("whyThisCompany"),
                         sales_intel.get("whatToSell"),
                         sales_intel.get("whoToContact"),
                         sales_intel.get("recommendedOpeningPitch"),
                         lead.get("status") or "QUALIFIED",
+                        list(MACHINE_LEAD_STATUSES),
                     ),
                 )
 
                 for dm in decision_makers:
-                    if not dm.get("source_url"):
+                    # A company route is useful for outreach, but it is not a person.
+                    # Never persist unnamed fallback routes as DecisionMaker rows.
+                    if not dm.get("source_url") or not (dm.get("full_name") or "").strip():
+                        continue
+                    # The same person on a rerun: same mailbox, or same name from the same page.
+                    cur.execute(
+                        'SELECT id FROM "DecisionMaker" WHERE "companyId" = %s::uuid AND ('
+                        '(%s::text IS NOT NULL AND lower("businessEmail") = lower(%s::text)) '
+                        'OR (lower("fullName") = lower(%s) AND "sourceUrl" = %s)) LIMIT 1',
+                        (company_id, dm.get("business_email"), dm.get("business_email"), dm["full_name"], dm["source_url"]),
+                    )
+                    existing_dm = cur.fetchone()
+                    if existing_dm:
+                        cur.execute(
+                            'INSERT INTO "LeadDecisionMaker" ("leadId", "decisionMakerId", priority, "relevanceToService", "createdAt") '
+                            'VALUES (%s::uuid, %s::uuid, %s, %s, NOW()) '
+                            'ON CONFLICT ("leadId", "decisionMakerId") DO NOTHING',
+                            (lead_id, str(existing_dm["id"]), int(dm.get("priority") or 1), dm.get("relevance_to_service")),
+                        )
                         continue
                     dm_id = str(uuid4())
                     cur.execute(
@@ -520,6 +623,12 @@ class DatabaseClient:
 
                 for ev in evidences:
                     if not ev.get("source_url"):
+                        continue
+                    cur.execute(
+                        'SELECT 1 FROM "Evidence" WHERE "leadId" = %s::uuid AND "sourceUrl" = %s AND signal = %s LIMIT 1',
+                        (lead_id, ev["source_url"], ev.get("signal") or "Observed signal"),
+                    )
+                    if cur.fetchone():
                         continue
                     cur.execute(
                         'INSERT INTO "Evidence" ('
@@ -571,8 +680,6 @@ class DatabaseClient:
         if not _is_valid_uuid(campaign_id):
             return None
         with self.connection() as conn:
-            if conn is None:
-                return None
             with conn.cursor() as cur:
                 cur.execute(
                     'SELECT status::text AS status FROM "Campaign" WHERE id = %s::uuid LIMIT 1',
@@ -594,14 +701,12 @@ class DatabaseClient:
         if not _is_valid_uuid(campaign_id):
             return
         with self.connection() as conn:
-            if conn is None:
-                return
             with conn.cursor() as cur:
                 if status:
                     cur.execute(
                         'UPDATE "Campaign" SET '
                         '"totalDiscovered" = %s, "totalResearched" = %s, "totalQualified" = %s, "totalFailed" = %s, '
-                        'status = %s::"CampaignStatus", '
+                        'status = CASE WHEN status::text IN (\'PAUSED\', \'CANCELLED\') THEN status ELSE %s::"CampaignStatus" END, '
                         '"completedAt" = CASE WHEN %s IN (\'COMPLETED\', \'FAILED\', \'CANCELLED\') THEN NOW() ELSE "completedAt" END, '
                         '"updatedAt" = NOW() '
                         'WHERE id = %s::uuid',

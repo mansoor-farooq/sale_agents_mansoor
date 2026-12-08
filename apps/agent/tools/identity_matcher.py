@@ -5,25 +5,38 @@ import re
 from urllib.parse import urlparse
 
 
+# Legal-form words only. "Traders", "Industries" or "Pakistan" tell businesses apart.
 CORPORATE_SUFFIXES = [
-    r"\(pvt\.?\)\s*ltd\.?",
-    r"\bpvt\.?\s*ltd\.?",
-    r"\bprivate\s+limited\b",
+    r"\(\s*(?:smc[\s-]*)?(?:pvt|private)\.?\s*\)",
+    r"\bsmc[\s-]*(?:pvt|private)\b\.?",
+    r"\b(?:pvt|private)\b\.?",
     r"\blimited\b",
-    r"\bltd\.?",
-    r"\binc\.?",
-    r"\bcorp\.?\b",
+    r"\bltd\b\.?",
+    r"\binc\b\.?",
+    r"\bcorp\b\.?",
     r"\bcorporation\b",
-    r"\bco\.?\b",
-    r"\bindustries\b",
-    r"\benterprises\b",
-    r"\btraders\b",
-    r"\bgroup\b",
-    r"\bservices\b",
-    r"\bsolutions\b",
-    r"\bpakistan\b",
-    r"\bpak\b",
+    r"\bco\b\.?",
 ]
+
+# Many unrelated businesses live under these hosts, so the host alone identifies nobody.
+# A per-business subdomain (acme.wixsite.com) is a different host and still counts.
+SHARED_HOSTS = frozenset(
+    {
+        "alibaba.com",
+        "blogspot.com",
+        "daraz.pk",
+        "facebook.com",
+        "fb.com",
+        "instagram.com",
+        "linkedin.com",
+        "pk.linkedin.com",
+        "sites.google.com",
+        "wa.me",
+        "wixsite.com",
+        "wordpress.com",
+        "youtube.com",
+    }
+)
 
 
 def extract_domain(url_or_domain: str | None) -> str | None:
@@ -70,7 +83,8 @@ def normalize_name(name: str | None) -> str:
     cleaned = re.sub(r"[&]", " and ", cleaned)
     for pattern in CORPORATE_SUFFIXES:
         cleaned = re.sub(pattern, " ", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"[^a-z0-9\s]", " ", cleaned)
+    # \w is Unicode-aware, so Urdu and other non-Latin names survive.
+    cleaned = re.sub(r"[^\w\s]|_", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
@@ -84,6 +98,34 @@ def similarity_ratio(name_a: str | None, name_b: str | None) -> float:
     if a == b:
         return 1.0
     return SequenceMatcher(None, a, b).ratio()
+
+
+def identity_domain(url_or_domain: str | None) -> str | None:
+    """The domain, only when it can identify a single business."""
+    domain = extract_domain(url_or_domain)
+    return None if domain in SHARED_HOSTS else domain
+
+
+def names_compatible(name_a: str | None, name_b: str | None, domain: str | None = None) -> bool:
+    """Could two records on one domain be the same business?
+
+    True when they share a word (allowing "Pharma" for "Pharmaceuticals") or when
+    either name matches the domain itself, which covers junk page titles.
+    """
+    words_a, words_b = normalize_name(name_a).split(), normalize_name(name_b).split()
+    if not words_a or not words_b:
+        return True
+    for a in words_a:
+        for b in words_b:
+            if a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))):
+                return True
+    label = re.sub(r"[^a-z0-9]", "", (domain or "").split(".")[0])
+    if len(label) < 4:
+        return False
+    return any(
+        len(joined) >= 4 and (joined in label or label in joined)
+        for joined in ("".join(words_a), "".join(words_b))
+    )
 
 
 def normalize_social_url(url: str | None) -> str | None:

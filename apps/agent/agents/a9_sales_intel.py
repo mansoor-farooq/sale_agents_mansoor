@@ -8,6 +8,8 @@ from models.enums import AgentStage, JobStatus
 from models.lead import SalesIntelligence
 from tools.llm import LLMClient
 
+PITCH_NOT_GENERATED = "Pitch not generated: no language model reply. Review the evidence before outreach."
+
 
 class SalesIntelligenceAgent(BaseAgent):
     """A9: Generates sales intelligence strictly from collected EvidenceRecords (Rule 8)."""
@@ -81,7 +83,7 @@ class SalesIntelligenceAgent(BaseAgent):
             f"Write a concise 2-sentence B2B opening pitch for {company_name} regarding {what_str}. "
             f"Use ONLY these observed facts: {'; '.join(evidence_lines[:4])}. Do not invent any metrics or facts."
         )
-        pitch = await self.llm.acomplete(
+        pitch = await self.llm.agenerate(
             system_prompt="You are a factual B2B sales analyst. Cite only provided evidence. Never fabricate facts.",
             user_prompt=pitch_prompt,
             evidence_items=evidence_lines,
@@ -93,9 +95,11 @@ class SalesIntelligenceAgent(BaseAgent):
             whyThisCompany=why_str,
             whatToSell=what_str,
             whoToContact=who_str,
-            recommendedOpeningPitch=pitch,
+            recommendedOpeningPitch=pitch or PITCH_NOT_GENERATED,
             evidence_count=len(evidence_lines),
-            grounded_in_evidence=True,
+            # True means a model wrote the pitch from the supplied evidence lines.
+            # The wording is not yet checked claim by claim.
+            grounded_in_evidence=pitch is not None,
         )
 
     async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:

@@ -80,8 +80,3 @@ export class CreateOrgAdminDto {
   @MinLength(8)
   password!: string;
 }
-
-export class SetOrganizationUserActiveDto {
-  @IsBoolean()
-  isActive!: boolean;
-}

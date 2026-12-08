@@ -554,7 +554,7 @@ export class SettingsService {
     try {
       const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (process.env.INTERNAL_AGENT_SECRET) headers['x-internal-secret'] = process.env.INTERNAL_AGENT_SECRET;
+      if (process.env.INTERNAL_AGENT_SECRET) headers['x-internal-secret'] = process.env.INTERNAL_AGENT_SECRET.trim();
       const response = await fetch(`${agentUrl}/internal/cache/clear`, {
         method: 'POST',
         headers,

@@ -2,10 +2,13 @@ import { CampaignStatus, DiscoveryMode } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsEnum,
+  IsArray,
   IsInt,
+  IsUUID,
   IsObject,
   IsOptional,
   IsString,
+  ArrayMinSize,
   Max,
   Min,
 } from 'class-validator';
@@ -52,4 +55,11 @@ export class CreateCampaignDto {
   @IsOptional()
   @IsObject()
   config?: Record<string, unknown>;
+}
+
+export class BulkDeleteCampaignsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  ids!: string[];
 }

@@ -14,6 +14,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
+    "db:report-demo": "tsx prisma/report-demo-rows.ts",
     "db:bootstrap-admins": "tsx prisma/bootstrap-admins.ts",
     "db:reset-platform-admin": "tsx prisma/reset-platform-admin.ts"
   },

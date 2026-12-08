@@ -1,4 +1,6 @@
 import asyncio
+
+from tools.scraper import parse_html_content
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
@@ -66,11 +68,9 @@ def test_query_builder_multi_service_and_geography():
         provinces=["Sindh", "Punjab"],
         cities=["Karachi", "Lahore"],
         areas=["SITE", "Korangi"],
-        service_focuses=["Sales Order Booker", "Distributor Management"],
     )
     assert any('"SITE"' in query and '"Karachi"' in query for query in queries)
-    assert any('"Sales Order Booker"' in query for query in queries)
-    assert any('"Distributor Management"' in query for query in queries)
+    assert any('"Korangi"' in query for query in queries)
 
 
 def test_query_builder_keyword_signals_include_location_without_crashing():
@@ -88,7 +88,6 @@ def test_query_builder_sales_only_excludes_non_sales_pages():
     queries = QueryBuilder().discovery_queries(
         industry="FMCG",
         city="Karachi",
-        service_focuses=["Order Booking"],
         sales_only=True,
     )
 
@@ -177,3 +176,15 @@ def test_waterfall_source_import_and_enrichment():
     )
     assert len(discovered) == 1
     assert isinstance(discovered[0], RawCompany)
+
+
+def test_scraper_extracts_structured_address_and_public_contacts():
+    page = parse_html_content(
+        "https://example.pk/contact",
+        '''<html><head><script type="application/ld+json">
+        {"@type":"Organization","name":"Example","address":{"streetAddress":"12 Main Road","addressLocality":"Karachi","addressCountry":"Pakistan"},"telephone":"+92 21 1234567"}
+        </script></head><body><a href="mailto:info@example.pk">Email</a></body></html>''',
+    )
+
+    assert page.addresses == ["12 Main Road, Karachi, Pakistan"]
+    assert "info@example.pk" in page.emails

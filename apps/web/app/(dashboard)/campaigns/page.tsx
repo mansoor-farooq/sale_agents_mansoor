@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookmarkPlus, CheckCircle2, Eye, Plus, Radio, Sparkles, Trash2 } from 'lucide-react';
@@ -9,8 +9,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useCampaigns, useCreateCampaign } from '@/hooks/useCampaign';
 import { useAgentSocket } from '@/hooks/useSocket';
 import type { CampaignRecord, IcpMatchPreviewResponse, SavedIcpItem, ServiceConfigItem } from '@/lib/types';
-import { CampaignCard } from '@/components/campaigns/CampaignCard';
-import { AgentProgressBar } from '@/components/campaigns/AgentProgressBar';
+import { AgentProgressBar, getCampaignProgressPercent } from '@/components/campaigns/AgentProgressBar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -33,6 +32,14 @@ function splitCsv(val: string): string[] {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+function formatCampaignDate(value: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(value));
 }
 
 const PAKISTAN_GEO: Record<string, Record<string, string[]>> = {
@@ -67,33 +74,19 @@ const INDUSTRY_OPTIONS = [
   'Professional Services', 'Government',
 ];
 
-const TECHNOLOGY_OPTIONS = [
-  'SAP', 'Oracle', 'Microsoft Dynamics', 'Odoo', 'Salesforce', 'HubSpot', 'Shopify',
-  'WooCommerce', 'QuickBooks', 'Xero', 'Zoho', 'Tally', 'Excel / Manual Process',
-  'Custom ERP', 'Cloud Infrastructure', 'E-commerce Platform',
-];
-
 const BUSINESS_TYPE_OPTIONS = [
   'Manufacturer', 'Distributor', 'Wholesaler', 'Retailer', 'Importer', 'Exporter',
   'Service Provider', 'Startup', 'Enterprise', 'Government', 'Nonprofit', 'Marketplace',
 ];
 
-const BUYING_SIGNAL_OPTIONS = [
-  'TAX_REGISTRY', 'TECH_CHANGE', 'EXPANSION', 'MANUAL_PROCESS',
-  'FUNDING', 'IMPORT_EXPORT', 'NEW_BRANCH', 'WAREHOUSE_GROWTH',
+const STANDARD_SALES_BUYING_SIGNALS = [
+  'TAX_REGISTRY',
+  'MANUAL_PROCESS',
+  'EXPANSION',
+  'IMPORT_EXPORT',
+  'NEW_BRANCH',
+  'WAREHOUSE_GROWTH',
 ];
-
-const BUYING_SIGNAL_LABELS: Record<string, string> = {
-  TAX_REGISTRY: 'Tax / invoicing activity',
-  JOB_POSTING_SPECIFIC: 'Hiring signal (optional)',
-  TECH_CHANGE: 'Technology change or upgrade',
-  EXPANSION: 'Business expansion',
-  MANUAL_PROCESS: 'Manual workflow or paperwork',
-  FUNDING: 'Funding or investment activity',
-  IMPORT_EXPORT: 'Import / export activity',
-  NEW_BRANCH: 'New branch or location',
-  WAREHOUSE_GROWTH: 'Warehouse or distribution growth',
-};
 
 const DISCOVERY_MODE_OPTIONS = [
   { value: 'INDUSTRY_DISCOVERY', label: 'Industry & market search', description: 'Find companies in the selected industries.' },
@@ -206,27 +199,31 @@ export default function CampaignsPage() {
   const [selectedServiceCodes, setSelectedServiceCodes] = useState<string[]>([]);
   const [companySize, setCompanySize] = useState('');
   const [selectedBusinessTypes, setSelectedBusinessTypes] = useState<string[]>([]);
-  const [selectedTechnologies, setSelectedTechnologies] = useState<string[]>([]);
-  const [selectedBuyingSignals, setSelectedBuyingSignals] = useState<string[]>([
-    'TAX_REGISTRY',
-    'MANUAL_PROCESS',
-    'TECH_CHANGE',
-    'EXPANSION',
-    'IMPORT_EXPORT',
-    'NEW_BRANCH',
-    'WAREHOUSE_GROWTH',
-  ]);
   const [selectedIcpId, setSelectedIcpId] = useState<string | undefined>(undefined);
   const [saveAsTemplate, setSaveAsTemplate] = useState(true);
   const [maxCompanies, setMaxCompanies] = useState('50');
   const [selectedCampaign, setSelectedCampaign] = useState<CampaignRecord | null>(null);
+  const [selectedCampaignIds, setSelectedCampaignIds] = useState<string[]>([]);
+  const [campaignDate, setCampaignDate] = useState('ALL');
   const [liveProgress, setLiveProgress] = useState<CampaignProgressSnapshot | null>(null);
   const [matchPreview, setMatchPreview] = useState<IcpMatchPreviewResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [modeDropdownOpen, setModeDropdownOpen] = useState(false);
   const modeDropdownRef = useRef<HTMLDivElement>(null);
+  const serviceDefaultsInitializedRef = useRef(false);
 
   const campaignsQuery = useCampaigns();
+  const campaignItems = campaignsQuery.data?.items ?? [];
+  const campaignDates = useMemo(
+    () => Array.from(new Set(campaignItems.map((campaign) => campaign.createdAt.slice(0, 10)))).sort().reverse(),
+    [campaignItems],
+  );
+  const visibleCampaigns = useMemo(
+    () => campaignDate === 'ALL'
+      ? campaignItems
+      : campaignItems.filter((campaign) => campaign.createdAt.startsWith(campaignDate)),
+    [campaignDate, campaignItems],
+  );
   const servicesQuery = useQuery({
     queryKey: ['settings', 'services'],
     queryFn: api.getServicesSettings,
@@ -242,8 +239,6 @@ export default function CampaignsPage() {
   const area = selectedAreas.join(', ');
   const industry = selectedIndustries.join(', ');
   const businessType = selectedBusinessTypes.join(', ');
-  const technologies = selectedTechnologies.join(', ');
-  const buyingSignals = selectedBuyingSignals.join(', ');
   const mode = selectedModes[0] ?? 'INDUSTRY_DISCOVERY';
   const campaignDetailQuery = useQuery({
     queryKey: ['campaign', selectedCampaign?.id],
@@ -297,10 +292,11 @@ export default function CampaignsPage() {
   }, [campaignsQuery.data?.items, qc]);
 
   useEffect(() => {
-    if (selectedServiceCodes.length === 0 && activeServices.length > 0) {
+    if (!serviceDefaultsInitializedRef.current && activeServices.length > 0) {
+      serviceDefaultsInitializedRef.current = true;
       setSelectedServiceCodes(activeServices.map((item) => item.code));
     }
-  }, [activeServices, selectedServiceCodes.length]);
+  }, [activeServices]);
 
   useEffect(() => {
     const isPakistan = country.trim().toLowerCase() === 'pakistan';
@@ -346,8 +342,8 @@ export default function CampaignsPage() {
         cities: selectedCities,
         companySizes: splitCsv(companySize),
         businessTypes: splitCsv(businessType),
-        technologies: splitCsv(technologies),
-        buyingSignals: splitCsv(buyingSignals),
+        technologies: [],
+        buyingSignals: STANDARD_SALES_BUYING_SIGNALS,
         targetServices: selectedServiceCodes,
         discoveryMode: mode,
       }),
@@ -380,6 +376,15 @@ export default function CampaignsPage() {
     mutationFn: (id: string) => api.cancelCampaign(id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['campaigns'] }),
   });
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids: string[]) => api.bulkDeleteCampaigns(ids),
+    onSuccess: (result) => {
+      setSelectedCampaignIds([]);
+      if (selectedCampaign && result.ids.includes(selectedCampaign.id)) setSelectedCampaign(null);
+      setNotice(`Moved ${result.deleted} campaign${result.deleted === 1 ? '' : 's'} to trash.`);
+      void qc.invalidateQueries({ queryKey: ['campaigns'] });
+    },
+  });
 
   const canManage =
     user?.role === 'PLATFORM_ADMIN' ||
@@ -406,8 +411,6 @@ export default function CampaignsPage() {
     setSelectedIndustries(icp.industries);
     setCompanySize(icp.companySizes.join(', '));
     setSelectedBusinessTypes(icp.businessTypes);
-    setSelectedTechnologies(icp.technologies);
-    setSelectedBuyingSignals(icp.buyingSignals.filter((signal) => signal !== 'JOB_POSTING_SPECIFIC'));
     const availableCodes = new Set(activeServices.map((item) => item.code));
     const restoredServices = icp.targetServices.filter((code) => availableCodes.has(code));
     setSelectedServiceCodes(restoredServices.length > 0 ? restoredServices : activeServices.map((item) => item.code));
@@ -449,8 +452,8 @@ export default function CampaignsPage() {
           includeJobSignals: false,
           companySizes: splitCsv(companySize),
           businessTypes: splitCsv(businessType),
-          technologies: splitCsv(technologies),
-          buyingSignals: splitCsv(buyingSignals),
+          technologies: [],
+          buyingSignals: STANDARD_SALES_BUYING_SIGNALS,
           maxCompanies: Number(maxCompanies) || 50,
           sourceLayers: ['A', 'B', 'C', 'E', 'F', 'G'],
         },
@@ -725,8 +728,8 @@ export default function CampaignsPage() {
                 />
               </div>
               <div className="space-y-1">
-                <Label>Company Size</Label>
-                <Input value={companySize} onChange={(e) => setCompanySize(e.target.value)} placeholder="51-200, 201-500" />
+                <Label>Company Size <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                <Input value={companySize} onChange={(e) => setCompanySize(e.target.value)} placeholder="Leave blank for future enrichment" />
               </div>
               <div className="space-y-1">
                 <Label>Business Type</Label>
@@ -735,28 +738,6 @@ export default function CampaignsPage() {
                   options={BUSINESS_TYPE_OPTIONS}
                   selected={selectedBusinessTypes}
                   onChange={setSelectedBusinessTypes}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Technologies</Label>
-                <SelectionDropdown
-                  label="technologies"
-                  options={TECHNOLOGY_OPTIONS}
-                  selected={selectedTechnologies}
-                  onChange={setSelectedTechnologies}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Buying Signals</Label>
-                <p className="text-[11px] text-muted-foreground">
-                  Sales intent only. Job-board signals are excluded from this product flow.
-                </p>
-                <SelectionDropdown
-                  label="buying signals"
-                  options={BUYING_SIGNAL_OPTIONS}
-                  selected={selectedBuyingSignals}
-                  onChange={setSelectedBuyingSignals}
-                  formatOption={(value) => BUYING_SIGNAL_LABELS[value] || value}
                 />
               </div>
               <div className="md:col-span-4 flex flex-wrap items-center gap-2 pt-1">
@@ -806,14 +787,7 @@ export default function CampaignsPage() {
                   </div>
                   {icp.isTemplate && <Badge variant="secondary">Template</Badge>}
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {icp.technologies.map((t) => (
-                    <Badge key={t} variant="outline" className="text-[10px]">{t}</Badge>
-                  ))}
-                  {icp.buyingSignals.map((s) => (
-                    <Badge key={s} variant="outline" className="text-[10px]">{s}</Badge>
-                  ))}
-                </div>
+                <p className="text-[11px] text-muted-foreground">Sales qualification signals are applied automatically.</p>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   <Button size="sm" variant="outline" onClick={() => loadIcpIntoForm(icp)}>
                     Use ICP
@@ -890,24 +864,104 @@ export default function CampaignsPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 grid gap-4 md:grid-cols-2">
-          {(campaignsQuery.data?.items ?? []).map((c) => (
-            <CampaignCard
-              key={c.id}
-              campaign={c}
-              onSelect={(item) => setSelectedCampaign(item)}
-              onPause={(id) => pauseMutation.mutate(id)}
-              onResume={(id) => resumeMutation.mutate(id)}
-              onCancel={(id) => cancelMutation.mutate(id)}
-            />
-          ))}
-          {(campaignsQuery.data?.items ?? []).length === 0 && (
-            <Card className="md:col-span-2">
-              <CardContent className="p-8 text-center text-sm text-muted-foreground">
-                No campaigns created yet.
-              </CardContent>
-            </Card>
-          )}
+        <div className="lg:col-span-2 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3">
+            <div>
+              <p className="text-sm font-semibold">Campaign runs</p>
+              <p className="text-xs text-muted-foreground">One compact row per run — open a row for details.</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {canManage && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={visibleCampaigns.length === 0}
+                    onClick={() => setSelectedCampaignIds((current) =>
+                      visibleCampaigns.length > 0 && visibleCampaigns.every((campaign) => current.includes(campaign.id))
+                        ? []
+                        : Array.from(new Set([...current, ...visibleCampaigns.map((campaign) => campaign.id)])),
+                    )}
+                  >
+                    {selectedCampaignIds.length === visibleCampaigns.length && visibleCampaigns.length > 0 ? 'Clear selection' : 'Select visible'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={selectedCampaignIds.length === 0 || bulkDeleteMutation.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Move ${selectedCampaignIds.length} campaign${selectedCampaignIds.length === 1 ? '' : 's'} to trash?`)) {
+                        bulkDeleteMutation.mutate(selectedCampaignIds);
+                      }
+                    }}
+                  >
+                    <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                    Delete selected{selectedCampaignIds.length > 0 ? ` (${selectedCampaignIds.length})` : ''}
+                  </Button>
+                </>
+              )}
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                Date
+                <select
+                  className="h-9 min-w-44 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                  value={campaignDate}
+                  onChange={(event) => setCampaignDate(event.target.value)}
+                >
+                  <option value="ALL">All campaign dates</option>
+                  {campaignDates.map((date) => (
+                    <option key={date} value={date}>{formatCampaignDate(date)}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-lg border bg-card">
+            {visibleCampaigns.map((campaign) => {
+              const isSelected = selectedCampaign?.id === campaign.id;
+              return (
+                <div
+                  key={campaign.id}
+                  className={`grid gap-3 border-b p-4 last:border-b-0 sm:grid-cols-[28px_minmax(0,1fr)_150px_120px] sm:items-center ${isSelected ? 'bg-primary/5' : 'hover:bg-muted/20'}`}
+                >
+                  {canManage ? (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select campaign ${campaign.name}`}
+                      checked={selectedCampaignIds.includes(campaign.id)}
+                      onChange={() => setSelectedCampaignIds((current) =>
+                        current.includes(campaign.id)
+                          ? current.filter((id) => id !== campaign.id)
+                          : [...current, campaign.id],
+                      )}
+                      onClick={(event) => event.stopPropagation()}
+                    />
+                  ) : <span aria-hidden="true" />}
+                  <button type="button" className="min-w-0 text-left" onClick={() => setSelectedCampaign(campaign)}>
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-semibold">{campaign.name}</span>
+                      <Badge variant="outline" className="shrink-0 text-[10px]">{campaign.status}</Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {formatCampaignDate(campaign.createdAt)} · {campaign.totalQualified} qualified · {campaign.totalFailed} failed
+                    </p>
+                  </button>
+                  <div className="text-xs text-muted-foreground">
+                    <div className="mb-1 flex justify-between"><span>Discovered</span><span className="font-medium text-foreground">{campaign.totalDiscovered}</span></div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${getCampaignProgressPercent({ discovered: campaign.totalDiscovered, researched: campaign.totalResearched, qualified: campaign.totalQualified, failed: campaign.totalFailed, total: Number(campaign.config?.maxCompanies || 50), status: campaign.status })}%` }} /></div>
+                  </div>
+                  <div className="flex items-center gap-1 sm:justify-end" onClick={(event) => event.stopPropagation()}>
+                    {campaign.status === 'RUNNING' && <Button size="sm" variant="outline" onClick={() => pauseMutation.mutate(campaign.id)}>Pause</Button>}
+                    {campaign.status === 'PAUSED' && <Button size="sm" variant="outline" onClick={() => resumeMutation.mutate(campaign.id)}>Resume</Button>}
+                    {['PENDING', 'RUNNING', 'PAUSED'].includes(campaign.status) && <Button size="sm" variant="ghost" onClick={() => cancelMutation.mutate(campaign.id)}>Cancel</Button>}
+                  </div>
+                </div>
+              );
+            })}
+            {visibleCampaigns.length === 0 && (
+              <p className="p-8 text-center text-sm text-muted-foreground">No campaigns found for this date.</p>
+            )}
+          </div>
         </div>
 
         <Card>
@@ -928,6 +982,28 @@ export default function CampaignsPage() {
                   status={liveProgress?.status ?? campaignDetailQuery.data?.status ?? selectedCampaign.status}
                   currentStage={liveProgress?.currentStage ?? liveProgress?.stage}
                 />
+                {campaignDetailQuery.data?.runSummary && (
+                  <div className="space-y-1 rounded-md border p-2" role="status">
+                    <p className="font-semibold">
+                      Last run: {campaignDetailQuery.data.runSummary.outcome.replaceAll('_', ' ').toLowerCase()}
+                      {' · '}
+                      {campaignDetailQuery.data.runSummary.savedLeads} leads saved
+                    </p>
+                    {Object.entries(campaignDetailQuery.data.runSummary.providerProblems).map(([name, problem]) => (
+                      <p key={name} className="text-muted-foreground">
+                        {name}: {problem.replaceAll('_', ' ').toLowerCase()}
+                      </p>
+                    ))}
+                    {campaignDetailQuery.data.runSummary.saveFailures > 0 && (
+                      <p className="text-muted-foreground">
+                        {campaignDetailQuery.data.runSummary.saveFailures} records could not be saved.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {resumeMutation.isError && (
+                  <p className="text-destructive" role="alert">{(resumeMutation.error as Error).message}</p>
+                )}
                 {(campaignDetailQuery.data?.sourcesUsed?.length ?? 0) > 0 && (
                   <div className="space-y-1">
                     <p className="font-semibold text-[11px] text-muted-foreground uppercase">

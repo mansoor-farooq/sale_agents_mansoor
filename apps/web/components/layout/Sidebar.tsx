@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   Users,
@@ -9,7 +9,6 @@ import {
   Radar,
   Kanban,
   BarChart3,
-  LogOut,
   Shield,
   ShieldAlert,
   KeyRound,
@@ -18,12 +17,9 @@ import {
   Building,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { api } from '@/lib/api';
 import { APP_NAME, WORKSPACE_LABEL } from '@/lib/branding';
-import { formatRoleLabel, isAdminRole } from '@/lib/types';
+import { formatRoleLabel } from '@/lib/types';
 import { useAuthStore } from '@/stores/auth-store';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 
 const ALL_NAV_ITEMS = [
   {
@@ -121,8 +117,7 @@ const ALL_NAV_ITEMS = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
-  const { user, clear } = useAuthStore();
+  const { user } = useAuthStore();
 
   const role = user?.role || '';
   const enabledModules = user?.enabledModules;
@@ -134,81 +129,56 @@ export function Sidebar() {
     return true;
   });
 
-  async function handleLogout() {
-    try {
-      await api.logout();
-    } finally {
-      clear();
-      router.replace('/login');
-      router.refresh();
-    }
-  }
-
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 flex h-dvh w-64 shrink-0 flex-col overflow-hidden border-r bg-card">
-      <div className="flex h-16 items-center gap-2 border-b px-6">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <Shield className="h-4 w-4" />
+    <aside className="fixed inset-y-0 left-0 z-40 flex h-dvh w-16 shrink-0 flex-col overflow-hidden border-r border-slate-200 bg-white text-slate-700 md:w-60">
+      <div className="flex h-[72px] items-center gap-3 border-b border-slate-200 px-3 md:px-5">
+        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-100">
+          <Shield className="h-[18px] w-[18px]" strokeWidth={2.4} />
         </div>
-        <div>
-            <p className="text-sm font-bold tracking-tight">{APP_NAME}</p>
-          <p className="text-[11px] text-muted-foreground">
-            {WORKSPACE_LABEL}
-          </p>
+        <div className="hidden min-w-0 md:block">
+          <p className="truncate text-[13px] font-bold tracking-tight text-slate-950">{APP_NAME}</p>
+          <p className="truncate text-[11px] text-slate-400">{WORKSPACE_LABEL}</p>
         </div>
       </div>
 
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-3" aria-label="Main Navigation">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active =
-            item.href === '/settings'
-              ? pathname.startsWith('/settings') && !pathname.startsWith('/settings/security')
-              : pathname === item.href || pathname.startsWith(`${item.href}/`);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                'flex items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                active
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-              )}
-            >
-              <span className="flex items-center gap-2.5">
-                <Icon className="h-4 w-4" />
-                {item.label}
-              </span>
-            </Link>
-          );
-        })}
+      <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-5 md:px-3" aria-label="Main Navigation">
+        <p className="mb-2 hidden px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400 md:block">Workspace</p>
+        <div className="space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active =
+              item.href === '/settings'
+                ? pathname.startsWith('/settings') && !pathname.startsWith('/settings/security')
+                : pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={item.label}
+                className={cn(
+                  'group flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-colors',
+                  active
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950',
+                )}
+              >
+                <Icon className={cn('h-[17px] w-[17px] shrink-0', active ? 'text-white' : 'text-slate-500 group-hover:text-slate-800')} />
+                <span className="hidden truncate md:inline">{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
       </nav>
 
-      <div className="mt-auto shrink-0 border-t bg-card p-4">
-        {user && (
-          <div className="mb-3 rounded-md bg-muted/60 p-2.5">
-            <p className="truncate text-xs font-semibold">{user.name}</p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {user.role === 'PLATFORM_ADMIN' ? 'Platform account' : user.email}
-            </p>
-            {user.org && (
-              <p className="mt-1 truncate text-[11px] text-muted-foreground" title={`${user.org.name} · ${user.org.slug}`}>
-                {user.org.name} · {user.org.slug}
-              </p>
-            )}
-            <Badge className="mt-1.5 text-[10px]">{formatRoleLabel(user.role)}</Badge>
-          </div>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full justify-start gap-2"
-          onClick={handleLogout}
-        >
-          <LogOut className="h-4 w-4" />
-          Sign Out
-        </Button>
+      <div className="border-t border-slate-200 p-2 md:p-3">
+        <div className="hidden rounded-xl bg-slate-50 px-3 py-3 md:block">
+          <p className="truncate text-xs font-semibold text-slate-800">{user?.org?.name || WORKSPACE_LABEL}</p>
+          <p className="mt-1 truncate text-[11px] text-slate-500">{user ? formatRoleLabel(user.role) : 'Workspace'}</p>
+          <p className="mt-2 text-[10px] leading-4 text-slate-400">Private sales workspace</p>
+        </div>
+        <div className="mt-2 flex justify-center text-slate-400 md:hidden" title={user?.name || 'Workspace'}>
+          <Shield className="h-4 w-4" />
+        </div>
       </div>
     </aside>
   );

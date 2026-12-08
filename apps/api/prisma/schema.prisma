@@ -140,6 +140,8 @@ model Organization {
   salesTasks          SalesTask[]
   deals               Deal[]
   suppressionEntries  SuppressionEntry[]
+  sourceDocuments     SourceDocument[]
+  claims              Claim[]
   auditLogs           AuditLog[]
 }
 
@@ -162,6 +164,7 @@ model User {
 
   org                     Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
   campaigns               Campaign[]
+    deletedCampaigns        Campaign[]       @relation("DeletedCampaigns")
   savedIcps               SavedIcp[]
   assignedLeads           Lead[]           @relation("AssignedLeads")
   approvedLeads           Lead[]           @relation("ApprovedLeads")
@@ -333,16 +336,20 @@ model Campaign {
   totalFailed     Int            @default(0)
   startedAt       DateTime?
   completedAt     DateTime?
+    deletedAt       DateTime?
+    deletedById     String?        @db.Uuid
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
   org        Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
   createdBy  User            @relation(fields: [userId], references: [id])
+    deletedBy  User?           @relation("DeletedCampaigns", fields: [deletedById], references: [id], onDelete: SetNull)
   icp        SavedIcp?       @relation(fields: [icpId], references: [id], onDelete: SetNull)
   jobBatches AgentJobBatch[]
   leads      Lead[]
 
   @@index([orgId, status])
+    @@index([orgId, deletedAt])
   @@index([userId])
   @@index([icpId])
 }
@@ -454,6 +461,8 @@ model Company {
   leads          Lead[]
   evidences      Evidence[]
   signals        CompanySignal[]
+  sourceDocuments SourceDocument[]
+  claims         Claim[]
   deals          Deal[]
   agentJobs      AgentJob[]
   mergedFrom     CompanyMerge[]  @relation("MergedFromCompany")
@@ -608,6 +617,53 @@ model Evidence {
 
   @@index([companyId])
   @@index([leadId])
+}
+
+model SourceDocument {
+  id           String    @id
+  orgId        String    @db.Uuid
+  companyId    String    @db.Uuid
+  url          String
+  contentHash  String
+  retrievedAt  DateTime
+  observedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  claims   Claim[]
+
+  @@unique([orgId, companyId, contentHash])
+  @@index([orgId, companyId])
+}
+
+model Claim {
+  id                   String    @id
+  orgId                String    @db.Uuid
+  companyId            String    @db.Uuid
+  subjectId            String
+  subjectType          String
+  field                String
+  value                String
+  sourceDocumentId     String
+  excerpt              String
+  basis                String
+  sourceUrl            String
+  sourceContentHash    String
+  retrievedAt          DateTime
+  observedAt           DateTime?
+  validUntil           DateTime?
+  status               String
+  verificationMethod   String
+  reason               String
+  createdAt            DateTime  @default(now())
+
+  org       Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  source    SourceDocument @relation(fields: [sourceDocumentId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, companyId, field])
+  @@index([sourceDocumentId])
 }
 
 model LeadDecisionMaker {

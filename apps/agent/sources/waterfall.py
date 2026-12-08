@@ -24,11 +24,13 @@ from tools.rate_limiter import RateLimiter
 from tools.source_guard import (
     ACCESS_PAUSE_STATUSES,
     SourceGuard,
-    is_source_runnable,
+    build_source_registry,
     sanitize_incident_text,
+    source_skip_reason,
 )
 from tools.scraper import parse_retry_after_seconds
 from tools.query_builder import country_search_code
+from tools.run_context import record_call, status_from_exception
 
 logger = structlog.get_logger()
 
@@ -81,7 +83,7 @@ class SourceWaterfall:
         discovered: list[RawCompany] = []
         source_errors = query_params.setdefault("_source_errors", [])
         guard = SourceGuard(org_id=query_params.get("org_id"))
-        cfg_map = {s["code"]: s for s in (source_configs or []) if s.get("code")}
+        registry = build_source_registry(source_configs)
         is_pakistan = country_search_code(query_params.get("country") or "Pakistan") == "pk"
         pakistan_only_discovery = {"LAYER_B_REGISTRIES", "LAYER_C_CHAMBERS"}
 
@@ -108,9 +110,15 @@ class SourceWaterfall:
                 continue
             if source.code in guard.paused_codes:
                 continue
-            runnable, skip_reason = is_source_runnable(cfg_map.get(source.code))
-            if not runnable:
+            skip_reason = source_skip_reason(registry, source.code)
+            if skip_reason:
                 logger.info("waterfall_source_skipped", source=source.code, reason=skip_reason)
+                if skip_reason == "registry_unavailable":
+                    source_errors.append({
+                        "source": source.code,
+                        "status": 0,
+                        "error": "Source controls could not be read; source not run",
+                    })
                 continue
 
             started = time.monotonic()
@@ -124,6 +132,7 @@ class SourceWaterfall:
                     duration_ms=int((time.monotonic() - started) * 1000),
                 )
             except httpx.HTTPStatusError as exc:
+                record_call(source.code, "discovery", status_from_exception(exc))
                 status = exc.response.status_code if exc.response is not None else 0
                 retry_after = parse_retry_after_seconds(
                     exc.response.headers.get("retry-after") if exc.response is not None else None
@@ -136,6 +145,7 @@ class SourceWaterfall:
                 })
                 logger.warning("waterfall_discovery_http_error", source=source.code, status=status)
             except Exception as exc:
+                record_call(source.code, "discovery", status_from_exception(exc))
                 await guard.report_event(source.code, "SYNC_FAILED", summary=str(exc))
                 source_errors.append({
                     "source": source.code,
@@ -160,7 +170,7 @@ class SourceWaterfall:
         )
         all_signals: list[BusinessSignal] = []
         guard = SourceGuard(org_id=str((enriched.raw_data or {}).get("org_id") or "") or None)
-        cfg_map = {s["code"]: s for s in (source_configs or []) if s.get("code")}
+        registry = build_source_registry(source_configs)
         is_pakistan = country_search_code(enriched.country) == "pk"
         pakistan_only_enrichment = {"LAYER_B_REGISTRIES", "LAYER_C_CHAMBERS", "LAYER_D_SECP"}
 
@@ -181,8 +191,12 @@ class SourceWaterfall:
                 continue
             if layer.code in guard.paused_codes:
                 continue
-            runnable, skip_reason = is_source_runnable(cfg_map.get(layer.code))
-            if not runnable:
+            skip_reason = source_skip_reason(registry, layer.code)
+            # Social and job research call the search provider, so its controls apply to them.
+            if not skip_reason and layer in (self.layer_f, self.layer_h):
+                if source_skip_reason(registry, self.layer_e.code):
+                    skip_reason = "search_source_blocked"
+            if skip_reason:
                 logger.info("waterfall_enrich_skipped", source=layer.code, reason=skip_reason)
                 continue
 
@@ -197,6 +211,8 @@ class SourceWaterfall:
                     duration_ms=int((time.monotonic() - started) * 1000),
                 )
             except httpx.HTTPStatusError as exc:
+                record_call(layer.code, "research", status_from_exception(exc))
+                enriched.raw_data.setdefault("failed_layers", []).append(layer.code)
                 status = exc.response.status_code if exc.response is not None else 0
                 retry_after = parse_retry_after_seconds(
                     exc.response.headers.get("retry-after") if exc.response is not None else None
@@ -206,6 +222,8 @@ class SourceWaterfall:
                 else:
                     await guard.report_event(layer.code, "SYNC_FAILED", http_status=status, summary=str(exc))
             except Exception as exc:
+                record_call(layer.code, "research", status_from_exception(exc))
+                enriched.raw_data.setdefault("failed_layers", []).append(layer.code)
                 await guard.report_event(layer.code, "SYNC_FAILED", summary=str(exc))
                 logger.warning(
                     "waterfall_enrichment_layer_failed",

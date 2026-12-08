@@ -68,9 +68,7 @@ export class UpdateDecisionMakerDto {
   @IsEmail()
   businessEmail?: string;
 
-  @IsOptional()
-  @IsEnum(EmailStatus)
-  emailStatus?: EmailStatus;
+  // Verification statuses are not editable here; they change only through verify().
 
   @IsOptional()
   @IsString()
@@ -87,10 +85,6 @@ export class UpdateDecisionMakerDto {
   @IsOptional()
   @IsEnum(PhoneSource)
   phoneSource?: PhoneSource;
-
-  @IsOptional()
-  @IsEnum(PersonStatus)
-  personStatus?: PersonStatus;
 
   @IsOptional()
   @IsString()

@@ -17,7 +17,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CampaignsService } from './campaigns.service';
-import { CreateCampaignDto, QueryCampaignsDto } from './dto/campaign.dto';
+import { BulkDeleteCampaignsDto, CreateCampaignDto, QueryCampaignsDto } from './dto/campaign.dto';
 
 @Controller('campaigns')
 @RequireModule('campaigns')
@@ -96,8 +96,19 @@ export class CampaignsController {
     return this.campaignsService.cancel(user, id, this.extractMeta(req));
   }
 
+  @Post('bulk-delete')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.SUPER_ADMIN)
+  bulkDelete(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: BulkDeleteCampaignsDto,
+    @Req() req: Request,
+  ) {
+    return this.campaignsService.bulkRemove(user, dto.ids, this.extractMeta(req));
+  }
+
   @Delete(':id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER)
+  @Roles(UserRole.SUPER_ADMIN)
   remove(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

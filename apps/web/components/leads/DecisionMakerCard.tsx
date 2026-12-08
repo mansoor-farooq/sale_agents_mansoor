@@ -61,7 +61,7 @@ export function DecisionMakerCard({
         {isFallback && (
           <div className="flex items-center gap-1.5 rounded bg-amber-50 p-2 text-amber-800">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>No named DM verified — using official company contact route</span>
+            <span>Unnamed contact route — review the company profile before outreach</span>
           </div>
         )}
 
@@ -134,7 +134,7 @@ export function DecisionMakerCard({
             onClick={() => onVerify(dm.id)}
           >
             <UserCheck className="h-3.5 w-3.5" />
-            Mark Verified
+            Confirm person &amp; role
           </Button>
         )}
       </CardContent>

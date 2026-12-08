@@ -1,3 +1,33 @@
+export type CampaignProgressInput = {
+  discovered: number;
+  researched?: number;
+  qualified: number;
+  failed: number;
+  total: number;
+  status?: string;
+  currentStage?: string;
+};
+
+/**
+ * Keep every campaign progress surface on the same data-based calculation.
+ * Stage labels are useful context, but should not change the percentage by
+ * themselves (that was the source of the 1% vs 5% mismatch).
+ */
+export function getCampaignProgressPercent({
+  discovered,
+  researched = 0,
+  qualified,
+  failed,
+  total,
+  status = 'RUNNING',
+}: CampaignProgressInput): number {
+  if (status === 'COMPLETED') return 100;
+
+  const target = Math.max(1, total || discovered || researched || qualified || failed || 1);
+  const completed = Math.max(0, discovered, researched, qualified, failed);
+  return Math.min(100, Math.round((completed / target) * 100));
+}
+
 export function AgentProgressBar({
   discovered,
   researched = 0,
@@ -6,35 +36,8 @@ export function AgentProgressBar({
   total,
   status = 'RUNNING',
   currentStage,
-}: {
-  discovered: number;
-  researched?: number;
-  qualified: number;
-  failed: number;
-  total: number;
-  status?: string;
-  currentStage?: string;
-}) {
-  const stageProgress: Record<string, number> = {
-    PENDING: 0,
-    DISCOVERY: 15,
-    IDENTITY_RESOLUTION: 28,
-    RESEARCH: 45,
-    OPPORTUNITY_ANALYSIS: 58,
-    DM_FINDER: 68,
-    CONTACT_ENRICHMENT: 78,
-    VERIFICATION: 88,
-    LEAD_SCORING: 94,
-    SALES_INTELLIGENCE: 97,
-    COMPLETED: 100,
-  };
-  const denom = Math.max(1, total || discovered || 1);
-  const discoveryProgress = Math.min(15, Math.round((discovered / denom) * 15));
-  const pct = status === 'COMPLETED'
-    ? 100
-    : status === 'FAILED' || status === 'CANCELLED'
-      ? Math.max(1, stageProgress[currentStage || ''] || 0)
-      : Math.max(discoveryProgress, stageProgress[currentStage || ''] || 5);
+}: CampaignProgressInput) {
+  const pct = getCampaignProgressPercent({ discovered, researched, qualified, failed, total, status, currentStage });
   const stageLabel = (currentStage || status || 'RUNNING')
     .replaceAll('_', ' ')
     .toLowerCase()

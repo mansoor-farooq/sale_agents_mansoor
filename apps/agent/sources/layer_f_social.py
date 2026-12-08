@@ -8,6 +8,7 @@ from models.evidence import BusinessSignal
 from sources.base import BaseSource
 from sources.layer_e_search import SearchEngineSource
 from tools.query_builder import QueryBuilder
+from tools.run_context import current_org_id
 
 PERSONAL_PROFILE_MARKERS = (
     "/profile.php",
@@ -60,7 +61,7 @@ class SocialBusinessSource(BaseSource):
 
     async def enrich(self, company: EnrichedCompany) -> tuple[EnrichedCompany, list[BusinessSignal]]:
         signals: list[BusinessSignal] = []
-        cache_key = f"{company.domain or company.normalized_name}".lower()
+        cache_key = f"{current_org_id()}:{company.domain or company.normalized_name}".lower()
         cached = self.cache.get("social_analysis", cache_key)
         if cached:
             if cached.get("facebook_data"):

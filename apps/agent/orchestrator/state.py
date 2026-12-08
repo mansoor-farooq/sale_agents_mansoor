@@ -47,4 +47,7 @@ class AgentState(TypedDict, total=False):
     errors: list[dict[str, Any]]
     retry_metadata: dict[str, Any]
     should_fail: bool
+    campaign_halted: bool
+    provider_calls: dict[str, Any]
+    run_summary: dict[str, Any]
     failed_review_required: bool

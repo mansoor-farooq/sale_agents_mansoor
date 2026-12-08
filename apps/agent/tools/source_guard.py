@@ -13,6 +13,27 @@ logger = structlog.get_logger()
 
 ACCESS_PAUSE_STATUSES = frozenset({401, 403, 429})
 
+# Connector codes as declared by the classes in sources/.
+SOURCE_CODES = (
+    "LAYER_A_INTERNAL",
+    "LAYER_B_REGISTRIES",
+    "LAYER_C_CHAMBERS",
+    "LAYER_D_SECP",
+    "LAYER_E_SEARCH",
+    "LAYER_F_SOCIAL",
+    "LAYER_G_WEBSITE",
+    "LAYER_H_JOBS",
+    "LAYER_I_B2B",
+)
+
+# Codes that older seeds and cloned organizations still hold in SourceConfig.
+LEGACY_SOURCE_CODES = {
+    "LAYER_B_FBR": "LAYER_B_REGISTRIES",
+    "LAYER_D_SEARCH": "LAYER_E_SEARCH",
+    "LAYER_E_WEBSITE": "LAYER_G_WEBSITE",
+    "LAYER_G_JOBS": "LAYER_H_JOBS",
+}
+
 
 def sanitize_incident_text(text: str | None) -> str:
     if not text:
@@ -31,6 +52,8 @@ def is_source_runnable(source_cfg: dict[str, Any] | None, now: datetime | None =
     """Verify source is enabled, approved, not killed/paused, and outside Retry-After/circuit cooldown."""
     if source_cfg is None:
         return True, None
+    if source_cfg.get("registryUnavailable"):
+        return False, "registry_unavailable"
     if source_cfg.get("killSwitch"):
         return False, "kill_switch_active"
     if not source_cfg.get("isActive", True):
@@ -55,6 +78,37 @@ def is_source_runnable(source_cfg: dict[str, Any] | None, now: datetime | None =
             if val > ref_now:
                 return False, f"cooldown_{field}"
     return True, None
+
+
+def build_source_registry(source_configs: list[dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
+    """Index tenant source rows by connector code.
+
+    Legacy codes map to the current one. If two rows describe one connector, the
+    blocked row wins, so a kill switch set on either of them still holds.
+    """
+    registry: dict[str, dict[str, Any]] = {}
+    for row in source_configs or []:
+        code = row.get("code")
+        if not code:
+            continue
+        code = LEGACY_SOURCE_CODES.get(code, code)
+        if code not in registry or is_source_runnable(registry[code])[0]:
+            registry[code] = row
+    return registry
+
+
+def source_skip_reason(registry: dict[str, dict[str, Any]], code: str) -> str | None:
+    """Why a connector must not run, or None. An empty registry restricts nothing."""
+    if not registry:
+        return None
+    if code not in registry:
+        return "not_registered"
+    return is_source_runnable(registry[code])[1]
+
+
+def unavailable_source_registry() -> list[dict[str, Any]]:
+    """Fail closed when tenant source controls cannot be read."""
+    return [{"code": code, "registryUnavailable": True} for code in SOURCE_CODES]
 
 
 class SourceGuard:

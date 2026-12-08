@@ -1,6 +1,6 @@
 import { AuthUser } from '@infa/shared-types';
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { EmailStatus, PersonStatus, Prisma, UserRole } from '@prisma/client';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { EmailStatus, PersonStatus, PhoneSource, Prisma, UserRole } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -31,6 +31,8 @@ export class DecisionMakersService {
 
     const where: Prisma.DecisionMakerWhereInput = {
       company: { orgId: user.orgId },
+      fullName: { not: null },
+      sourceUrl: { not: null },
     };
 
     if (query.companyId) {
@@ -77,7 +79,7 @@ export class DecisionMakersService {
     this.ensureNotReadOnly(user);
 
     const dm = await this.prisma.decisionMaker.findFirst({
-      where: { id, company: { orgId: user.orgId } },
+      where: { id, company: { orgId: user.orgId }, fullName: { not: null }, sourceUrl: { not: null } },
       include: {
         company: true,
         leads: {
@@ -118,6 +120,14 @@ export class DecisionMakersService {
       throw new NotFoundException(`DecisionMaker ${id} not found`);
     }
 
+    // A verification applies to the value that was checked. Changing the value
+    // withdraws it.
+    const changed = (field: keyof UpdateDecisionMakerDto & keyof typeof existing) =>
+      dto[field] !== undefined && dto[field] !== existing[field];
+    const identityChanged = changed('fullName') || changed('jobTitle') || changed('sourceUrl');
+    const phoneChanged =
+      changed('workPhone') || changed('businessMobile') || changed('whatsappBusiness');
+
     const updated = await this.prisma.decisionMaker.update({
       where: { id },
       data: {
@@ -125,6 +135,13 @@ export class DecisionMakersService {
         ...(dto.fullName
           ? { normalizedName: dto.fullName.trim().toLowerCase() }
           : {}),
+        ...(identityChanged
+          ? { personStatus: PersonStatus.UNVERIFIED, lastVerifiedAt: null }
+          : {}),
+        ...(changed('businessEmail')
+          ? { emailStatus: EmailStatus.UNVERIFIED, emailVerifiedAt: null }
+          : {}),
+        ...(phoneChanged && !dto.phoneSource ? { phoneSource: PhoneSource.UNVERIFIED } : {}),
       },
     });
 
@@ -159,18 +176,36 @@ export class DecisionMakersService {
       throw new NotFoundException(`DecisionMaker ${id} not found`);
     }
 
-    const now = new Date();
-    const emailStatus = dto.emailStatus ?? EmailStatus.VERIFIED;
-    const personStatus = dto.personStatus ?? PersonStatus.VERIFIED;
+    if (!(existing.fullName || '').trim() || !(existing.sourceUrl || '').trim()) {
+      throw new BadRequestException('Only named contacts with a public source URL can be verified');
+    }
 
+    // Only what the caller states was checked is recorded. Confirming a person
+    // says nothing about their email or phone.
+    if (!dto.emailStatus && !dto.personStatus && !dto.phoneSource) {
+      throw new BadRequestException('State what was checked: personStatus, emailStatus or phoneSource');
+    }
+    if (dto.emailStatus === EmailStatus.VERIFIED && !(existing.businessEmail || '').trim()) {
+      throw new BadRequestException('This contact has no email address to verify');
+    }
+
+    const now = new Date();
     const updated = await this.prisma.decisionMaker.update({
       where: { id },
       data: {
-        emailStatus,
-        personStatus,
+        ...(dto.personStatus
+          ? {
+              personStatus: dto.personStatus,
+              lastVerifiedAt: dto.personStatus === PersonStatus.VERIFIED ? now : null,
+            }
+          : {}),
+        ...(dto.emailStatus
+          ? {
+              emailStatus: dto.emailStatus,
+              emailVerifiedAt: dto.emailStatus === EmailStatus.VERIFIED ? now : null,
+            }
+          : {}),
         ...(dto.phoneSource ? { phoneSource: dto.phoneSource } : {}),
-        emailVerifiedAt: emailStatus === EmailStatus.VERIFIED ? now : existing.emailVerifiedAt,
-        lastVerifiedAt: now,
       },
     });
 

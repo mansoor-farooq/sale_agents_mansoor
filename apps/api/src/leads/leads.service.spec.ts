@@ -33,6 +33,7 @@ describe('LeadsService RBAC & Workflows', () => {
   let auditService: { log: jest.Mock };
   let exportService: { exportLeads: jest.Mock };
   let agentsGateway: { emitLeadStatusChanged: jest.Mock };
+  let suppressionEntry: { findMany: jest.Mock };
 
   const orgId = '11111111-1111-1111-1111-111111111111';
   const repUser: AuthUser = {
@@ -100,6 +101,8 @@ describe('LeadsService RBAC & Workflows', () => {
     auditService = { log: jest.fn().mockResolvedValue({ id: 'audit-1' }) };
     exportService = { exportLeads: jest.fn() };
     agentsGateway = { emitLeadStatusChanged: jest.fn() };
+    suppressionEntry = { findMany: jest.fn().mockResolvedValue([]) };
+    (prisma as any).suppressionEntry = suppressionEntry;
 
     service = new LeadsService(
       prisma as unknown as PrismaService,
@@ -277,6 +280,118 @@ describe('LeadsService RBAC & Workflows', () => {
       );
     });
 
+    it('blocks approval when enforcement is enabled without a current accepted decision', async () => {
+      const previousMode = process.env.EVIDENCE_GATE_MODE;
+      process.env.EVIDENCE_GATE_MODE = 'enforce';
+      prisma.lead.findFirst.mockResolvedValue({
+        id: 'lead-1',
+        orgId,
+        status: LeadStatus.VERIFIED,
+        approvedById: null,
+        company: { id: 'company-1', name: 'Example', domain: null, mainEmail: null, mainPhone: null },
+        decisionMakers: [],
+        scoringBreakdown: {
+          _evidenceShadow: { decision: { outcome: 'NEEDS_EVIDENCE', expires_at: '2099-01-01T00:00:00.000Z' } },
+        },
+      });
+
+      try {
+        await expect(service.approve(managerUser, 'lead-1')).rejects.toThrow(
+          'Current accepted evidence decision is required',
+        );
+        expect(prisma.lead.update).not.toHaveBeenCalled();
+      } finally {
+        if (previousMode === undefined) delete process.env.EVIDENCE_GATE_MODE;
+        else process.env.EVIDENCE_GATE_MODE = previousMode;
+      }
+    });
+
+    it('allows approval for a current accepted decision when enforcement is enabled', async () => {
+      const previousMode = process.env.EVIDENCE_GATE_MODE;
+      process.env.EVIDENCE_GATE_MODE = 'enforce';
+      prisma.lead.findFirst.mockResolvedValue({
+        id: 'lead-1',
+        orgId,
+        status: LeadStatus.VERIFIED,
+        approvedById: null,
+        company: { id: 'company-1', name: 'Example', domain: null, mainEmail: null, mainPhone: null },
+        decisionMakers: [],
+        scoringBreakdown: {
+          _evidenceShadow: { decision: { outcome: 'ACCEPTED', expires_at: '2099-01-01T00:00:00.000Z' } },
+        },
+      });
+      prisma.lead.update.mockResolvedValue({
+        id: 'lead-1',
+        status: LeadStatus.APPROVED,
+        approvedById: managerUser.id,
+      });
+
+      try {
+        await expect(service.approve(managerUser, 'lead-1')).resolves.toEqual(
+          expect.objectContaining({ status: LeadStatus.APPROVED }),
+        );
+      } finally {
+        if (previousMode === undefined) delete process.env.EVIDENCE_GATE_MODE;
+        else process.env.EVIDENCE_GATE_MODE = previousMode;
+      }
+    });
+
+    it('blocks approval for a suppressed lead when enforcement is enabled', async () => {
+      const previousMode = process.env.EVIDENCE_GATE_MODE;
+      process.env.EVIDENCE_GATE_MODE = 'enforce';
+      prisma.lead.findFirst.mockResolvedValue({
+        id: 'lead-1',
+        orgId,
+        status: LeadStatus.VERIFIED,
+        approvedById: null,
+        company: { id: 'company-1', name: 'Example', domain: 'example.test', mainEmail: null, mainPhone: null },
+        decisionMakers: [],
+        scoringBreakdown: {
+          _evidenceShadow: { decision: { outcome: 'ACCEPTED', expires_at: '2099-01-01T00:00:00.000Z' } },
+        },
+      });
+      suppressionEntry.findMany.mockResolvedValue([
+        { entryType: 'DOMAIN', value: 'example.test', reason: 'existing customer' },
+      ]);
+
+      try {
+        await expect(service.approve(managerUser, 'lead-1')).rejects.toThrow(
+          'Suppressed leads cannot be approved',
+        );
+        expect(prisma.lead.update).not.toHaveBeenCalled();
+      } finally {
+        if (previousMode === undefined) delete process.env.EVIDENCE_GATE_MODE;
+        else process.env.EVIDENCE_GATE_MODE = previousMode;
+      }
+    });
+
+    it('blocks filtered export when the stored accepted decision has expired', async () => {
+      const previousMode = process.env.EVIDENCE_GATE_MODE;
+      process.env.EVIDENCE_GATE_MODE = 'enforce';
+      prisma.lead.findMany.mockResolvedValue([
+        {
+          id: 'lead-1',
+          orgId,
+          company: { id: 'company-1', name: 'Example', domain: null, mainEmail: null, mainPhone: null },
+          decisionMakers: [],
+          evidences: [],
+          scoringBreakdown: {
+            _evidenceShadow: { decision: { outcome: 'ACCEPTED', expires_at: '2000-01-01T00:00:00.000Z' } },
+          },
+        },
+      ]);
+
+      try {
+        await expect(service.exportFiltered(managerUser, { format: 'xlsx' })).rejects.toThrow(
+          'Current accepted evidence decision is required',
+        );
+        expect(exportService.exportLeads).not.toHaveBeenCalled();
+      } finally {
+        if (previousMode === undefined) delete process.env.EVIDENCE_GATE_MODE;
+        else process.env.EVIDENCE_GATE_MODE = previousMode;
+      }
+    });
+
     it('assigns approved lead to active org user and transitions status to ASSIGNED', async () => {
       prisma.lead.findFirst.mockResolvedValue({
         id: 'lead-1',
@@ -348,6 +463,33 @@ describe('LeadsService RBAC & Workflows', () => {
         where: { id: 'lead-1' },
         select: { id: true, assignedToId: true },
       });
+    });
+
+    it('blocks bulkApprove when enforcement is enabled and any lead lacks a current accepted decision', async () => {
+      const previousMode = process.env.EVIDENCE_GATE_MODE;
+      process.env.EVIDENCE_GATE_MODE = 'enforce';
+      prisma.lead.findMany.mockResolvedValue([
+        {
+          id: 'lead-1',
+          orgId,
+          status: LeadStatus.VERIFIED,
+          company: { id: 'company-1', name: 'Example', domain: null, mainEmail: null, mainPhone: null },
+          decisionMakers: [],
+          scoringBreakdown: {
+            _evidenceShadow: { decision: { outcome: 'NEEDS_EVIDENCE', expires_at: '2099-01-01T00:00:00.000Z' } },
+          },
+        },
+      ]);
+
+      try {
+        await expect(
+          service.bulkApprove(managerUser, { leadIds: ['lead-1'] }),
+        ).rejects.toThrow('Current accepted evidence decision is required');
+        expect(prisma.lead.updateMany).not.toHaveBeenCalled();
+      } finally {
+        if (previousMode === undefined) delete process.env.EVIDENCE_GATE_MODE;
+        else process.env.EVIDENCE_GATE_MODE = previousMode;
+      }
     });
   });
 });

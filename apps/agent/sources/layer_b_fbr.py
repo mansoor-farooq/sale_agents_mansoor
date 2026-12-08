@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any
 
-import httpx
 import openpyxl
 
 from models.company import EnrichedCompany, FBRBusinessData, RawCompany
@@ -25,16 +24,27 @@ def parse_fbr_atl_xlsx(content: bytes, max_rows: int = 500) -> list[FBRBusinessD
         return []
     headers = [str(h or "").strip().lower() for h in headers_raw]
 
-    def _find_col(candidates: list[str], default_idx: int) -> int:
+    def _find_col(candidates: list[str]) -> int | None:
         for idx, h in enumerate(headers):
             if any(c in h for c in candidates):
                 return idx
-        return default_idx if default_idx < len(headers) else 0
+        return None
 
-    ntn_idx = _find_col(["ntn", "cnic"], 0)
-    name_idx = _find_col(["name", "business"], 1)
-    status_idx = _find_col(["status", "atl"], 2)
-    strn_idx = _find_col(["strn", "sales tax"], 3)
+    def _cell(row: tuple[Any, ...], idx: int | None) -> str:
+        if idx is None or idx >= len(row):
+            return ""
+        return str(row[idx] or "").strip()
+
+    ntn_idx = _find_col(["ntn", "cnic"])
+    name_idx = _find_col(["name", "business"])
+    if ntn_idx is None:
+        ntn_idx = 0
+    if name_idx is None:
+        name_idx = 1 if len(headers) > 1 else 0
+    # Status and STRN are claims about the taxpayer: read them only from a column
+    # that is labelled as such, never from a positional guess.
+    status_idx = _find_col(["status", "atl"])
+    strn_idx = _find_col(["strn", "sales tax reg", "sales tax number", "sales tax no"])
 
     parsed: list[FBRBusinessData] = []
     now = datetime.now(timezone.utc)
@@ -43,19 +53,21 @@ def parse_fbr_atl_xlsx(content: bytes, max_rows: int = 500) -> list[FBRBusinessD
             break
         if not row or all(cell is None for cell in row):
             continue
-        bname = str(row[name_idx] or "").strip()
+        bname = _cell(row, name_idx)
         if not bname:
             continue
-        ntn_val = str(row[ntn_idx] or "").strip() or None
-        strn_val = str(row[strn_idx] or "").strip() if strn_idx < len(row) else None
-        status_val = str(row[status_idx] or "ACTIVE").strip().upper() if status_idx < len(row) else "ACTIVE"
+        ntn_val = _cell(row, ntn_idx) or None
+        strn_val = _cell(row, strn_idx)
+        if not any(ch.isdigit() for ch in strn_val):
+            strn_val = ""
+        status_val = _cell(row, status_idx).upper() or "UNKNOWN"
         parsed.append(
             FBRBusinessData(
                 ntn=ntn_val,
                 strn=strn_val or None,
                 business_name=bname,
-                status=status_val or "ACTIVE",
-                is_sales_tax_registered=bool(strn_val) or "ACTIVE" in status_val,
+                status=status_val,
+                is_sales_tax_registered=bool(strn_val),
                 source_url=FBR_ATL_PUBLIC_URL,
                 checked_at=now,
             )
@@ -65,7 +77,7 @@ def parse_fbr_atl_xlsx(content: bytes, max_rows: int = 500) -> list[FBRBusinessD
 
 def assess_fbr_invoicing_need(fbr_data: FBRBusinessData, company: EnrichedCompany) -> BusinessSignal | None:
     """Evaluate FBR Digital Invoicing need from FBR ATL / Sales Tax registration status."""
-    if not (fbr_data.is_sales_tax_registered or fbr_data.status == "ACTIVE"):
+    if not (fbr_data.is_sales_tax_registered and fbr_data.status == "ACTIVE"):
         return None
     tier_note = f" ({fbr_data.tier})" if fbr_data.tier else ""
     erp_note = f" currently using {company.existing_erp}" if company.existing_erp else ""
@@ -83,7 +95,7 @@ def assess_fbr_invoicing_need(fbr_data: FBRBusinessData, company: EnrichedCompan
 
 
 class FBRRegistrySource(BaseSource):
-    """Layer B (Layer 2): FBR ATL-ST / ATL-IT public registry lookup with 7-day cache."""
+    """Layer B (Layer 2): FBR Active Taxpayer List, from imported official files only."""
 
     code = "LAYER_B_REGISTRIES"
     name = "FBR ATL Public Registry"
@@ -91,33 +103,13 @@ class FBRRegistrySource(BaseSource):
     reliability = 0.92
 
     async def lookup_company(self, name: str, ntn: str | None = None) -> FBRBusinessData | None:
-        cache_key = (ntn or normalize_name(name)).strip().lower()
-        if not cache_key:
-            return None
+        """Live ATL lookup is off: we have no parser for a verifiable result row.
 
-        cached = self.cache.get("fbr_atl", cache_key)
-        if cached is not None:
-            return FBRBusinessData(**cached)
-
-        await self.rate_limiter.acquire("fbr", 20)
-        try:
-            async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
-                params = {"NTN": ntn} if ntn else {"Name": name}
-                resp = await client.get(FBR_ATL_PUBLIC_URL, params=params)
-                if resp.status_code == 200 and "active" in resp.text.lower():
-                    data = FBRBusinessData(
-                        ntn=ntn,
-                        business_name=name,
-                        status="ACTIVE",
-                        is_sales_tax_registered=True,
-                        source_url=str(resp.url),
-                        checked_at=datetime.now(timezone.utc),
-                    )
-                    self.cache.set("fbr_atl", cache_key, data.model_dump(mode="json"))
-                    return data
-        except Exception as exc:
-            self.logger.debug("fbr_public_lookup_unavailable", name=name, error=str(exc))
-
+        A word such as "active" somewhere on a page is not proof of registration.
+        Returning None means "not checked", never "not registered". Old cache
+        entries are deliberately ignored because the previous check wrote them.
+        """
+        self.logger.info("registry_lookup_not_verifiable", registry="FBR_ATL", company=name)
         return None
 
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:

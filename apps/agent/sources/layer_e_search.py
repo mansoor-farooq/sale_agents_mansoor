@@ -10,8 +10,16 @@ from models.company import EnrichedCompany, RawCompany
 from models.evidence import BusinessSignal
 from sources.base import BaseSource
 from tools.identity_matcher import extract_domain, normalize_name
+from tools.list_expander import expand_list_pages
 from tools.lead_quality import is_sales_company_candidate
 from tools.query_builder import QueryBuilder, country_search_code
+from tools.run_context import (
+    ProviderStatus,
+    current_org_id,
+    describe_exception,
+    record_call,
+    status_from_exception,
+)
 
 SERPER_ENDPOINT = "https://google.serper.dev/search"
 TAVILY_ENDPOINT = "https://api.tavily.com/search"
@@ -37,7 +45,7 @@ class SearchEngineSource(BaseSource):
         country_code: str | None = None,
     ) -> list[dict[str, Any]]:
         search_code = country_search_code(country_code)
-        cache_key = f"{query.lower().strip()}:{num}:{search_code or 'global'}"
+        cache_key = f"{current_org_id()}:{query.lower().strip()}:{num}:{search_code or 'global'}"
         cached = self.cache.get("search_results", cache_key)
         if cached is not None:
             return cached
@@ -45,7 +53,10 @@ class SearchEngineSource(BaseSource):
         results: list[dict[str, Any]] = []
         serper_key = settings.SERPER_API_KEY.strip()
         tavily_key = settings.TAVILY_API_KEY.strip()
-        brave_key = settings.BRAVE_SEARCH_API_KEY.strip()
+        # Brave's terms forbid storing results, which this pipeline does.
+        brave_key = settings.BRAVE_SEARCH_API_KEY.strip() if settings.BRAVE_STORAGE_PERMITTED else ""
+        if not (serper_key or tavily_key or brave_key):
+            record_call("web_search", "search", ProviderStatus.NOT_CONFIGURED)
 
         if serper_key:
             await self.rate_limiter.acquire("serper", settings.SERPER_REQUESTS_PER_MINUTE)
@@ -71,8 +82,10 @@ class SearchEngineSource(BaseSource):
                                     "provider": "serper",
                                 }
                             )
+                record_call("serper", "search", ProviderStatus.OK if results else ProviderStatus.EMPTY)
             except Exception as exc:
-                self.logger.warning("serper_search_failed", query=query, error=str(exc))
+                record_call("serper", "search", status_from_exception(exc))
+                self.logger.warning("serper_search_failed", query=query, error=describe_exception(exc))
 
         if not results and tavily_key:
             await self.rate_limiter.acquire("tavily", settings.TAVILY_REQUESTS_PER_MINUTE)
@@ -103,8 +116,10 @@ class SearchEngineSource(BaseSource):
                                     "provider": "tavily",
                                 }
                             )
+                record_call("tavily", "search", ProviderStatus.OK if results else ProviderStatus.EMPTY)
             except Exception as exc:
-                self.logger.warning("tavily_search_failed", query=query, error=str(exc))
+                record_call("tavily", "search", status_from_exception(exc))
+                self.logger.warning("tavily_search_failed", query=query, error=describe_exception(exc))
 
         if not results and brave_key:
             await self.rate_limiter.acquire("brave", settings.BRAVE_REQUESTS_PER_MINUTE)
@@ -127,8 +142,10 @@ class SearchEngineSource(BaseSource):
                                     "provider": "brave",
                                 }
                             )
+                record_call("brave", "search", ProviderStatus.OK if results else ProviderStatus.EMPTY)
             except Exception as exc:
-                self.logger.warning("brave_search_failed", query=query, error=str(exc))
+                record_call("brave", "search", status_from_exception(exc))
+                self.logger.warning("brave_search_failed", query=query, error=describe_exception(exc))
 
         if results:
             self.cache.set("search_results", cache_key, results)
@@ -164,8 +181,6 @@ class SearchEngineSource(BaseSource):
             city=query_params.get("city"),
             area=query_params.get("area"),
             keywords=query_params.get("keywords"),
-            service_focus=query_params.get("service_focus"),
-            service_focuses=query_params.get("service_focuses"),
             provinces=query_params.get("provinces"),
             cities=query_params.get("cities"),
             areas=query_params.get("areas"),
@@ -175,10 +190,11 @@ class SearchEngineSource(BaseSource):
         limit = int(query_params.get("limit") or 10)
         discovered: list[RawCompany] = []
         seen_domains: set[str] = set()
+        list_pages: list[str] = []
 
-        # Keep the waterfall bounded while allowing each selected service/location
-        # to contribute at least one targeted query.
-        query_limit = min(10, max(3, len(query_params.get("service_focuses") or []) + len(query_params.get("cities") or []) + len(query_params.get("provinces") or [])))
+        # Keep the waterfall bounded while allowing each selected location to
+        # contribute at least one targeted query.
+        query_limit = min(10, max(3, len(query_params.get("cities") or []) + len(query_params.get("provinces") or [])))
         async def search_query(query: str) -> list[dict[str, Any]]:
             return await self.search(
                 query,
@@ -218,9 +234,6 @@ class SearchEngineSource(BaseSource):
                     "normalized_name": normalize_name(title),
                     "domain": domain,
                     "website": f"https://{domain}",
-                    "industry": query_params.get("industry"),
-                    "city": query_params.get("city"),
-                    "area": query_params.get("area"),
                     "country": query_params.get("country") or "Pakistan",
                     "primary_source": self.code,
                     "source_url": link,
@@ -233,6 +246,7 @@ class SearchEngineSource(BaseSource):
                     query_params.setdefault("_rejected_candidates", []).append(
                         {"name": title, "domain": domain, "reason": rejection_reason or "sales_quality_filter"}
                     )
+                    list_pages.append(link)
                     continue
                 discovered.append(
                     RawCompany(
@@ -245,6 +259,18 @@ class SearchEngineSource(BaseSource):
                 if len(discovered) >= limit:
                     return discovered
 
+        if settings.SCRAPER_EXPAND_LIST_PAGES and list_pages:
+            discovered.extend(
+                await expand_list_pages(
+                    list_pages[:3],
+                    limit=limit - len(discovered),
+                    seen_domains=seen_domains,
+                    country=query_params.get("country") or "Pakistan",
+                    source_code=self.code,
+                    reliability=self.reliability,
+                    sales_only=bool(query_params.get("sales_only", True)),
+                )
+            )
         return discovered
 
     async def enrich(self, company: EnrichedCompany) -> tuple[EnrichedCompany, list[BusinessSignal]]:

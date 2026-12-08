@@ -386,18 +386,6 @@ export const api = {
       body: JSON.stringify(data),
     });
   },
-  setOrganizationUserActive(orgId: string, userId: string, isActive: boolean) {
-    return request<{
-      id: string;
-      name: string;
-      email: string;
-      role: string;
-      isActive: boolean;
-    }>(`/api/organizations/${orgId}/users/${userId}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isActive }),
-    });
-  },
   createOrganizationAdmin(
     orgId: string,
     data: { name: string; email: string; password: string },
@@ -504,6 +492,14 @@ export const api = {
           leadCount: number;
         }>;
         sourcesUsed?: Array<{ sourceCode: string; count: number }>;
+        runSummary?: {
+          outcome: 'COMPLETE' | 'PARTIAL' | 'NO_VERIFIED_RESULTS' | 'FAILED';
+          requested: number;
+          discovered: number;
+          savedLeads: number;
+          saveFailures: number;
+          providerProblems: Record<string, string>;
+        } | null;
       }
     >(`/api/campaigns/${id}`);
   },
@@ -527,6 +523,15 @@ export const api = {
   },
   cancelCampaign(id: string) {
     return request<CampaignRecord>(`/api/campaigns/${id}/cancel`, { method: 'POST' });
+  },
+  deleteCampaign(id: string) {
+    return request<{ deleted: boolean; id: string; deletedAt: string }>(`/api/campaigns/${id}`, { method: 'DELETE' });
+  },
+  bulkDeleteCampaigns(ids: string[]) {
+    return request<{ deleted: number; ids: string[] }>('/api/campaigns/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
   },
 
   // Settings & Users

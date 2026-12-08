@@ -57,14 +57,15 @@ class QueryBuilder:
         city: str | None = None,
         area: str | None = None,
         keywords: Iterable[str] | None = None,
-        service_focus: str | None = None,
-        service_focuses: Iterable[str] | None = None,
         provinces: Iterable[str] | None = None,
         cities: Iterable[str] | None = None,
         areas: Iterable[str] | None = None,
         country: str | None = None,
         sales_only: bool = False,
     ) -> list[str]:
+        """Queries describe the buyer. The services we sell are deliberately not an input:
+        searching for them finds other sellers of those services."""
+
         def as_terms(value: str | Iterable[str] | None) -> list[str]:
             if isinstance(value, str):
                 return [term.strip() for term in value.split(",") if term.strip()]
@@ -96,12 +97,6 @@ class QueryBuilder:
         else:
             location = f" in {country_term}" if country_term else ""
             queries.append(f'{ind_term} companies{location} contact website')
-
-        focus_terms = as_terms(service_focuses) or as_terms(service_focus)
-        location_terms = city_terms or province_terms
-        location_context = " ".join(f'"{item}"' for item in location_terms)
-        for focus in focus_terms:
-            queries.append(f'{ind_term} {location_context} "{focus}" {country_term}'.strip())
 
         if keywords:
             kw_part = " ".join(str(k).strip() for k in keywords if str(k).strip())

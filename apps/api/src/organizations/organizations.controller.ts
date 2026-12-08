@@ -7,7 +7,6 @@ import { Roles } from '../common/decorators/roles.decorator';
 import {
   CreateOrgAdminDto,
   CreateOrganizationDto,
-  SetOrganizationUserActiveDto,
   UpdateOrganizationDto,
 } from './dto/organization.dto';
 import { OrganizationsService } from './organizations.service';
@@ -63,22 +62,5 @@ export class OrganizationsController {
     @Req() req: Request,
   ) {
     return this.organizationsService.createOrgAdmin(user, id, dto, this.extractMeta(req));
-  }
-
-  @Patch(':orgId/users/:userId/status')
-  setOrganizationUserActive(
-    @CurrentUser() user: AuthUser,
-    @Param('orgId') orgId: string,
-    @Param('userId') userId: string,
-    @Body() dto: SetOrganizationUserActiveDto,
-    @Req() req: Request,
-  ) {
-    return this.organizationsService.setOrganizationUserActive(
-      user,
-      orgId,
-      userId,
-      dto.isActive,
-      this.extractMeta(req),
-    );
   }
 }

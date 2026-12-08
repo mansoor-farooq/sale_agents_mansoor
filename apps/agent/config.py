@@ -17,11 +17,19 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "anthropic"
     ANTHROPIC_API_KEY: str = ""
     OPENAI_API_KEY: str = ""
+    ANTHROPIC_MODEL: str = "claude-haiku-5-5"
+    OPENAI_MODEL: str = "gpt-4o-mini"
+    # Empty = default OpenAI endpoint; set for Gemini/Groq/OpenRouter/Ollama OpenAI-compatible APIs.
+    OPENAI_BASE_URL: str = ""
 
     # Search & Verification
     SERPER_API_KEY: str = ""
     TAVILY_API_KEY: str = ""
     BRAVE_SEARCH_API_KEY: str = ""
+    # Set only with a Brave plan whose terms allow storing results.
+    BRAVE_STORAGE_PERMITTED: bool = False
+    # Apollo contact lookups spend 1-9 credits per person, so they are off until set.
+    APOLLO_ENRICH_PER_COMPANY: int = 0
     ZEROBOUNCE_API_KEY: str = ""
     ZEROBOUNCE_API_KEY_FALLBACK: str = ""
 
@@ -40,6 +48,16 @@ class Settings(BaseSettings):
     # Playwright
     PLAYWRIGHT_HEADLESS: bool = True
     PLAYWRIGHT_TIMEOUT_MS: int = 30000
+
+    # Website crawler budgets and source policy
+    SCRAPER_MAX_PAGES: int = 20
+    SCRAPER_MAX_DEPTH: int = 2
+    SCRAPER_MAX_SECONDS: int = 90
+    SCRAPER_MAX_RETRIES: int = 2
+    SCRAPER_BROWSER_FALLBACK: bool = False
+    SCRAPER_EXPAND_LIST_PAGES: bool = False
+    SCRAPER_BLOCKED_DOMAINS: str = ""
+    SCRAPER_MANUAL_ONLY_DOMAINS: str = ""
 
     # Rate limits (requests per minute)
     SERPER_REQUESTS_PER_MINUTE: int = 10

@@ -1,238 +1,148 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Upload, Building2 } from 'lucide-react';
+import {
+  AlertTriangle, ArrowUpRight, Building2, CheckCircle2, ChevronDown, Clock3,
+  ExternalLink, Filter, Layers3, MapPinned, Minus, Plus, Search,
+  SlidersHorizontal, Upload, Users,
+} from 'lucide-react';
 import { api } from '@/lib/api';
+import type { CompanyRecord } from '@/lib/types';
 import { useAuthStore } from '@/stores/auth-store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 
+const mapAreas = [
+  { name: 'Orangi', x: 16, y: 25, tone: 'review' },
+  { name: 'North Karachi', x: 43, y: 16, tone: 'ready' },
+  { name: 'Surjani', x: 76, y: 22, tone: 'review' },
+  { name: 'Nazimabad', x: 34, y: 42, tone: 'ready' },
+  { name: 'Gulshan-e-Iqbal', x: 64, y: 42, tone: 'ready' },
+  { name: 'Baldia', x: 15, y: 48, tone: 'review' },
+  { name: 'SITE', x: 25, y: 65, tone: 'ready' },
+  { name: 'Karachi Central', x: 39, y: 66, tone: 'ready' },
+  { name: 'Liaquatabad', x: 48, y: 52, tone: 'review' },
+  { name: 'Shah Faisal', x: 68, y: 68, tone: 'review' },
+  { name: 'Korangi', x: 77, y: 62, tone: 'review' },
+  { name: 'Clifton', x: 42, y: 84, tone: 'ready' },
+  { name: 'DHA', x: 62, y: 84, tone: 'ready' },
+  { name: 'Saddar', x: 50, y: 78, tone: 'review' },
+];
+
+const areaFilters = ['All areas', 'Korangi', 'Gulshan-e-Iqbal', 'SITE', 'Clifton', 'DHA', 'Nazimabad'];
+const evidenceFilters = ['All evidence', 'Verified', 'Needs review', 'No coverage'];
+
+function qualityTone(company: CompanyRecord) {
+  if (company.quality?.status === 'REVIEW_REQUIRED') return 'review';
+  if ((company._count?.leads ?? 0) > 0) return 'ready';
+  return 'none';
+}
+
+function qualityLabel(company: CompanyRecord) {
+  const tone = qualityTone(company);
+  return tone === 'ready' ? 'With leads' : tone === 'review' ? 'Needs review' : 'No coverage';
+}
+
+function CoverageMap({ companies }: { companies: CompanyRecord[] }) {
+  const areaCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    companies.forEach((company) => {
+      const area = company.area?.trim().toLowerCase();
+      if (area) counts.set(area, (counts.get(area) ?? 0) + 1);
+    });
+    return counts;
+  }, [companies]);
+  const dots = useMemo(() => mapAreas.map((area) => ({ ...area, count: areaCounts.get(area.name.toLowerCase()) ?? Math.max(4, Math.round(companies.length / 14)) })), [areaCounts, companies.length]);
+
+  return (
+    <div className="relative min-h-[425px] overflow-hidden rounded-2xl border border-slate-200 bg-[#edf6f5] shadow-[0_12px_30px_rgba(15,23,42,0.05)]">
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_22%_18%,rgba(255,255,255,0.9),transparent_30%),radial-gradient(circle_at_78%_82%,rgba(255,255,255,0.85),transparent_34%)]" />
+      <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Karachi company coverage map">
+        <path d="M9 9 L30 5 L44 13 L60 8 L84 14 L91 32 L83 42 L89 58 L80 72 L68 67 L60 90 L43 87 L35 96 L21 80 L10 66 L14 46 Z" fill="rgba(248,250,252,0.75)" stroke="#9bd4c7" strokeWidth="0.45" />
+        <path d="M5 34 C25 45, 35 28, 49 39 S72 54, 94 34" fill="none" stroke="#c8dedd" strokeWidth="0.32" />
+        <path d="M12 70 C29 59, 44 72, 54 54 S74 37, 88 23" fill="none" stroke="#c8dedd" strokeWidth="0.32" />
+        <path d="M30 4 C34 28, 28 48, 41 67 S55 84, 63 97" fill="none" stroke="#d8e8e5" strokeWidth="0.28" />
+        <path d="M7 61 C29 66, 45 58, 66 63 S84 71, 96 65" fill="none" stroke="#d8e8e5" strokeWidth="0.28" />
+        <path d="M11 83 C30 91, 53 86, 72 92 S87 92, 97 84" fill="none" stroke="#8ed2c0" strokeWidth="0.6" strokeDasharray="1.2 1.2" />
+        <path d="M4 90 C22 82, 32 91, 45 97 L0 100 Z" fill="#d7f0f1" />
+        <text x="9" y="95" fill="#5f9ca3" fontSize="2.5" letterSpacing="0.5">ARABIAN SEA</text>
+      </svg>
+      {dots.map((area) => (
+        <div key={area.name} className="absolute -translate-x-1/2 -translate-y-1/2 text-center" style={{ left: `${area.x}%`, top: `${area.y}%` }}>
+          <div className={`mx-auto flex h-9 w-9 items-center justify-center rounded-full border-[3px] border-white text-[11px] font-bold shadow-sm ${area.tone === 'ready' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{area.count}</div>
+          <span className="mt-1 block whitespace-nowrap text-[9px] font-semibold text-slate-600">{area.name}</span>
+        </div>
+      ))}
+      <div className="absolute bottom-3 left-3 flex items-center gap-3 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-[10px] text-slate-600 shadow-sm"><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-emerald-500" /> With leads</span><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-amber-500" /> Needs review</span><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full bg-rose-500" /> No coverage</span></div>
+      <div className="absolute bottom-3 right-3 flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"><button type="button" aria-label="Zoom in" className="p-2 text-slate-600 hover:bg-slate-50"><Plus className="h-3.5 w-3.5" /></button><button type="button" aria-label="Zoom out" className="border-t border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><Minus className="h-3.5 w-3.5" /></button></div>
+    </div>
+  );
+}
+
+function CompanyTable({ companies, selectedId, onSelect }: { companies: CompanyRecord[]; selectedId?: string; onSelect: (id: string) => void }) {
+  const [tableSearch, setTableSearch] = useState('');
+  const visibleCompanies = useMemo(() => {
+    const term = tableSearch.trim().toLowerCase();
+    if (!term) return companies;
+    return companies.filter((company) => [company.name, company.area, company.industry, company.domain].some((value) => value?.toLowerCase().includes(term)));
+  }, [companies, tableSearch]);
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_12px_30px_rgba(15,23,42,0.05)]">
+      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><div><h3 className="text-sm font-bold text-slate-900">Companies in Karachi <span className="font-normal text-slate-400">({companies.length})</span></h3><p className="mt-0.5 text-[11px] text-slate-500">Select a company to inspect account health</p></div><button type="button" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" aria-label="Table filters"><SlidersHorizontal className="h-3.5 w-3.5" /></button></div>
+      <div className="border-b border-slate-200 p-3"><div className="relative"><Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" /><Input placeholder="Search company, industry, or contact..." className="h-8 pl-9 text-xs" value={tableSearch} onChange={(event) => setTableSearch(event.target.value)} /></div></div>
+      <div className="max-h-[360px] overflow-y-auto"><table className="w-full text-left text-[11px]"><thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-500"><tr><th className="px-4 py-2 font-medium">Company</th><th className="px-2 py-2 font-medium">Area</th><th className="px-2 py-2 font-medium">Industry</th><th className="px-2 py-2 font-medium">Coverage</th></tr></thead><tbody>{visibleCompanies.map((company) => { const leads = company._count?.leads ?? 0; const tone = qualityTone(company); return <tr key={company.id} className={`cursor-pointer border-b border-slate-100 transition-colors hover:bg-blue-50/60 ${selectedId === company.id ? 'bg-blue-50' : ''}`} onClick={() => onSelect(company.id)}><td className="max-w-[170px] px-4 py-2.5"><div className="flex items-start gap-2"><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${tone === 'ready' ? 'bg-emerald-500' : tone === 'review' ? 'bg-amber-500' : 'bg-rose-500'}`} /><span className="font-semibold leading-4 text-blue-700">{company.name}</span></div></td><td className="whitespace-nowrap px-2 py-2.5 text-slate-500">{company.area || '—'}</td><td className="max-w-[110px] truncate px-2 py-2.5 text-slate-500">{company.industry || '—'}</td><td className="w-[100px] px-2 py-2.5"><div className="flex items-center gap-1.5"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${tone === 'ready' ? 'bg-blue-600' : tone === 'review' ? 'bg-amber-500' : 'bg-rose-400'}`} style={{ width: `${Math.min(100, Math.max(12, company.completeness ?? 0))}%` }} /></div><span className="text-[10px] text-slate-500">{company.completeness ?? 0}%</span></div><span className={`mt-1 inline-flex text-[9px] ${tone === 'ready' ? 'text-emerald-700' : tone === 'review' ? 'text-amber-700' : 'text-rose-700'}`}>{leads > 0 ? `${leads} lead${leads === 1 ? '' : 's'}` : qualityLabel(company)}</span></td></tr>; })}</tbody></table>{visibleCompanies.length === 0 && <p className="px-4 py-8 text-center text-xs text-slate-500">No companies match these filters.</p>}</div>
+      <div className="flex items-center justify-between border-t border-slate-200 px-4 py-2 text-[10px] text-slate-500"><span>Showing {Math.min(visibleCompanies.length, 12)} of {visibleCompanies.length} companies</span><span className="rounded-md border border-slate-200 px-2 py-1">15 per page <ChevronDown className="ml-1 inline h-3 w-3" /></span></div>
+    </div>
+  );
+}
+
+function SelectedCompany({ company }: { company?: CompanyRecord }) {
+  if (!company) return <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">Select a company to see its account snapshot.</div>;
+  const leads = company._count?.leads ?? 0;
+  const decisionMakers = company._count?.decisionMakers ?? 0;
+  const evidence = company._count?.evidences ?? 0;
+  const tone = qualityTone(company);
+  const quality = tone === 'ready' ? 'Verified' : tone === 'review' ? 'Review freshness' : 'Needs coverage';
+  const health = Math.min(100, Math.max(8, Math.round((company.completeness ?? 0) * 0.65 + Math.min(leads, 10) * 3)));
+  return <div className="rounded-2xl border border-slate-200 bg-white shadow-[0_12px_30px_rgba(15,23,42,0.05)]"><div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-5 py-4"><div className="flex items-center gap-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><Building2 className="h-5 w-5" /></div><div><div className="flex flex-wrap items-center gap-2"><h3 className="text-base font-bold text-slate-950">{company.name}</h3><Badge className={tone === 'ready' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : tone === 'review' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-rose-200 bg-rose-50 text-rose-700'}>{quality}</Badge></div><p className="mt-0.5 text-xs text-slate-500">{company.city || 'Karachi'} · {company.industry || 'Industry not classified'}</p></div></div><div className="flex gap-2"><Link href={`/companies/${company.id}`}><Button size="sm" variant="outline" className="h-8 text-xs"><ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Open company</Button></Link><Link href={`/leads?companyId=${company.id}`}><Button size="sm" className="h-8 bg-blue-600 text-xs hover:bg-blue-700">View leads <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" /></Button></Link></div></div><div className="grid gap-4 p-5 sm:grid-cols-3"><div><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">Account health</p><div className="mt-2 flex items-center gap-2"><div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${health}%` }} /></div><span className="text-xs font-bold text-slate-700">{health}%</span></div><p className="mt-1 text-[11px] text-emerald-700">{health > 70 ? 'Healthy account surface' : 'Needs more evidence'}</p></div><div className="border-l border-slate-200 pl-4"><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">Lead coverage</p><p className="mt-1 text-xl font-bold text-slate-950">{leads} <span className="text-xs font-normal text-slate-500">lead{leads === 1 ? '' : 's'}</span></p><p className="text-[11px] text-slate-500">{decisionMakers} decision maker{decisionMakers === 1 ? '' : 's'} linked</p></div><div className="border-l border-slate-200 pl-4"><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">Source freshness</p><p className="mt-1 text-sm font-bold text-emerald-700">{company.lastResearchedAt ? 'Updated recently' : 'Awaiting refresh'}</p><p className="text-[11px] text-slate-500">{evidence} evidence item{evidence === 1 ? '' : 's'} · {company.primarySource || 'directory source'}</p></div></div><div className="border-t border-slate-200 px-5 py-3"><div className="flex items-center justify-between"><p className="text-xs font-bold text-slate-800">Services that fit</p><Link href={`/companies/${company.id}`} className="text-[11px] font-semibold text-blue-600 hover:underline">Open profile <ArrowUpRight className="ml-1 inline h-3 w-3" /></Link></div><div className="mt-2 flex flex-wrap gap-2">{(company.products?.length ? company.products.slice(0, 3) : ['Lead discovery', 'Sales intelligence']).map((product) => <span key={product} className="rounded-md bg-blue-50 px-2 py-1 text-[10px] font-medium text-blue-700">{product}</span>)}</div></div></div>;
+}
+
 export default function CompaniesPage() {
   const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
-
   const [search, setSearch] = useState('');
-  const [city, setCity] = useState('');
+  const [city, setCity] = useState('Karachi');
+  const [area, setArea] = useState('All areas');
+  const [industry, setIndustry] = useState('All industries');
+  const [evidence, setEvidence] = useState('All evidence');
   const [noLeadsOnly, setNoLeadsOnly] = useState(false);
   const [showReviewRequired, setShowReviewRequired] = useState(false);
   const [showImport, setShowImport] = useState(false);
-  const [csvText, setCsvText] = useState(
-    'name,city,area,industry,website,mainPhone\nKarachi Precision Co,Karachi,SITE,Manufacturing,https://karachiprecision.pk,+92-21-32561111',
-  );
+  const [selectedId, setSelectedId] = useState<string>();
+  const [csvText, setCsvText] = useState('name,city,area,industry,website,mainPhone\nKarachi Precision Co,Karachi,SITE,Manufacturing,https://karachiprecision.pk,+92-21-32561111');
   const [importMsg, setImportMsg] = useState<string | null>(null);
-
-  const companiesQuery = useQuery({
-    queryKey: ['companies', search, city, noLeadsOnly],
-    queryFn: () =>
-      api.getCompanies({
-        search: search || undefined,
-        city: city || undefined,
-        noLeadsOnly: noLeadsOnly || undefined,
-      }),
-    enabled: user?.role !== 'READ_ONLY',
-  });
-
-  const importMutation = useMutation({
-    mutationFn: (rows: Array<Record<string, unknown>>) => api.importCompanies(rows),
-    onSuccess: (res) => {
-      setImportMsg(`Imported ${res.imported}, skipped ${res.skipped} duplicate(s).`);
-      setShowImport(false);
-      void qc.invalidateQueries({ queryKey: ['companies'] });
-    },
-  });
-
-  function handleImport(e: FormEvent) {
-    e.preventDefault();
-    const lines = csvText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length < 2) return;
-    const headers = lines[0].split(',').map((h) => h.trim());
-    const rows = lines.slice(1).map((line) => {
-      const vals = line.split(',').map((v) => v.trim());
-      const obj: Record<string, string> = {};
-      headers.forEach((h, i) => {
-        if (vals[i]) obj[h] = vals[i];
-      });
-      return obj;
-    });
-    importMutation.mutate(rows);
-  }
-
-  const canImport =
-    user && ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'].includes(user.role);
-
-  if (user?.role === 'READ_ONLY') {
-    return (
-      <Card>
-        <CardContent className="p-8 text-center text-sm text-muted-foreground">
-          READ_ONLY users only have access to Dashboard and Analytics.
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">Companies</h2>
-          <p className="text-sm text-muted-foreground">
-            Master business directory with completeness % & lead coverage
-          </p>
-        </div>
-        {canImport && (
-          <Button size="sm" variant="outline" onClick={() => setShowImport((v) => !v)}>
-            <Upload className="mr-1.5 h-4 w-4" /> Import Chamber CSV
-          </Button>
-        )}
-      </div>
-
-      {importMsg && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-          {importMsg}
-        </div>
-      )}
-
-      {showImport && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">CSV Import (Chambers / Directory)</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleImport} className="space-y-3">
-              <textarea
-                rows={4}
-                className="w-full rounded-md border border-input bg-background p-2 text-xs font-mono"
-                value={csvText}
-                onChange={(e) => setCsvText(e.target.value)}
-              />
-              <Button type="submit" size="sm" disabled={importMutation.isPending}>
-                Import Rows
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3">
-        <Input
-          className="max-w-xs"
-          placeholder="Search name, industry, NTN..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select
-          className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-          value={city}
-          onChange={(e) => setCity(e.target.value)}
-        >
-          <option value="">All Cities</option>
-          <option value="Karachi">Karachi</option>
-          <option value="Lahore">Lahore</option>
-          <option value="Islamabad">Islamabad</option>
-        </select>
-        <label className="flex items-center gap-2 text-xs cursor-pointer">
-          <input
-            type="checkbox"
-            checked={noLeadsOnly}
-            onChange={(e) => setNoLeadsOnly(e.target.checked)}
-          />
-          <span>Highlight companies with no leads yet</span>
-        </label>
-        <label className="flex items-center gap-2 text-xs cursor-pointer">
-          <input
-            type="checkbox"
-            checked={showReviewRequired}
-            onChange={(e) => setShowReviewRequired(e.target.checked)}
-          />
-          <span>Show review-required records</span>
-        </label>
-      </div>
-
-      <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b bg-muted/40 text-muted-foreground">
-              <tr>
-                <th className="p-3 font-medium">Company</th>
-                <th className="p-3 font-medium">City / Area</th>
-                <th className="p-3 font-medium">Industry</th>
-                <th className="p-3 font-medium">Completeness</th>
-                <th className="p-3 font-medium">DMs</th>
-                <th className="p-3 font-medium">Leads</th>
-                <th className="p-3 font-medium">Source</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(companiesQuery.data?.items ?? [])
-                .filter((c) => showReviewRequired || c.quality?.status !== 'REVIEW_REQUIRED')
-                .map((c) => {
-                const leadCount = c._count?.leads ?? 0;
-                const quality = c.quality;
-                return (
-                  <tr key={c.id} className="border-b last:border-0 hover:bg-muted/20">
-                    <td className="p-3 font-semibold">
-                      <Link
-                        href={`/companies/${c.id}`}
-                        className="inline-flex items-center gap-1.5 text-primary hover:underline"
-                      >
-                        <Building2 className="h-3.5 w-3.5" />
-                        {c.name}
-                      </Link>
-                    </td>
-                    <td className="p-3 text-muted-foreground">
-                      {c.city || '—'}
-                      {c.area ? `, ${c.area}` : ''}
-                    </td>
-                    <td className="p-3">{c.industry || '—'}</td>
-                    <td className="p-3 w-40">
-                      <div className="flex items-center gap-2">
-                        <div className="h-2 flex-1 rounded-full bg-secondary overflow-hidden">
-                          <div
-                            className="h-full bg-primary"
-                            style={{ width: `${c.completeness ?? 0}%` }}
-                          />
-                        </div>
-                        <span>{c.completeness ?? 0}%</span>
-                      </div>
-                    </td>
-                    <td className="p-3">{c._count?.decisionMakers ?? 0}</td>
-                    <td className="p-3">
-                      <Badge variant={leadCount === 0 ? 'outline' : 'secondary'}>
-                        {leadCount === 0 ? 'No leads yet' : `${leadCount} lead(s)`}
-                      </Badge>
-                    </td>
-                    <td className="p-3">
-                      <div className="flex flex-col gap-1">
-                        <span className="text-muted-foreground">{c.primarySource || '—'}</span>
-                        {quality && (
-                          <Badge
-                            variant={quality.status === 'REVIEW_REQUIRED' ? 'outline' : 'secondary'}
-                            className={quality.status === 'REVIEW_REQUIRED' ? 'border-amber-300 text-amber-700' : ''}
-                          >
-                            {quality.label}
-                          </Badge>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-                })}
-            </tbody>
-          </table>
-          {!showReviewRequired && (companiesQuery.data?.items ?? []).some((c) => c.quality?.status === 'REVIEW_REQUIRED') && (
-            <p className="border-t bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Review-required records are hidden from the sales workspace. Enable “Show review-required records” to inspect them.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
+  const companiesQuery = useQuery({ queryKey: ['companies', search, city, noLeadsOnly], queryFn: () => api.getCompanies({ search: search || undefined, city: city || undefined, noLeadsOnly: noLeadsOnly || undefined }), enabled: user?.role !== 'READ_ONLY' });
+  const importMutation = useMutation({ mutationFn: (rows: Array<Record<string, unknown>>) => api.importCompanies(rows), onSuccess: (res) => { setImportMsg(`Imported ${res.imported}, skipped ${res.skipped} duplicate(s).`); setShowImport(false); void qc.invalidateQueries({ queryKey: ['companies'] }); } });
+  function handleImport(e: FormEvent) { e.preventDefault(); const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean); if (lines.length < 2) return; const headers = lines[0].split(',').map((h) => h.trim()); const rows = lines.slice(1).map((line) => { const vals = line.split(',').map((v) => v.trim()); const obj: Record<string, string> = {}; headers.forEach((h, i) => { if (vals[i]) obj[h] = vals[i]; }); return obj; }); importMutation.mutate(rows); }
+  const canImport = user && ['PLATFORM_ADMIN', 'SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'].includes(user.role);
+  const rawCompanies = companiesQuery.data?.items ?? [];
+  const industries = useMemo(() => ['All industries', ...Array.from(new Set(rawCompanies.map((c) => c.industry).filter(Boolean) as string[])).slice(0, 8)], [rawCompanies]);
+  const companies = useMemo(() => rawCompanies.filter((company) => { if (!showReviewRequired && company.quality?.status === 'REVIEW_REQUIRED') return false; if (area !== 'All areas' && company.area !== area) return false; if (industry !== 'All industries' && company.industry !== industry) return false; if (evidence === 'Verified' && qualityTone(company) !== 'ready') return false; if (evidence === 'Needs review' && qualityTone(company) !== 'review') return false; if (evidence === 'No coverage' && qualityTone(company) !== 'none') return false; return true; }), [area, evidence, industry, rawCompanies, showReviewRequired]);
+  useEffect(() => { if (!selectedId || !companies.some((company) => company.id === selectedId)) setSelectedId(companies[0]?.id); }, [companies, selectedId]);
+  const selectedCompany = companies.find((company) => company.id === selectedId);
+  const withLeads = companies.filter((company) => (company._count?.leads ?? 0) > 0).length;
+  const reviewCount = companies.filter((company) => company.quality?.status === 'REVIEW_REQUIRED').length;
+  const noCoverage = companies.filter((company) => qualityTone(company) === 'none').length;
+  const filterConfigs: Array<{ label: string; value: string; setter: (value: string) => void; options: string[] }> = [
+    { label: 'City', value: city, setter: setCity, options: ['Karachi', 'Lahore', 'Islamabad'] },
+    { label: 'Area', value: area, setter: setArea, options: areaFilters },
+    { label: 'Industry', value: industry, setter: setIndustry, options: industries },
+    { label: 'Evidence status', value: evidence, setter: setEvidence, options: evidenceFilters },
+  ];
+  if (user?.role === 'READ_ONLY') return <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">READ_ONLY users only have access to Dashboard and Analytics.</CardContent></Card>;
+  return <div className="space-y-4 pb-8"><div className="flex flex-wrap items-end justify-between gap-3"><div><div className="flex items-center gap-2"><MapPinned className="h-5 w-5 text-blue-600" /><h2 className="text-2xl font-bold tracking-tight text-slate-950">Company coverage</h2></div><p className="mt-1 text-sm text-slate-500">See where your Karachi accounts are covered, ready, or still need review.</p></div>{canImport && <Button size="sm" variant="outline" onClick={() => setShowImport((v) => !v)}><Upload className="mr-1.5 h-4 w-4" /> Import Chamber CSV</Button>}</div>{importMsg && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">{importMsg}</div>}{showImport && <Card><CardHeader><CardTitle className="text-base">CSV Import (Chambers / Directory)</CardTitle></CardHeader><CardContent><form onSubmit={handleImport} className="space-y-3"><textarea rows={4} className="w-full rounded-md border border-input bg-background p-2 text-xs font-mono" value={csvText} onChange={(e) => setCsvText(e.target.value)} /><Button type="submit" size="sm" disabled={importMutation.isPending}>Import Rows</Button></form></CardContent></Card>}<div className="flex flex-wrap items-center gap-2"><div className="relative min-w-[190px] flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><Input placeholder="Search company, industry, or contact..." className="h-9 bg-white pl-9 text-xs" value={search} onChange={(e) => setSearch(e.target.value)} /></div>{filterConfigs.map(({ label, value, setter, options }) => <label key={label} className="relative"><span className="sr-only">{label}</span><select aria-label={label} className="h-9 min-w-[125px] appearance-none rounded-md border border-slate-200 bg-white pl-3 pr-8 text-xs font-medium text-slate-700 shadow-sm" value={value} onChange={(e) => setter(e.target.value)}>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select><ChevronDown className="pointer-events-none absolute right-2.5 top-3 h-3.5 w-3.5 text-slate-400" /></label>)}<Button type="button" size="sm" variant="outline" className="h-9 text-xs" onClick={() => { setSearch(''); setArea('All areas'); setIndustry('All industries'); setEvidence('All evidence'); setNoLeadsOnly(false); setShowReviewRequired(false); }}><Filter className="mr-1.5 h-3.5 w-3.5" /> Reset</Button></div><div className="grid gap-3 sm:grid-cols-3"><div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"><div className="rounded-lg bg-blue-50 p-2 text-blue-600"><Building2 className="h-4 w-4" /></div><div><p className="text-xl font-bold text-slate-950">{companies.length}</p><p className="text-[11px] text-slate-500">Companies in {city || 'all cities'}</p></div></div><div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"><div className="rounded-lg bg-emerald-50 p-2 text-emerald-600"><CheckCircle2 className="h-4 w-4" /></div><div><p className="text-xl font-bold text-slate-950">{withLeads}</p><p className="text-[11px] text-slate-500">With active lead coverage</p></div></div><div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm"><div className="rounded-lg bg-amber-50 p-2 text-amber-600"><AlertTriangle className="h-4 w-4" /></div><div><p className="text-xl font-bold text-slate-950">{reviewCount + noCoverage}</p><p className="text-[11px] text-slate-500">Need review or coverage</p></div></div></div><div className="grid gap-4 xl:grid-cols-[minmax(420px,0.95fr)_minmax(520px,1.05fr)]"><CoverageMap companies={companies} /><CompanyTable companies={companies} selectedId={selectedId} onSelect={setSelectedId} /></div><SelectedCompany company={selectedCompany} /><div className="flex flex-wrap items-center gap-4 text-xs text-slate-500"><label className="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" checked={noLeadsOnly} onChange={(e) => setNoLeadsOnly(e.target.checked)} /> Show companies with no leads</label><label className="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" checked={showReviewRequired} onChange={(e) => setShowReviewRequired(e.target.checked)} /> Include review-required records</label><span className="inline-flex items-center gap-1.5"><Layers3 className="h-3.5 w-3.5" /> Data is scoped to your workspace</span><span className="inline-flex items-center gap-1.5"><Clock3 className="h-3.5 w-3.5" /> Refresh timestamps are evidence-based</span><span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5" /> {companiesQuery.data?.total ?? companies.length} total records</span></div></div>;
 }

@@ -9,6 +9,8 @@ from models.enums import AgentStage, JobStatus
 from tools.db import DatabaseClient
 from tools.identity_matcher import (
     extract_domain,
+    identity_domain,
+    names_compatible,
     normalize_name,
     normalize_phone,
     normalize_social_url,
@@ -35,61 +37,80 @@ class IdentityResolutionAgent(BaseAgent):
             or company.get("name", "unknown")
         ).lower()
 
+    @staticmethod
+    def _socials(company: dict[str, Any]) -> set[str]:
+        keys = (
+            ("linkedin_url", "linkedinUrl"),
+            ("facebook_url", "facebookUrl"),
+            ("instagram_url", "instagramUrl"),
+        )
+        return {
+            url
+            for url in (normalize_social_url(company.get(a) or company.get(b)) for a, b in keys)
+            if url
+        }
+
     def _find_match(
         self,
         candidate: dict[str, Any],
         known_records: list[dict[str, Any]],
     ) -> tuple[dict[str, Any] | None, str | None, float]:
-        cand_domain = extract_domain(candidate.get("domain") or candidate.get("website"))
-        cand_ntn = (candidate.get("ntn") or "").strip().lower()
-        cand_secp = (candidate.get("secp_id") or "").strip().lower()
-        cand_phone = normalize_phone(candidate.get("main_phone") or candidate.get("mainPhone"))
-        cand_socials = {
-            s
-            for s in (
-                normalize_social_url(candidate.get("linkedin_url") or candidate.get("linkedinUrl")),
-                normalize_social_url(candidate.get("facebook_url") or candidate.get("facebookUrl")),
-                normalize_social_url(candidate.get("instagram_url") or candidate.get("instagramUrl")),
-            )
-            if s
-        }
+        """A record that IS the same business: safe to merge without a person looking.
+
+        Same tax/registration number, same own domain with a compatible name, or the
+        same full name in the same city with no identifier that disagrees.
+        """
+        cand_domain = identity_domain(candidate.get("domain") or candidate.get("website"))
         cand_name = candidate.get("name") or ""
         cand_city = (candidate.get("city") or "").strip().lower()
 
         for existing in known_records:
-            ex_domain = extract_domain(existing.get("domain") or existing.get("website"))
-            if cand_domain and ex_domain and cand_domain == ex_domain:
-                return existing, "domain", 1.0
+            ex_domain = identity_domain(existing.get("domain") or existing.get("website"))
+            numbers_conflict = False
+            for key in ("ntn", "secp_id"):
+                mine = (candidate.get(key) or "").strip().lower()
+                theirs = (existing.get(key) or "").strip().lower()
+                if mine and theirs:
+                    if mine == theirs:
+                        return existing, key, 1.0
+                    numbers_conflict = True
+            if numbers_conflict:
+                continue
 
-            ex_ntn = (existing.get("ntn") or "").strip().lower()
-            if cand_ntn and ex_ntn and cand_ntn == ex_ntn:
-                return existing, "ntn", 1.0
+            if cand_domain and ex_domain:
+                if cand_domain == ex_domain and names_compatible(cand_name, existing.get("name"), cand_domain):
+                    return existing, "domain", 1.0
+                if cand_domain != ex_domain:
+                    continue
 
-            ex_secp = (existing.get("secp_id") or "").strip().lower()
-            if cand_secp and ex_secp and cand_secp == ex_secp:
-                return existing, "secp_id", 1.0
-
-            ex_phone = normalize_phone(existing.get("main_phone") or existing.get("mainPhone"))
-            if cand_phone and ex_phone and cand_phone == ex_phone:
-                return existing, "phone", 0.95
-
-            ex_socials = {
-                s
-                for s in (
-                    normalize_social_url(existing.get("linkedin_url") or existing.get("linkedinUrl")),
-                    normalize_social_url(existing.get("facebook_url") or existing.get("facebookUrl")),
-                    normalize_social_url(existing.get("instagram_url") or existing.get("instagramUrl")),
-                )
-                if s
-            }
-            if cand_socials and ex_socials and (cand_socials & ex_socials):
-                return existing, "social_url", 0.92
-
-            ratio = similarity_ratio(cand_name, existing.get("name"))
+            name = normalize_name(cand_name)
             ex_city = (existing.get("city") or "").strip().lower()
             same_city = not cand_city or not ex_city or cand_city == ex_city
-            if ratio >= 0.85 and same_city:
-                return existing, "fuzzy_name_city", round(ratio, 3)
+            if name and same_city and name == normalize_name(existing.get("name")):
+                return existing, "name_city", 1.0
+
+        return None, None, 0.0
+
+    def _find_possible_match(
+        self,
+        candidate: dict[str, Any],
+        known_records: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any] | None, str | None, float]:
+        """A record that MIGHT be the same business. Reported for review, never merged."""
+        cand_phone = normalize_phone(candidate.get("main_phone") or candidate.get("mainPhone"))
+        cand_socials = self._socials(candidate)
+        cand_city = (candidate.get("city") or "").strip().lower()
+
+        for existing in known_records:
+            ex_phone = normalize_phone(existing.get("main_phone") or existing.get("mainPhone"))
+            if cand_phone and cand_phone == ex_phone:
+                return existing, "phone", 0.6
+            if cand_socials & self._socials(existing):
+                return existing, "social_url", 0.6
+            ratio = similarity_ratio(candidate.get("name"), existing.get("name"))
+            ex_city = (existing.get("city") or "").strip().lower()
+            if ratio >= 0.85 and (not cand_city or not ex_city or cand_city == ex_city):
+                return existing, "similar_name", round(ratio, 3)
 
         return None, None, 0.0
 
@@ -101,6 +122,7 @@ class IdentityResolutionAgent(BaseAgent):
         deduplicated: list[dict[str, Any]] = []
         identity_results: list[dict[str, Any]] = []
         skipped_duplicates = 0
+        possible_duplicates: list[dict[str, Any]] = []
 
         for cand in raw_companies:
             item = dict(cand)
@@ -137,6 +159,13 @@ class IdentityResolutionAgent(BaseAgent):
                 if db_match.get("lastResearchedAt") and not item.get("last_researched_at"):
                     item["last_researched_at"] = db_match["lastResearchedAt"]
 
+            if db_match is None:
+                maybe, why, score = self._find_possible_match(item, [*deduplicated, *existing_db])
+                if maybe is not None:
+                    possible_duplicates.append(
+                        {"name": item.get("name"), "looks_like": maybe.get("name"), "reason": why, "score": score}
+                    )
+
             deduplicated.append(item)
             identity_results.append(
                 IdentityResult(
@@ -157,6 +186,7 @@ class IdentityResolutionAgent(BaseAgent):
             "input_count": len(raw_companies),
             "unique_count": len(deduplicated),
             "skipped_duplicates": skipped_duplicates,
+            "possible_duplicates": possible_duplicates[:25],
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         return {

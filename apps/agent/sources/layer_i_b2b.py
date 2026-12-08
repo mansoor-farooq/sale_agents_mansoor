@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
@@ -8,6 +9,27 @@ from config import settings
 from models.company import EnrichedCompany, RawCompany
 from models.evidence import BusinessSignal
 from sources.base import BaseSource
+from tools.run_context import (
+    ProviderStatus,
+    current_org_id,
+    describe_exception,
+    record_call,
+    status_from_exception,
+)
+
+APOLLO_SEARCH_URL = "https://api.apollo.io/api/v1/mixed_people/api_search"
+APOLLO_MATCH_URL = "https://api.apollo.io/api/v1/people/match"
+DECISION_ROLE_WORDS = (
+    "chief executive", "ceo", "managing director", "owner", "founder", "director",
+    "cfo", "finance", "coo", "operations", "supply chain", "it manager", "head of it", "cto",
+)
+
+
+def _role_rank(title: str | None) -> int:
+    for index, word in enumerate(DECISION_ROLE_WORDS):
+        if re.search(rf"\b{re.escape(word)}\b", (title or "").lower()):
+            return index
+    return len(DECISION_ROLE_WORDS)
 
 
 class B2BProviderSource(BaseSource):
@@ -26,46 +48,55 @@ class B2BProviderSource(BaseSource):
             or settings.PROSPEO_API_KEY.strip()
             or settings.CUFINDER_API_KEY.strip()
             or settings.HUNTER_API_KEY.strip()
-            or settings.DATAGAMA_API_KEY.strip()
         )
 
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
         return []
 
     async def _search_apollo(self, domain: str) -> list[dict[str, Any]]:
+        """Search finds who exists (no contact data); a paid lookup then names the chosen few.
+
+        Search results carry only a partial name, so they are never recorded as people.
+        """
         apollo_keys = [
             k.strip()
             for k in (settings.APOLLO_API_KEY, settings.APOLLO_API_KEY_FALLBACK)
             if k and k.strip()
         ]
+        wanted = max(0, settings.APOLLO_ENRICH_PER_COMPANY)
+        if not wanted:
+            return []
         for idx, apollo_key in enumerate(apollo_keys):
+            headers = {"X-Api-Key": apollo_key, "Content-Type": "application/json"}
             await self.rate_limiter.acquire("b2b_apollo", 10)
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
                     resp = await client.post(
-                        "https://api.apollo.io/api/v1/mixed_people/api_search",
-                        headers={
-                            "X-Api-Key": apollo_key,
-                            "Content-Type": "application/json",
-                        },
-                        json={
-                            "q_organization_domains_list": [domain],
-                            "per_page": 5,
-                            "page": 1,
-                        },
+                        APOLLO_SEARCH_URL,
+                        headers=headers,
+                        json={"q_organization_domains_list": [domain], "per_page": 10, "page": 1},
                     )
                     resp.raise_for_status()
-                    people = resp.json().get("people", []) or []
+                    people = [p for p in (resp.json().get("people") or []) if p.get("id")]
+                    chosen = sorted(
+                        (p for p in people if _role_rank(p.get("title")) < len(DECISION_ROLE_WORDS)),
+                        key=lambda p: _role_rank(p.get("title")),
+                    )[:wanted]
                     contacts: list[dict[str, Any]] = []
-                    for person in people:
-                        full_name = person.get("name") or " ".join(
-                            p for p in [person.get("first_name"), person.get("last_name")] if p
-                        ).strip()
+                    for hit in chosen:
+                        await self.rate_limiter.acquire("b2b_apollo", 10)
+                        match = await client.post(APOLLO_MATCH_URL, headers=headers, json={"id": hit["id"]})
+                        match.raise_for_status()
+                        person = match.json().get("person") or {}
+                        full_name = (person.get("name") or "").strip()
+                        if len(full_name.split()) < 2:
+                            continue
                         contacts.append(
                             {
-                                "full_name": full_name or None,
+                                "full_name": full_name,
                                 "job_title": person.get("title"),
                                 "business_email": person.get("email"),
+                                "provider_email_status": person.get("email_status"),
                                 "linkedin_url": person.get("linkedin_url"),
                                 "source_url": person.get("linkedin_url") or f"https://{domain}",
                                 "source_type": self.code,
@@ -73,14 +104,15 @@ class B2BProviderSource(BaseSource):
                                 "confidence": 0.85,
                             }
                         )
-                    if contacts:
-                        return contacts
+                    record_call("apollo", "contacts", ProviderStatus.OK if contacts else ProviderStatus.EMPTY)
+                    return contacts
             except Exception as exc:
+                record_call("apollo", "contacts", status_from_exception(exc))
                 self.logger.warning(
                     "apollo_domain_search_failed",
                     domain=domain,
                     key_index=idx,
-                    error=str(exc),
+                    error=describe_exception(exc),
                 )
         return []
 
@@ -120,9 +152,11 @@ class B2BProviderSource(BaseSource):
                             "confidence": 0.80,
                         }
                     )
+                record_call("prospeo", "contacts", ProviderStatus.OK if contacts else ProviderStatus.EMPTY)
                 return contacts
         except Exception as exc:
-            self.logger.warning("prospeo_domain_search_failed", domain=domain, error=str(exc))
+            record_call("prospeo", "contacts", status_from_exception(exc))
+            self.logger.warning("prospeo_domain_search_failed", domain=domain, error=describe_exception(exc))
             return []
 
     async def _search_cufinder(self, domain: str) -> list[dict[str, Any]]:
@@ -157,15 +191,18 @@ class B2BProviderSource(BaseSource):
                             "confidence": 0.78,
                         }
                     )
+                record_call("cufinder", "contacts", ProviderStatus.OK if contacts else ProviderStatus.EMPTY)
                 return contacts
         except Exception as exc:
-            self.logger.warning("cufinder_domain_search_failed", domain=domain, error=str(exc))
+            record_call("cufinder", "contacts", status_from_exception(exc))
+            self.logger.warning("cufinder_domain_search_failed", domain=domain, error=describe_exception(exc))
             return []
 
     async def search_domain_contacts(self, domain: str) -> list[dict[str, Any]]:
         if not domain:
             return []
-        cached = self.cache.get("b2b_provider", domain.lower())
+        cache_key = f"{current_org_id()}:{domain.lower()}"
+        cached = self.cache.get("b2b_provider", cache_key)
         if cached is not None:
             for item in cached:
                 url = str(item.get("source_url") or "")
@@ -194,7 +231,8 @@ class B2BProviderSource(BaseSource):
                 async with httpx.AsyncClient(timeout=10.0) as client:
                     resp = await client.get(
                         "https://api.hunter.io/v2/domain-search",
-                        params={"domain": domain, "api_key": hunter_key, "limit": 5},
+                        headers={"X-API-KEY": hunter_key},
+                        params={"domain": domain, "limit": 5},
                     )
                     resp.raise_for_status()
                     data = resp.json().get("data", {})
@@ -214,11 +252,13 @@ class B2BProviderSource(BaseSource):
                                 "confidence": float(email_entry.get("confidence") or 70) / 100.0,
                             }
                         )
+                    record_call("hunter", "contacts", ProviderStatus.OK if contacts else ProviderStatus.EMPTY)
             except Exception as exc:
-                self.logger.warning("hunter_domain_search_failed", domain=domain, error=str(exc))
+                record_call("hunter", "contacts", status_from_exception(exc))
+                self.logger.warning("hunter_domain_search_failed", domain=domain, error=describe_exception(exc))
 
         if contacts:
-            self.cache.set("b2b_provider", domain.lower(), contacts)
+            self.cache.set("b2b_provider", cache_key, contacts)
         return contacts
 
     async def enrich(self, company: EnrichedCompany) -> tuple[EnrichedCompany, list[BusinessSignal]]:

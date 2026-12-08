@@ -17,9 +17,15 @@ const NON_COMPANY_DOMAINS = new Set([
   'businesslist.pk',
   'ensun.io',
   'graana.com',
+  'icontainers.com',
   'pakbusinessworld.com',
   'pdfcoffee.com',
+  'tdap.gov.pk',
+  'tracedataresearch.com',
   'tracxn.com',
+  'fbati.com',
+  'thelandofpurepeople.com',
+  'hazirco.com',
 ]);
 
 function hostname(value: string | null | undefined): string {
@@ -86,6 +92,7 @@ export function assessCompanyQuality(company: {
 }
 
 export function assessContactQuality(dm: {
+  fullName?: string | null;
   sourceUrl?: string | null;
   sourceReliability?: number | null;
   personStatus?: string | null;
@@ -94,12 +101,14 @@ export function assessContactQuality(dm: {
   nextVerificationDue?: Date | string | null;
 }) {
   const hasSource = Boolean(dm.sourceUrl);
+  const hasNamedPerson = Boolean(String(dm.fullName ?? '').trim());
   const isStale = stale(dm.lastVerifiedAt, dm.nextVerificationDue);
-  const verified = dm.personStatus === 'VERIFIED' && dm.emailStatus === 'VERIFIED' && !isStale;
-  const likely = hasSource && !isStale && (dm.personStatus === 'PROBABLE_MATCH' || dm.emailStatus === 'LIKELY_VALID');
+  const verified = hasNamedPerson && dm.personStatus === 'VERIFIED' && dm.emailStatus === 'VERIFIED' && !isStale;
+  const likely = hasNamedPerson && hasSource && !isStale && (dm.personStatus === 'PROBABLE_MATCH' || dm.emailStatus === 'LIKELY_VALID');
   const status: ContactQualityStatus = verified ? 'VERIFIED' : likely ? 'LIKELY' : 'UNVERIFIED';
   const reasons: string[] = [];
   if (!hasSource) reasons.push('No public source URL was recorded.');
+  if (!hasNamedPerson) reasons.push('No named person was observed; use the company contact route instead.');
   if (dm.personStatus !== 'VERIFIED') reasons.push('Person identity is not fully verified.');
   if (dm.emailStatus !== 'VERIFIED') reasons.push('Email is not verified by the configured verifier.');
   if (isStale) reasons.push('Contact verification is stale or missing.');

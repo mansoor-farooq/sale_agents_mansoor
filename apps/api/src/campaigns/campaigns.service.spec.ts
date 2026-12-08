@@ -33,7 +33,7 @@ describe('CampaignsService tenant boundaries', () => {
       NotFoundException,
     );
     expect(prisma.campaign.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'campaign-from-org-b', orgId: 'org-a' } }),
+      expect.objectContaining({ where: { id: 'campaign-from-org-b', orgId: 'org-a', deletedAt: null } }),
     );
   });
 
@@ -77,8 +77,21 @@ describe('CampaignsService tenant boundaries', () => {
         config: {
           includeJobSignals: true,
           sourceLayers: ['A', 'H'],
+          city: 'Karachi',
+          skip_db_persist: true,
+          seed_companies: [{ name: 'Injected' }],
+          queries: ['anything'],
+          import_rows: [{}],
+          fail_at_stage: 'research',
+          verifiedOnly: false,
         },
       } as any);
+
+      const stored = prisma.campaign.create.mock.calls[0][0].data.config;
+      expect(stored).toMatchObject({ city: 'Karachi', verifiedOnly: true });
+      for (const key of ['skip_db_persist', 'seed_companies', 'queries', 'import_rows', 'fail_at_stage']) {
+        expect(stored).not.toHaveProperty(key);
+      }
     } finally {
       fetchSpy.mockRestore();
     }
@@ -94,5 +107,46 @@ describe('CampaignsService tenant boundaries', () => {
         }),
       }),
     );
+  });
+
+  it('restarts the agent run on resume', async () => {
+    const paused = { id: 'campaign-1', orgId: user.orgId, status: 'PAUSED', mode: 'GEOGRAPHIC', config: {} };
+    const prisma: any = {
+      campaign: {
+        findFirst: jest.fn().mockResolvedValue(paused),
+        update: jest.fn().mockResolvedValue({ ...paused, status: 'RUNNING' }),
+      },
+    };
+    const service = new CampaignsService(prisma, { log: jest.fn() } as any);
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+
+    try {
+      await service.resume(user, 'campaign-1');
+      expect(String(fetchSpy.mock.calls[0][0])).toContain('/internal/campaigns/dispatch');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('keeps a campaign paused when the agent cannot be reached', async () => {
+    const paused = { id: 'campaign-1', orgId: user.orgId, status: 'PAUSED', mode: 'GEOGRAPHIC', config: {} };
+    const prisma: any = {
+      campaign: {
+        findFirst: jest.fn().mockResolvedValue(paused),
+        update: jest.fn().mockResolvedValue({ ...paused, status: 'RUNNING' }),
+      },
+    };
+    const service = new CampaignsService(prisma, { log: jest.fn() } as any);
+    const fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('ECONNREFUSED'));
+
+    try {
+      await expect(service.resume(user, 'campaign-1')).rejects.toThrow('was not resumed');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    expect(prisma.campaign.update).toHaveBeenLastCalledWith({
+      where: { id: 'campaign-1' },
+      data: { status: 'PAUSED' },
+    });
   });
 });

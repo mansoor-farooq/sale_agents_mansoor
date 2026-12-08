@@ -35,7 +35,7 @@ def import_directory_rows(
                 website=website,
                 ntn=str(row.get("ntn") or row.get("NTN") or "").strip() or None,
                 industry=str(row.get("industry") or row.get("Industry") or "").strip() or None,
-                city=str(row.get("city") or row.get("City") or "Karachi").strip() or None,
+                city=str(row.get("city") or row.get("City") or "").strip() or None,
                 area=str(row.get("area") or row.get("Area") or "").strip() or None,
                 main_phone=phone,
                 main_email=email,

@@ -165,6 +165,7 @@ export class CompaniesService {
       where: { id, orgId: user.orgId },
       include: {
         decisionMakers: {
+          where: { fullName: { not: null }, sourceUrl: { not: null } },
           orderBy: { confidenceScore: 'desc' },
         },
         leads: {
@@ -587,10 +588,34 @@ export class CompaniesService {
       throw new NotFoundException(`Company ${id} not found`);
     }
 
-    const updated = await this.prisma.company.update({
-      where: { id },
-      data: { lastResearchedAt: new Date() },
-    });
+    const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (process.env.INTERNAL_AGENT_SECRET) {
+      headers['x-internal-secret'] = process.env.INTERNAL_AGENT_SECRET.trim();
+    }
+
+    let dispatchResponse: Response;
+    try {
+      dispatchResponse = await fetch(`${agentUrl}/internal/companies/${id}/research`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ orgId: user.orgId, forceRefresh: true }),
+        signal: AbortSignal.timeout(3000),
+      });
+    } catch (error) {
+      throw new BadRequestException(
+        `Agent service unavailable; refresh was not queued (${error instanceof Error ? error.message : String(error)})`,
+      );
+    }
+
+    if (!dispatchResponse.ok) {
+      throw new BadRequestException(`Agent service rejected refresh (HTTP ${dispatchResponse.status})`);
+    }
+
+    const dispatch = (await dispatchResponse.json().catch(() => ({}))) as {
+      taskId?: string;
+      executionMode?: string;
+    };
 
     await this.auditService.log({
       orgId: user.orgId,
@@ -598,14 +623,20 @@ export class CompaniesService {
       action: 'COMPANY_REFRESH_REQUESTED',
       entityType: 'Company',
       entityId: id,
-      newValue: { lastResearchedAt: updated.lastResearchedAt },
+      newValue: {
+        status: 'queued',
+        taskId: dispatch.taskId,
+        executionMode: dispatch.executionMode,
+      },
       ipAddress: meta?.ipAddress,
       userAgent: meta?.userAgent,
     });
 
     return {
       status: 'refresh_requested',
-      company: updated,
+      taskId: dispatch.taskId,
+      executionMode: dispatch.executionMode,
+      company: existing,
     };
   }
 }

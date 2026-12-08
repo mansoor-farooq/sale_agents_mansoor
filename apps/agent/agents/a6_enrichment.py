@@ -1,10 +1,25 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from agents.base import BaseAgent
 from models.enums import AgentStage, JobStatus, PhoneSource
+
+
+def email_belongs_to(full_name: str | None, email: str | None) -> bool:
+    """True only when the mailbox name is built from this person's first AND last name.
+
+    A fragment is not enough: "khalid@" does not belong to "Ali Khan", and a bare
+    "ali@" could be any Ali in the company.
+    """
+    words = re.findall(r"[^\W\d_]+", (full_name or "").lower())
+    if len(words) < 2 or "@" not in (email or ""):
+        return False
+    first, last = words[0], words[-1]
+    mailbox = re.sub(r"[._\-]|\d+$", "", email.split("@", 1)[0].lower())
+    return mailbox in {first + last, last + first, first[0] + last, first + last[0]}
 
 
 class ContactEnrichmentAgent(BaseAgent):
@@ -34,26 +49,25 @@ class ContactEnrichmentAgent(BaseAgent):
                 if not (item.get("source_url") or "").strip():
                     continue
 
-                # Match observed email to DM name if email is missing
-                if not item.get("business_email") and observed_emails:
-                    full_name = (item.get("full_name") or "").lower()
-                    parts = [p for p in full_name.split() if len(p) > 2]
+                if item.get("is_fallback_route"):
+                    # The company's own route may carry the company's contacts.
+                    if not item.get("business_email") and observed_emails:
+                        item["business_email"] = observed_emails[0]
+                    if not item.get("work_phone") and comp.get("main_phone"):
+                        item["work_phone"] = comp["main_phone"]
+                        if item.get("phone_source") in (None, PhoneSource.UNVERIFIED.value):
+                            item["phone_source"] = PhoneSource.PUBLICLY_LISTED.value
+                    if not item.get("whatsapp_business") and comp.get("whatsapp_number"):
+                        item["whatsapp_business"] = comp["whatsapp_number"]
+                elif not item.get("business_email"):
+                    # A named person gets only an address that is evidently theirs. The
+                    # switchboard and company WhatsApp stay on the company record.
                     matched = next(
-                        (em for em in observed_emails if parts and any(p in em.lower() for p in parts)),
+                        (em for em in observed_emails if email_belongs_to(item.get("full_name"), em)),
                         None,
                     )
                     if matched:
                         item["business_email"] = matched
-                    elif item.get("is_fallback_route"):
-                        item["business_email"] = observed_emails[0]
-
-                if not item.get("work_phone") and comp.get("main_phone"):
-                    item["work_phone"] = comp["main_phone"]
-                    if item.get("phone_source") in (None, PhoneSource.UNVERIFIED.value):
-                        item["phone_source"] = PhoneSource.PUBLICLY_LISTED.value
-
-                if not item.get("whatsapp_business") and comp.get("whatsapp_number"):
-                    item["whatsapp_business"] = comp["whatsapp_number"]
 
                 updated_list.append(item)
                 enriched_dms_flat.append(item)

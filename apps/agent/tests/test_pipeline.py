@@ -84,5 +84,7 @@ def test_full_a1_to_a9_pipeline_mocked(monkeypatch):
     assert all(dm["source_url"] for dm in result["decision_makers"])
 
     intel = result["sales_intelligence"][0]
-    assert intel["grounded_in_evidence"] is True
+    # No model key in tests, so nothing may be presented as a generated pitch.
+    assert intel["grounded_in_evidence"] is False
+    assert intel["recommendedOpeningPitch"].startswith("Pitch not generated")
     assert intel["recommendedOpeningPitch"] != "Insufficient evidence to generate pitch"

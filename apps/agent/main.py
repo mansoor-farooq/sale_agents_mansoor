@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import hmac
 from typing import Any
 from uuid import uuid4
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 import redis
 import structlog
@@ -17,6 +18,28 @@ from tools.db import DatabaseClient
 from tools.cache_manager import CacheManager
 
 logger = structlog.get_logger()
+
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
+
+# Switches used by tests and internal jobs. Never accepted over HTTP: they can
+# disable the verified-only gate, inject companies or force failures.
+INTERNAL_ONLY_CONFIG_KEYS = frozenset(
+    {"skip_db_persist", "seed_companies", "queries", "import_rows", "fail_at_stage", "retry_delay_seconds"}
+)
+
+
+def require_internal_caller(
+    request: Request,
+    x_internal_secret: str | None = Header(default=None),
+) -> None:
+    """Guard /internal routes: the shared secret if configured, otherwise loopback only."""
+    expected = settings.INTERNAL_AGENT_SECRET.strip()
+    if expected:
+        if hmac.compare_digest((x_internal_secret or "").encode(), expected.encode()):
+            return
+    elif request.client and request.client.host in LOOPBACK_HOSTS:
+        return
+    raise HTTPException(status_code=401, detail="Internal caller authentication required")
 
 
 class DispatchCampaignRequest(BaseModel):
@@ -85,16 +108,28 @@ def _get_or_build_graph(fastapi_app: FastAPI) -> Any:
     return graph
 
 
+# One live run per campaign. A resume that arrives while the paused run is still
+# finishing its stage is remembered and replayed once that run has actually halted.
+_live_campaigns: set[str] = set()
+_restart_requests: dict[str, dict[str, Any]] = {}
+
+
 async def _run_pipeline_in_process(initial_state: dict[str, Any]) -> None:
     graph = _get_or_build_graph(app)
+    campaign_id = initial_state.get("campaign_id")
+    state: dict[str, Any] | None = initial_state
     try:
-        await graph.ainvoke(initial_state)
-    except Exception as exc:
-        logger.error(
-            "in_process_pipeline_error",
-            campaign_id=initial_state.get("campaign_id"),
-            error=str(exc),
-        )
+        while state is not None:
+            result: dict[str, Any] = {}
+            try:
+                result = await graph.ainvoke(state)
+            except Exception as exc:
+                logger.error("in_process_pipeline_error", campaign_id=campaign_id, error=str(exc))
+            restart = _restart_requests.pop(campaign_id, None) if campaign_id else None
+            state = restart if result.get("campaign_halted") else None
+    finally:
+        if campaign_id:
+            _live_campaigns.discard(campaign_id)
 
 
 def _schedule_in_process(initial_state: dict[str, Any]) -> str:
@@ -103,6 +138,8 @@ def _schedule_in_process(initial_state: dict[str, Any]) -> str:
     if tasks is None:
         tasks = set()
         app.state.background_tasks = tasks
+    if initial_state.get("campaign_id"):
+        _live_campaigns.add(initial_state["campaign_id"])
     task = asyncio.create_task(_run_pipeline_in_process(initial_state))
     tasks.add(task)
     task.add_done_callback(tasks.discard)
@@ -129,28 +166,27 @@ async def health_check() -> dict[str, Any]:
     }
 
 
-@app.post("/internal/cache/clear")
-async def clear_cache(
-    payload: CacheClearRequest,
-    x_internal_secret: str | None = Header(default=None),
-) -> dict[str, Any]:
+@app.post("/internal/cache/clear", dependencies=[Depends(require_internal_caller)])
+async def clear_cache(payload: CacheClearRequest) -> dict[str, Any]:
     """Invalidate Redis and in-process agent caches after an admin clear request."""
-    expected = settings.INTERNAL_AGENT_SECRET.strip()
-    if expected and x_internal_secret != expected:
-        raise HTTPException(status_code=403, detail="Invalid internal secret")
     namespaces = [item.strip() for item in payload.namespaces if item.strip()]
     removed = CacheManager.clear_all(namespaces or None)
     return {"cleared": True, "mode": "agent", "namespaces": namespaces, "localKeysRemoved": removed}
 
 
-@app.post("/internal/campaigns/dispatch", response_model=DispatchCampaignResponse)
+@app.post(
+    "/internal/campaigns/dispatch",
+    response_model=DispatchCampaignResponse,
+    dependencies=[Depends(require_internal_caller)],
+)
 async def dispatch_campaign(payload: DispatchCampaignRequest) -> DispatchCampaignResponse:
     """Dispatch campaign to Celery if Redis broker is reachable, else run asynchronously in-process."""
+    config = {key: value for key, value in payload.config.items() if key not in INTERNAL_ONLY_CONFIG_KEYS}
     initial_state = {
         "campaign_id": payload.campaignId,
         "org_id": payload.orgId,
         "mode": payload.mode.value,
-        "config": payload.config,
+        "config": config,
         "current_stage": AgentStage.DISCOVERY.value,
         "status": JobStatus.RUNNING.value,
         "stage_results": {},
@@ -158,15 +194,19 @@ async def dispatch_campaign(payload: DispatchCampaignRequest) -> DispatchCampaig
         "should_fail": False,
     }
 
-    use_celery = bool(payload.config.get("use_celery", False))
-    if use_celery and _is_redis_reachable():
+    use_celery = bool(config.get("use_celery", False))
+    if payload.campaignId in _live_campaigns:
+        _restart_requests[payload.campaignId] = initial_state
+        task_id = payload.campaignId
+        execution_mode = "already_running"
+    elif use_celery and _is_redis_reachable():
         from workers.celery_app import run_campaign_pipeline
 
         async_result = run_campaign_pipeline.delay(
             payload.campaignId,
             payload.orgId,
             payload.mode.value,
-            payload.config,
+            config,
         )
         task_id = str(async_result.id)
         execution_mode = "celery"
@@ -192,7 +232,7 @@ async def dispatch_campaign(payload: DispatchCampaignRequest) -> DispatchCampaig
     )
 
 
-@app.post("/internal/companies/{company_id}/research")
+@app.post("/internal/companies/{company_id}/research", dependencies=[Depends(require_internal_caller)])
 async def research_single_company(
     company_id: str,
     payload: ResearchCompanyRequest,

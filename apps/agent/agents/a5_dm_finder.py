@@ -36,9 +36,9 @@ class DecisionMakerFinderAgent(BaseAgent):
             role_options = sorted(set(custom_roles), key=len, reverse=True)
             role_pattern = re.compile(
                 r"([A-Z][a-z]+\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s*(?:-|–|,|\(|is)\s*("
-                + "|".join(re.escape(role) for role in role_options)
+                # Only the role is case-insensitive; the name must stay capitalised.
+                + "(?i:" + "|".join(re.escape(role) for role in role_options) + ")"
                 + r")\b",
-                re.IGNORECASE,
             )
         for entry in snippets:
             if "::" in entry:
@@ -137,7 +137,8 @@ class DecisionMakerFinderAgent(BaseAgent):
                     )
                 )
 
-            # 4. Fallback verified business contact route if NO named DM was observed (Rule 7)
+            # 4. Keep an official company route in state for outreach fallback, but do not
+            # treat it as a DecisionMaker. Persistence filters unnamed routes as well.
             if not candidates:
                 fallback_url = (
                     comp.get("website")
@@ -178,6 +179,8 @@ class DecisionMakerFinderAgent(BaseAgent):
             "stage": self.stage.value,
             "status": JobStatus.COMPLETED.value,
             "decision_makers_found": len(flat_dms),
+            "named_decision_makers_found": sum(1 for dm in flat_dms if (dm.get("full_name") or "").strip()),
+            "fallback_routes_found": sum(1 for dm in flat_dms if dm.get("is_fallback_route")),
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         return {

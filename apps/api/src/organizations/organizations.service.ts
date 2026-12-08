@@ -57,15 +57,14 @@ export class OrganizationsService {
           },
         },
         users: {
-          // Platform accounts are global identities, not tenant users.
-          where: { role: { not: UserRole.PLATFORM_ADMIN } },
+          // The platform view identifies each tenant's Company Admin without exposing member controls.
+          where: { role: UserRole.SUPER_ADMIN },
           select: {
             id: true,
             name: true,
             email: true,
             role: true,
             isActive: true,
-            lastLoginAt: true,
           },
           orderBy: { createdAt: 'asc' },
         },
@@ -167,7 +166,8 @@ export class OrganizationsService {
       throw new BadRequestException('One or more selected services are not available in the service catalog');
     }
     const isInternational = dto.market === 'INTERNATIONAL';
-    const pkOnlyCodes = new Set(['LAYER_B_FBR', 'LAYER_C_CHAMBERS', 'LAYER_D_SECP']);
+    // LAYER_B_FBR is kept for organizations cloned from older registry rows.
+    const pkOnlyCodes = new Set(['LAYER_B_REGISTRIES', 'LAYER_B_FBR', 'LAYER_C_CHAMBERS', 'LAYER_D_SECP']);
 
     const adminPasswordHash = dto.adminPassword
       ? await bcrypt.hash(dto.adminPassword, 12)
@@ -196,7 +196,7 @@ export class OrganizationsService {
               .slice(0, 40) || `SERVICE_${index + 1}`,
             name: svcName,
             description: `${svcName} offering for ${name}`,
-            signals: ['HIRING', 'TECH_CHANGE', 'EXPANSION'] as Prisma.InputJsonValue,
+            signals: ['TECH_CHANGE', 'EXPANSION'] as Prisma.InputJsonValue,
             dmRoles: ['CEO', 'Head of Sales', 'Procurement Lead', 'Operations Manager'] as Prisma.InputJsonValue,
             qualificationRules: { minConfidence: 0.45 } as Prisma.InputJsonValue,
             isActive: true,
@@ -446,53 +446,5 @@ export class OrganizationsService {
     });
 
     return created;
-  }
-
-  async setOrganizationUserActive(
-    actor: AuthUser,
-    orgId: string,
-    userId: string,
-    isActive: boolean,
-    meta?: { ipAddress?: string | null; userAgent?: string | null },
-  ) {
-    this.assertPlatformAdmin(actor);
-
-    const organization = await this.prisma.organization.findUnique({
-      where: { id: orgId },
-      select: { id: true, name: true, slug: true },
-    });
-    if (!organization || organization.slug === 'platform-hq') {
-      throw new NotFoundException('Company user not found');
-    }
-
-    const existing = await this.prisma.user.findFirst({
-      where: { id: userId, orgId, role: { not: UserRole.PLATFORM_ADMIN } },
-      select: { id: true, name: true, email: true, role: true, isActive: true },
-    });
-    if (!existing) {
-      throw new NotFoundException('Company user not found');
-    }
-    if (existing.isActive === isActive) return existing;
-
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { isActive },
-      select: { id: true, name: true, email: true, role: true, isActive: true },
-    });
-
-    await this.auditService.log({
-      orgId: actor.orgId,
-      userId: actor.id,
-      action: isActive ? 'COMPANY_USER_ACTIVATED' : 'COMPANY_USER_DEACTIVATED',
-      entityType: 'User',
-      entityId: userId,
-      category: 'USER_SECURITY',
-      previousValue: { isActive: existing.isActive, orgId, role: existing.role },
-      newValue: { isActive, orgId, role: existing.role, email: existing.email },
-      ipAddress: meta?.ipAddress,
-      userAgent: meta?.userAgent,
-    });
-
-    return updated;
   }
 }

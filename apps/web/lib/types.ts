@@ -47,7 +47,6 @@ export interface OrganizationRecord {
     email: string;
     role: string;
     isActive: boolean;
-    lastLoginAt: string | null;
   }>;
 }
 
@@ -263,6 +262,8 @@ export interface CampaignRecord {
   completedAt: string | null;
   createdAt: string;
   createdBy?: { id: string; name: string; email: string };
+    deletedAt?: string | null;
+    _count?: { leads: number; jobBatches: number };
 }
 
 export interface DashboardKPIs {

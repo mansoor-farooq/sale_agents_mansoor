@@ -25,7 +25,7 @@ export default function WaterfallsSettingsPage() {
   const [maxCreditsPerRun, setMaxCreditsPerRun] = useState('25');
   const [steps, setSteps] = useState<WaterfallStepConfig[]>([
     { order: 1, sourceCode: 'LAYER_A_INTERNAL', condition: 'IF_MISSING', costCredits: 0 },
-    { order: 2, sourceCode: 'LAYER_E_WEBSITE', condition: 'IF_MISSING', costCredits: 1 },
+    { order: 2, sourceCode: 'LAYER_G_WEBSITE', condition: 'IF_MISSING', costCredits: 1 },
     { order: 3, sourceCode: 'LAYER_I_B2B', condition: 'IF_UNVERIFIED', costCredits: 3 },
   ]);
 
@@ -217,7 +217,7 @@ export default function WaterfallsSettingsPage() {
                           ? sources
                           : [
                               { code: 'LAYER_A_INTERNAL', name: 'Internal DB' },
-                              { code: 'LAYER_E_WEBSITE', name: 'Website' },
+                              { code: 'LAYER_G_WEBSITE', name: 'Website' },
                               { code: 'LAYER_I_B2B', name: 'Commercial B2B' },
                             ]
                         ).map((src) => (

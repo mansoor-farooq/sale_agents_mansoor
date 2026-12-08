@@ -11,9 +11,15 @@ NON_COMPANY_DOMAINS = frozenset(
         "businesslist.pk",
         "ensun.io",
         "graana.com",
+        "icontainers.com",
         "pakbusinessworld.com",
         "pdfcoffee.com",
+        "tdap.gov.pk",
+        "tracedataresearch.com",
         "tracxn.com",
+        "fbati.com",
+        "thelandofpurepeople.com",
+        "hazirco.com",
     }
 )
 

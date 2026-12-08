@@ -11,6 +11,7 @@ from models.evidence import EvidenceRecord
 from sources.waterfall import SourceWaterfall
 from tools.cache_manager import CacheManager
 from tools.lead_quality import job_signals_enabled
+from tools.source_guard import build_source_registry
 
 
 class CompanyResearchAgent(BaseAgent):
@@ -39,9 +40,12 @@ class CompanyResearchAgent(BaseAgent):
         config = dict(state.get("config") or {})
         force_refresh = bool(config.get("force_refresh", False))
         source_configs = state.get("source_configs") or []
-        active_codes = {s["code"] for s in source_configs if s.get("code")} or None
+        active_codes = set(build_source_registry(source_configs)) or None
         include_job_signals = job_signals_enabled(config)
         sales_only = bool(config.get("salesOnly", config.get("sales_only", True)))
+        # The job layer also writes company facts (warehouse, field sales), so filtering
+        # its evidence is not enough: sales-only research must not run it at all.
+        include_job_signals = include_job_signals and not sales_only
 
         enriched_list: list[dict[str, Any]] = []
         evidence_by_company: dict[str, list[dict[str, Any]]] = {}
@@ -108,6 +112,10 @@ class CompanyResearchAgent(BaseAgent):
 
                 enriched_dict = enriched_obj.model_dump(mode="json")
                 enriched_dict["_company_key"] = key
+                # Only a full refresh may replace stored facts or move the research date.
+                enriched_dict["_research_complete"] = should_refresh and not enriched_obj.raw_data.get(
+                    "failed_layers"
+                )
                 return enriched_dict, key, comp_evidences
 
         results = await asyncio.gather(*(research_one(comp) for comp in companies))
