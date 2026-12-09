@@ -13,6 +13,7 @@ from tools.rate_limiter import RateLimiter
 logger = structlog.get_logger()
 
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
 def _is_external_custom_base_url(base_url: str) -> bool:
@@ -45,6 +46,8 @@ class LLMClient:
 
     @property
     def is_configured(self) -> bool:
+        if self.provider == "gemini":
+            return bool(settings.GEMINI_API_KEY.strip() or settings.FALLBACK_LLM_API_KEY.strip())
         if self.provider == "openai":
             return bool(settings.OPENAI_API_KEY.strip() or settings.FALLBACK_LLM_API_KEY.strip())
         return bool(
@@ -54,6 +57,19 @@ class LLMClient:
         )
 
     def _build_chat_model(self):
+        if self.provider == "gemini":
+            gemini_key = settings.GEMINI_API_KEY.strip()
+            if not gemini_key:
+                return None
+            from langchain_openai import ChatOpenAI
+
+            return ChatOpenAI(
+                model=settings.GEMINI_MODEL,
+                api_key=gemini_key,
+                base_url=_GEMINI_OPENAI_BASE_URL,
+                temperature=0.1,
+            )
+
         use_openai = bool(settings.OPENAI_API_KEY.strip()) and (
             self.provider == "openai" or not settings.ANTHROPIC_API_KEY.strip()
         )
@@ -163,7 +179,11 @@ class LLMClient:
                 model,
                 system_prompt,
                 user_prompt,
-                base_url=settings.OPENAI_BASE_URL,
+                base_url=(
+                    _GEMINI_OPENAI_BASE_URL
+                    if self.provider == "gemini"
+                    else settings.OPENAI_BASE_URL
+                ),
                 provider_label=self.provider,
                 person_names=person_names,
             )

@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "anthropic"
     ANTHROPIC_API_KEY: str = ""
     OPENAI_API_KEY: str = ""
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     ANTHROPIC_MODEL: str = "claude-haiku-5-5"
     OPENAI_MODEL: str = "gpt-4o-mini"
     # Empty = default OpenAI endpoint; set for Gemini/Groq/OpenRouter/Ollama OpenAI-compatible APIs.
