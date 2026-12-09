@@ -30,7 +30,7 @@ Guard existing uncommitted work against destructive git operations.
 
 ## Safety
 
-- Never read, print or edit `.env`. Never add keys or secrets anywhere.
+- Never print `.env` values, and never commit or push `.env` or any keys/secrets into git or source files. Editing local `.env` is allowed **only when explicitly requested by the user** (and when permitted by host safety hooks).
 - No live calls to Serper, Tavily, Apollo, Hunter, Prospeo, CUFinder or ZeroBounce. They cost money. Tests mock them.
 - Do not run database seed or migration commands.
 - Do not add dependencies.
