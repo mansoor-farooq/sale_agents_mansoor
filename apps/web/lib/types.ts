@@ -69,7 +69,11 @@ export interface ServiceOpportunity {
   rationale?: string;
   recommendedDMRole?: string;
   recommendedPitch?: string;
+  recommended_pitch?: string;
   sourceUrls?: string[];
+  evidence_urls?: string[];
+  supporting_signal_types?: string[];
+  dm_roles?: string[];
 }
 
 export interface DecisionMakerItem {

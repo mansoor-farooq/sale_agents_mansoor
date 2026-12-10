@@ -131,6 +131,8 @@ class SalesIntelligenceAgent(BaseAgent):
         evs_by_comp = dict(state.get("evidences_by_company") or {})
         dm_by_comp = dict(state.get("decision_makers_by_company") or {})
         scored_leads = list(state.get("scored_leads") or [])
+        config = dict(state.get("config") or {})
+        min_score = float(config.get("min_accuracy_score") or (80.0 if config.get("require_80_accuracy") else 0.0))
 
         intel_by_company: dict[str, dict[str, Any]] = {}
         intel_list: list[dict[str, Any]] = []
@@ -141,7 +143,19 @@ class SalesIntelligenceAgent(BaseAgent):
             evs = evs_by_comp.get(key, [])
             dms = dm_by_comp.get(key, [])
 
-            intel = await self.generate_for_company(comp, lead, dms, evs)
+            if min_score > 0 and float(lead.get("overall_score") or 0.0) < min_score:
+                msg = f"Below {int(min_score)}% verification threshold; pitch skipped to save tokens."
+                intel = SalesIntelligence(
+                    salesIntelligenceSummary=msg,
+                    whyThisCompany=msg,
+                    whatToSell=lead.get("primary_service") or msg,
+                    whoToContact=dms[0].get("full_name") or dms[0].get("job_title") if dms else msg,
+                    recommendedOpeningPitch=msg,
+                    evidence_count=len(evs),
+                    grounded_in_evidence=False,
+                )
+            else:
+                intel = await self.generate_for_company(comp, lead, dms, evs)
             intel_dict = intel.model_dump(mode="json")
             intel_by_company[key] = intel_dict
             intel_list.append(intel_dict)

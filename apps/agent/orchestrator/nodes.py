@@ -22,6 +22,7 @@ from config import settings
 from models.enums import AgentStage, JobStatus, LeadCategory
 from orchestrator.state import AgentState
 from tools.db import DatabaseClient, DatabaseError
+from tools.offer_sync import sync_offers_from_website
 from tools.run_context import merge_ledgers, run_scope
 from tools.run_outcome import RunOutcome, decide_run_outcome
 from tools.source_guard import unavailable_source_registry
@@ -229,6 +230,11 @@ async def research_node(state: AgentState) -> dict[str, Any]:
 
 
 async def opportunity_node(state: AgentState) -> dict[str, Any]:
+    own_url = str((state.get("config") or {}).get("own_website_url") or "").strip()
+    if own_url and not state.get("service_configs"):
+        synced = await sync_offers_from_website(own_url)
+        if synced:
+            state = {**state, "service_configs": synced}
     return await _run_agent_node(ServiceOpportunityAgent(), state)
 
 

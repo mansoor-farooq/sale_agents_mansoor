@@ -606,3 +606,67 @@ def test_persistence_skips_foreign_and_incomplete_claim_records(monkeypatch):
     })
     assert not any('INSERT INTO "SourceDocument"' in sql for sql, _ in statements)
     assert not any('INSERT INTO "Claim"' in sql for sql, _ in statements)
+
+
+def test_appended_confirmed_versioned_policy_flows_into_shadow_decision():
+    from tools.evidence_shadow import build_shadow_decision
+
+    company = {"domain": COMPANY, "_company_key": COMPANY,
+        "raw_data": {"evidence_claims": [c.model_dump(mode="json") for c in _facts()]}}
+    payload = build_shadow_decision(company, org_id=ORG, policy=_policy(id="pilot", version=3), now=NOW)
+    decision = payload["decision"]
+    assert decision["icp_id"] == "pilot"
+    assert decision["icp_version"] == 3
+    assert next(rule for rule in decision["rules"] if rule["rule_id"] == "E0")["result"] == "PASS"
+    assert decision["outcome"] == "NEEDS_EVIDENCE"
+
+
+def test_shadow_decision_default_policy_path_is_unchanged():
+    from tools.evidence_shadow import build_shadow_decision
+
+    company = {"domain": COMPANY, "_company_key": COMPANY,
+        "raw_data": {"evidence_claims": [c.model_dump(mode="json") for c in _facts()]}}
+    payload = build_shadow_decision(company, org_id=ORG, now=NOW)
+    decision = payload["decision"]
+    assert decision["icp_id"] == "UNCONFIRMED"
+    assert decision["icp_version"] == 1
+    assert next(rule for rule in decision["rules"] if rule["rule_id"] == "E0")["result"] == "UNKNOWN"
+    assert decision["outcome"] == "NEEDS_EVIDENCE"
+
+
+def test_scorer_reads_versioned_icp_policy_without_changing_legacy_ranking():
+    from agents.a8_scorer import LeadScoringAgent
+
+    company = {"name": "Example", "domain": COMPANY, "website": "https://example.test/",
+        "_company_key": COMPANY, "city": "Karachi", "industry": "Textile", "has_website": True,
+        "raw_data": {"evidence_claims": [c.model_dump(mode="json") for c in _facts()]}}
+    result = asyncio.run(LeadScoringAgent().arun({"org_id": ORG, "enriched_companies": [company],
+        "icp_policy": _policy(id="pilot", version=3).model_dump(mode="json"),
+        "opportunities_by_company": {COMPANY: [{"service": "WMS", "confidence": 0.95, "need_status": "CONFIRMED"}]},
+        "decision_makers_by_company": {COMPANY: [{"full_name": "Synthetic Person", "business_email": "person@example.test", "email_status": "VERIFIED"}]},
+        "evidences_by_company": {COMPANY: [{"source_reliability": 0.95}, {"source_reliability": 0.95}]}}))
+    lead = result["scored_leads"][0]
+    assert lead["status"] == "QUALIFIED"
+    assert lead["lead_score"] >= 60
+    decision = lead["metadata"]["evidenceShadow"]["decision"]
+    assert decision["icp_id"] == "pilot"
+    assert decision["icp_version"] == 3
+
+
+def test_scorer_ignores_malformed_icp_policy_without_changing_legacy_ranking():
+    from agents.a8_scorer import LeadScoringAgent
+
+    company = {"name": "Example", "domain": COMPANY, "website": "https://example.test/",
+        "_company_key": COMPANY, "city": "Karachi", "industry": "Textile", "has_website": True,
+        "raw_data": {"evidence_claims": [c.model_dump(mode="json") for c in _facts()]}}
+    result = asyncio.run(LeadScoringAgent().arun({"org_id": ORG, "enriched_companies": [company],
+        "icp_policy": {"version": 0},
+        "opportunities_by_company": {COMPANY: [{"service": "WMS", "confidence": 0.95, "need_status": "CONFIRMED"}]},
+        "decision_makers_by_company": {COMPANY: [{"full_name": "Synthetic Person", "business_email": "person@example.test", "email_status": "VERIFIED"}]},
+        "evidences_by_company": {COMPANY: [{"source_reliability": 0.95}, {"source_reliability": 0.95}]}}))
+    lead = result["scored_leads"][0]
+    assert lead["status"] == "QUALIFIED"
+    assert lead["lead_score"] >= 60
+    decision = lead["metadata"]["evidenceShadow"]["decision"]
+    assert decision["icp_id"] == "UNCONFIRMED"
+    assert next(rule for rule in decision["rules"] if rule["rule_id"] == "E0")["result"] == "UNKNOWN"

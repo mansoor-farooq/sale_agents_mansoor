@@ -124,6 +124,7 @@ class ScrapedPage:
     next_links: list[str] = field(default_factory=list)
     claims: list[dict[str, str]] = field(default_factory=list)
     list_candidates: list[dict[str, str]] = field(default_factory=list)
+    clean_markdown: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -271,6 +272,30 @@ def _drop_hidden(soup: BeautifulSoup) -> None:
             tag.decompose()
 
 
+def _clean_markdown_from_html(html: str) -> str:
+    """Strip nav/footer/script/cookie boilerplate and emit compact Markdown for LLM efficiency."""
+    clean_soup = BeautifulSoup(html or "", "html.parser")
+    for tag in clean_soup(["script", "style", "noscript", "template", "nav", "footer", "aside", "svg"]):
+        tag.decompose()
+    _drop_hidden(clean_soup)
+    lines: list[str] = []
+    seen_lines: set[str] = set()
+    for node in clean_soup.find_all(["h1", "h2", "h3", "p", "li"]):
+        txt = re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
+        if len(txt) < 3 or txt in seen_lines:
+            continue
+        seen_lines.add(txt)
+        if node.name == "h1":
+            lines.append(f"# {txt}")
+        elif node.name in ("h2", "h3"):
+            lines.append(f"## {txt}")
+        elif node.name == "li":
+            lines.append(f"- {txt}")
+        else:
+            lines.append(txt)
+    return "\n".join(lines)
+
+
 def parse_html_content(url: str, html: str, status_code: int = 200, method: str = "httpx") -> ScrapedPage:
     json_soup = BeautifulSoup(html or "", "html.parser")
     nodes = jsonld_nodes(json_soup)
@@ -329,6 +354,7 @@ def parse_html_content(url: str, html: str, status_code: int = 200, method: str 
     ]
 
     has_ecommerce = any(p in tech_stack_signals for p in ECOMMERCE_PLATFORMS) or _has_cart_control(json_soup)
+    clean_markdown = _clean_markdown_from_html(html or "")
 
     return ScrapedPage(
         url=url,
@@ -349,6 +375,7 @@ def parse_html_content(url: str, html: str, status_code: int = 200, method: str 
         next_links=list(dict.fromkeys(next_links)),
         claims=claims,
         list_candidates=extract_list_candidates(url, soup, nodes),
+        clean_markdown=clean_markdown[:12000],
     )
 
 

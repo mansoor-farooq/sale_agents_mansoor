@@ -191,6 +191,21 @@ class ServiceOpportunityAgent(BaseAgent):
         if code == "ORDER_BOOKING" and (company.get("has_field_sales_team") or company.get("has_distributor_network")):
             profile_hits.append("Field sales or distributor network observed")
 
+        gap_matrix = (company.get("raw_data") or {}).get("system_gap_matrix") or {}
+        if isinstance(gap_matrix, dict) and gap_matrix.get("has_website") and gap_matrix.get("source_url"):
+            missing = gap_matrix.get("missing_systems") or []
+            if code in missing:
+                profile_hits.append(f"Observed website gap: {code} not detected on crawled site")
+                matched_evs.append(
+                    {
+                        "service": code,
+                        "signal": f"Website audit: {code} capability not observed on {gap_matrix['source_url']}",
+                        "signal_type": "WEBSITE_GAP_AUDIT",
+                        "source_url": gap_matrix["source_url"],
+                        "raw_text": "",
+                    }
+                )
+
         if not matched_evs and not profile_hits:
             return None
 

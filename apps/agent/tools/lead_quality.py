@@ -47,6 +47,21 @@ LISTICLE_TITLE_MARKERS = (
     "members list",
 )
 
+SELLER_TITLE_MARKERS = (
+    "software house",
+    "software company",
+    "software development company",
+    "web development agency",
+    "web design agency",
+    "mobile app development",
+    "digital marketing agency",
+    "seo agency",
+    "it consulting",
+    "it services company",
+    "staff augmentation",
+    "offshore development",
+)
+
 
 def _domain(value: str | None) -> str:
     raw = (value or "").strip().lower()
@@ -81,23 +96,28 @@ def is_sales_company_candidate(
     only apply to web-search candidates, where listicles and directories are the
     most common source of false-positive leads.
     """
-    if not sales_only or candidate.get("primary_source") != "LAYER_E_SEARCH":
+    if not sales_only or candidate.get("primary_source") not in ("LAYER_E_SEARCH", "LAYER_J_OSM"):
         return True, None
 
     title = str(candidate.get("name") or "").strip().lower()
+    description = str(candidate.get("description") or "").strip().lower()
     source_url = str(candidate.get("source_url") or candidate.get("website") or "").strip()
     parsed = urlparse(source_url if "://" in source_url else f"https://{source_url}")
     domain = _domain(str(candidate.get("domain") or parsed.hostname or ""))
     path = (parsed.path or "").lower()
 
-    if not domain:
-        return False, "missing_company_domain"
-    if domain in NON_COMPANY_DOMAINS or any(domain.endswith(f".{blocked}") for blocked in NON_COMPANY_DOMAINS):
-        return False, "directory_or_research_domain"
-    if path.endswith(".pdf") or any(marker in path for marker in NON_COMPANY_PATH_MARKERS):
-        return False, "directory_or_document_path"
-    if any(marker in title for marker in LISTICLE_TITLE_MARKERS):
-        return False, "listicle_or_directory_title"
+    if candidate.get("primary_source") == "LAYER_E_SEARCH":
+        if not domain:
+            return False, "missing_company_domain"
+        if domain in NON_COMPANY_DOMAINS or any(domain.endswith(f".{blocked}") for blocked in NON_COMPANY_DOMAINS):
+            return False, "directory_or_research_domain"
+        if path.endswith(".pdf") or any(marker in path for marker in NON_COMPANY_PATH_MARKERS):
+            return False, "directory_or_document_path"
+        if any(marker in title for marker in LISTICLE_TITLE_MARKERS):
+            return False, "listicle_or_directory_title"
+
+    if any(marker in title or marker in description for marker in SELLER_TITLE_MARKERS):
+        return False, "competing_seller_or_agency"
 
     return True, None
 

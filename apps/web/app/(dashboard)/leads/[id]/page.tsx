@@ -343,9 +343,37 @@ export default function LeadDetailPage() {
                   const status = opp.needStatus || opp.need_status || 'UNKNOWN';
                   const pct = opp.confidence <= 1 ? Math.round(opp.confidence * 100) : Math.round(opp.confidence);
                   const isOpen = expandedOpp === opp.service;
+                  const oppPitch = opp.recommendedPitch || opp.recommended_pitch || null;
+                  const displayPitch = oppPitch || lead.recommendedOpeningPitch || null;
+                  const pitchLabel = oppPitch ? 'Pitch' : 'Opening Pitch';
+                  const dmRoles = opp.dm_roles && opp.dm_roles.length > 0
+                    ? opp.dm_roles.join(', ')
+                    : opp.recommendedDMRole || null;
+                  const contactTarget = lead.whoToContact || dmRoles;
+                  const signalTypes = opp.supporting_signal_types ?? [];
+                  const oppUrls = Array.from(
+                    new Set([...(opp.evidence_urls ?? []), ...(opp.sourceUrls ?? [])].filter(Boolean)),
+                  );
+                  const matchingLeadEvidence = (lead.evidence ?? []).filter(
+                    (ev) =>
+                      ev.service === opp.service ||
+                      (Boolean(ev.sourceUrl) && oppUrls.includes(ev.sourceUrl as string)),
+                  );
+                  const matchedUrlSet = new Set(
+                    matchingLeadEvidence.map((ev) => ev.sourceUrl).filter(Boolean),
+                  );
+                  const extraUrls = oppUrls.filter((url) => !matchedUrlSet.has(url));
+                  const hasAnyDetail = Boolean(
+                    displayPitch ||
+                      contactTarget ||
+                      signalTypes.length > 0 ||
+                      (opp.evidence && opp.evidence.length > 0) ||
+                      matchingLeadEvidence.length > 0 ||
+                      extraUrls.length > 0,
+                  );
                   return (
                     <tr key={opp.service} className="border-b last:border-0 align-top">
-                      <td className="p-3 font-semibold">{opp.service}</td>
+                      <td className="p-3 font-semibold">{opp.service_name || opp.service}</td>
                       <td className="p-3">
                         <Badge>{status}</Badge>
                       </td>
@@ -367,18 +395,83 @@ export default function LeadDetailPage() {
                           {isOpen ? 'Hide Pitch & Evidence' : 'Show Pitch & Evidence'}
                         </Button>
                         {isOpen && (
-                          <div className="rounded-md bg-muted/50 p-3 space-y-2">
-                            {opp.recommendedPitch && (
+                          <div className="rounded-md bg-muted/50 p-3 space-y-2.5">
+                            {displayPitch ? (
                               <p className="text-emerald-900 font-medium">
-                                Pitch: {opp.recommendedPitch}
+                                {pitchLabel}: {displayPitch}
+                              </p>
+                            ) : hasAnyDetail ? (
+                              <p className="text-muted-foreground italic">
+                                Pitch not generated yet — review evidence before outreach.
+                              </p>
+                            ) : null}
+                            {contactTarget && (
+                              <p className="text-foreground">
+                                <span className="font-medium">Who to Contact:</span> {contactTarget}
                               </p>
                             )}
+                            {signalTypes.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-muted-foreground">Signals:</span>
+                                {signalTypes.map((sig) => (
+                                  <Badge key={sig} variant="secondary" className="text-[10px]">
+                                    {sig}
+                                  </Badge>
+                                ))}
+                              </div>
+                            )}
                             {opp.evidence && opp.evidence.length > 0 && (
-                              <ul className="list-disc pl-4 text-muted-foreground">
+                              <ul className="list-disc pl-4 text-muted-foreground space-y-1">
                                 {opp.evidence.map((ev, idx) => (
                                   <li key={idx}>{ev}</li>
                                 ))}
                               </ul>
+                            )}
+                            {matchingLeadEvidence.length > 0 && (
+                              <ul className="list-disc pl-4 text-muted-foreground space-y-1">
+                                {matchingLeadEvidence.map((ev) => (
+                                  <li key={ev.id}>
+                                    <span>{ev.signal}</span>
+                                    {ev.sourceUrl && (
+                                      <>
+                                        {' '}
+                                        <a
+                                          href={ev.sourceUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-primary underline break-all"
+                                        >
+                                          Source
+                                        </a>
+                                      </>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {extraUrls.length > 0 && (
+                              <div className="space-y-1">
+                                <p className="font-medium text-muted-foreground">Evidence URLs:</p>
+                                <ul className="list-disc pl-4 space-y-1">
+                                  {extraUrls.map((url) => (
+                                    <li key={url}>
+                                      <a
+                                        href={url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-primary underline break-all"
+                                      >
+                                        {url}
+                                      </a>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                            {!hasAnyDetail && (
+                              <p className="text-muted-foreground">
+                                No pitch or evidence recorded for this opportunity yet.
+                              </p>
                             )}
                           </div>
                         )}

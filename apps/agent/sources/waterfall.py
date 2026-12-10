@@ -19,6 +19,7 @@ from sources.layer_f_social import SocialBusinessSource
 from sources.layer_g_website import WebsiteAnalyzerSource
 from sources.layer_h_jobs import JobSignalsSource
 from sources.layer_i_b2b import B2BProviderSource
+from sources.layer_j_osm import OSMOverpassSource
 from tools.cache_manager import CacheManager
 from tools.rate_limiter import RateLimiter
 from tools.source_guard import (
@@ -55,6 +56,7 @@ class SourceWaterfall:
         self.layer_g = WebsiteAnalyzerSource(cache=self.cache, rate_limiter=self.rate_limiter)
         self.layer_h = JobSignalsSource(search_source=self.layer_e, cache=self.cache, rate_limiter=self.rate_limiter)
         self.layer_i = B2BProviderSource(cache=self.cache, rate_limiter=self.rate_limiter)
+        self.layer_j = OSMOverpassSource(cache=self.cache, rate_limiter=self.rate_limiter)
 
     def layers_for_discovery_mode(self, mode: DiscoveryMode | str) -> list[BaseSource]:
         mode_val = mode.value if isinstance(mode, DiscoveryMode) else str(mode)
@@ -101,6 +103,12 @@ class SourceWaterfall:
                 if candidate.code not in seen_source_codes:
                     seen_source_codes.add(candidate.code)
                     sources.append(candidate)
+        if (query_params.get("enable_osm") or query_params.get("enableOsm") or any(
+            str((cfg or {}).get("code") or "") == self.layer_j.code and (cfg or {}).get("enabled", True)
+            for cfg in (source_configs or [])
+        )) and self.layer_j.code not in seen_source_codes:
+            seen_source_codes.add(self.layer_j.code)
+            sources.insert(0, self.layer_j)
 
         for source in sources:
             if len(discovered) >= limit:

@@ -17,6 +17,7 @@ class RawDecisionMaker(BaseModel):
     linkedin_url: str | None = None
     linkedin_id: str | None = None
     business_email: str | None = None
+    personal_email: str | None = None
     email_status: EmailStatus = EmailStatus.UNVERIFIED
     email_verified_at: datetime | None = None
     work_phone: str | None = None

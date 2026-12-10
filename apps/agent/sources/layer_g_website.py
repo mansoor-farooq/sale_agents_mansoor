@@ -36,6 +36,7 @@ _CACHED_RAW = (
     "website_claims",
     "website_missing_fields",
     "website_crawl",
+    "system_gap_matrix",
     "evidence_sources",
     "evidence_claims",
     "evidence_issues",
@@ -136,7 +137,8 @@ class WebsiteAnalyzerSource(BaseSource):
             if "linkedin" in page.social_links and not company.linkedin_url:
                 company.linkedin_url = page.social_links["linkedin"]
             if any(k in page.url.lower() for k in ("/team", "/leadership", "/about", "/management", "/director")):
-                team_snippets.append(f"{page.url} :: {page.text[:4000]}")
+                snippet_body = (page.clean_markdown or page.text)[:4000]
+                team_snippets.append(f"{page.url} :: {snippet_body}")
 
         company.tech_stack_signals = list(dict.fromkeys(all_tech))
         if system_mentions:
@@ -160,6 +162,33 @@ class WebsiteAnalyzerSource(BaseSource):
         company.raw_data["website_text_sample"] = home.text[:2000]
         company.raw_data["website_claims"] = claims
         company.raw_data["website_missing_fields"] = missing_fields(claims)
+        combined_text = " ".join((p.text or "").lower() for p in pages)
+        gap_matrix = {
+            "has_website": True,
+            "has_ssl": website.lower().startswith("https://"),
+            "has_ecommerce_checkout": bool(company.website_has_ecommerce),
+            "has_whatsapp_channel": bool(company.has_whatsapp_business or all_wa),
+            "has_social_presence": bool(company.facebook_url or company.instagram_url or company.linkedin_url),
+            "has_erp_or_fbr_mention": bool(system_mentions or "erp" in combined_text or "fbr" in combined_text),
+            "has_booking_portal": any(
+                k in combined_text for k in ("book appointment", "book online", "schedule demo", "online booking", "order portal")
+            ),
+            "has_mobile_app": any(
+                k in combined_text for k in ("play.google.com", "apps.apple.com", "download our app", "mobile app")
+            ),
+            "source_url": home.final_url or website,
+        }
+        missing_systems = []
+        if not gap_matrix["has_ecommerce_checkout"]:
+            missing_systems.append("ECOMMERCE")
+        if not gap_matrix["has_booking_portal"]:
+            missing_systems.append("ORDER_BOOKING")
+        if not gap_matrix["has_erp_or_fbr_mention"]:
+            missing_systems.append("ERP_INTEGRATION")
+        if not gap_matrix["has_mobile_app"]:
+            missing_systems.append("MOBILE_APP")
+        gap_matrix["missing_systems"] = missing_systems
+        company.raw_data["system_gap_matrix"] = gap_matrix
         evidence = build_page_evidence(
             pages, org_id=str(company.raw_data.get("org_id") or ""),
             company_id=company_key, company_domain=company.domain or extract_domain(website) or "",
