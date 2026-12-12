@@ -2376,3 +2376,25 @@ Allowed files:
 
 Run `git diff --check`; no code, tests, seeds/gold rows, dependencies,
 migrations, paid/Gemini calls, or file deletion/rename are allowed.
+
+### Slice 84 — Keep pending-review leads out of the sales list
+
+Enforce the owner decision that companies/leads with unconfirmed official
+domains are visible only in the Review Queue. When `GET /leads` has no explicit
+status filter, add a server-side `status != NEEDS_REVIEW` predicate. Preserve
+the explicit `status=NEEDS_REVIEW` query used by Review Queue, tenant and
+`SALES_REP` assignment isolation, pagination, exports, and all other statuses.
+Do not mutate rows or add a schema field; this is a read-path visibility guard.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/api/src/leads/leads.service.ts`
+- `apps/api/src/leads/leads.visibility.spec.ts` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/84_review_queue_visibility.md`
+
+Add offline tests for the default exclusion and explicit Review Queue inclusion.
+Run full agent `pytest -q`, API `npx jest --runInBand`, web typecheck/build,
+and `git diff --check`. No existing-test edits, migrations, seeds, paid/Gemini
+calls, dependency changes, or file deletion/rename are allowed.

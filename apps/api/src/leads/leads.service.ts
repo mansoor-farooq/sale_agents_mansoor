@@ -330,6 +330,10 @@ export class LeadsService {
 
     if (query.status) {
       andConditions.push({ status: query.status });
+    } else {
+      // Pending/unknown-domain leads belong exclusively to the Review Queue.
+      // An explicit status=NEEDS_REVIEW request still reaches that queue.
+      andConditions.push({ status: { not: LeadStatus.NEEDS_REVIEW } });
     }
 
     if (query.fromDate || query.toDate) {
