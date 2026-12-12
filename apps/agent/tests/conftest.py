@@ -18,12 +18,22 @@ def _local_only(host, *args, **kwargs):
 
 
 @pytest.fixture(autouse=True)
-def _isolate_from_local_config(monkeypatch):
+def _isolate_from_local_config(monkeypatch, request):
     for name in type(settings).model_fields:
         if "API_KEY" in name or "SECRET" in name or "TOKEN" in name:
             monkeypatch.setattr(settings, name, "")
     monkeypatch.setattr(settings, "API_CALLBACK_URL", "")
     monkeypatch.setattr(settings, "DATABASE_URL", "postgresql://test:test@127.0.0.1:1/none")
+    monkeypatch.setattr(
+        settings,
+        "PAID_PROVIDER_ALLOWLIST",
+        {"serper", "tavily", "brave", "google_places", "apollo", "prospeo", "cufinder", "hunter", "zerobounce", "anthropic", "openai", "fallback_openai_compat"},
+    )
+    test_path = request.node.nodeid.split("::", 1)[0].replace("\\", "/")
+    if not test_path.endswith("/test_free_only_provider_lockdown.py"):
+        from tools import provider_policy
+
+        monkeypatch.setattr(provider_policy, "FREE_ONLY_LOCKDOWN", False)
     # Crawler tests rely on the defaults, not on whatever the local .env holds.
     for name, field in type(settings).model_fields.items():
         if name.startswith("SCRAPER_"):

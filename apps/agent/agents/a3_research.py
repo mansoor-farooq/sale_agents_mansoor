@@ -48,29 +48,24 @@ class CompanyResearchAgent(BaseAgent):
         # The job layer also writes company facts (warehouse, field sales), so filtering
         # its evidence is not enough: sales-only research must not run it at all.
         include_job_signals = include_job_signals and not sales_only
-        icp_policy: IcpPolicy | None = None
-        raw_icp_policy = state.get("icp_policy")
-        if raw_icp_policy:
-            try:
-                icp_policy = IcpPolicy.model_validate(raw_icp_policy)
-            except (ValidationError, TypeError, ValueError):
-                icp_policy = None
+        icp_policy = confirmed_icp_policy(state)
 
         enriched_list: list[dict[str, Any]] = []
+        transient_sources_by_company: dict[str, list[Any]] = {}
         evidence_by_company: dict[str, list[dict[str, Any]]] = {}
         flat_evidences: list[dict[str, Any]] = []
 
         concurrency = max(1, min(4, int(config.get("researchConcurrency", config.get("research_concurrency", 4)))))
         semaphore = asyncio.Semaphore(concurrency)
 
-        async def research_one(comp: dict[str, Any]) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
+        async def research_one(comp: dict[str, Any]) -> tuple[dict[str, Any], str, list[dict[str, Any]], list[Any]]:
             async with semaphore:
                 raw_obj = RawCompany(**comp) if not isinstance(comp, RawCompany) else comp
                 enriched_obj = EnrichedCompany(**raw_obj.model_dump())
                 enriched_obj.raw_data["org_id"] = state.get("org_id")
 
                 key = (enriched_obj.domain or enriched_obj.normalized_name or enriched_obj.name).lower()
-                should_refresh = force_refresh or self.cache.should_refresh_company(comp)
+                should_refresh = bool(icp_policy) or force_refresh or self.cache.should_refresh_company(comp)
 
                 if should_refresh:
                     enriched_obj, signals = await self.waterfall.enrich_company(
@@ -79,10 +74,15 @@ class CompanyResearchAgent(BaseAgent):
                         source_configs=source_configs,
                         include_job_signals=include_job_signals,
                         icp_policy=icp_policy,
+                        company_fit_only=bool(icp_policy),
+                        **({"allow_llm": True} if config.get("allow_llm") is True and icp_policy else {}),
                     )
                     enriched_obj.last_researched_at = datetime.now(timezone.utc)
                 else:
                     signals = []
+
+                transient_sources = list(enriched_obj._transient_source_documents)
+                enriched_obj._transient_source_documents = []
 
                 comp_evidences: list[dict[str, Any]] = []
                 for sig in signals:
@@ -126,13 +126,15 @@ class CompanyResearchAgent(BaseAgent):
                 enriched_dict["_research_complete"] = should_refresh and not enriched_obj.raw_data.get(
                     "failed_layers"
                 )
-                return enriched_dict, key, comp_evidences
+                return enriched_dict, key, comp_evidences, transient_sources
 
         results = await asyncio.gather(*(research_one(comp) for comp in companies))
-        for enriched_dict, key, comp_evidences in results:
+        for enriched_dict, key, comp_evidences, transient_sources in results:
             enriched_list.append(enriched_dict)
             evidence_by_company[key] = comp_evidences
             flat_evidences.extend(comp_evidences)
+            if transient_sources:
+                transient_sources_by_company[key] = transient_sources
 
         stage_results = dict(state.get("stage_results") or {})
         stage_results[self.name] = {
@@ -142,6 +144,7 @@ class CompanyResearchAgent(BaseAgent):
             "evidence_count": len(flat_evidences),
             "job_signals_enabled": include_job_signals,
             "sales_only": sales_only,
+            "company_fit_only": bool(icp_policy),
             "research_concurrency": concurrency,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -149,9 +152,141 @@ class CompanyResearchAgent(BaseAgent):
             "current_stage": self.stage.value,
             "status": JobStatus.RUNNING.value,
             "enriched_companies": enriched_list,
+            "transient_source_documents_by_company": transient_sources_by_company,
             "research_results": enriched_list,
             "evidences_by_company": evidence_by_company,
             "evidences": flat_evidences,
+            "stage_results": stage_results,
+            "errors": list(state.get("errors") or []),
+        }
+
+
+def confirmed_icp_policy(state: dict[str, Any]) -> IcpPolicy | None:
+    raw_policy = state.get("icp_policy")
+    if not raw_policy:
+        return None
+    try:
+        policy = IcpPolicy.model_validate(raw_policy)
+    except (ValidationError, TypeError, ValueError):
+        return None
+    return policy if policy.confirmed else None
+
+
+class CompanyContactResearchAgent(BaseAgent):
+    """A3 contact pass: fetch public website contact/team data only after the fit gate."""
+
+    name = "contact_research"
+    stage = AgentStage.RESEARCH
+
+    def __init__(
+        self,
+        waterfall: SourceWaterfall | None = None,
+        cache: CacheManager | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        self.cache = cache or CacheManager()
+        self.waterfall = waterfall or SourceWaterfall(cache=self.cache)
+
+    async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:
+        policy = confirmed_icp_policy(state)
+        stage_results = dict(state.get("stage_results") or {})
+        if policy is None:
+            stage_results[self.name] = {
+                "stage": self.stage.value,
+                "status": "SKIPPED_LEGACY_COMPATIBILITY",
+                "contacts_researched": 0,
+            }
+            return {"current_stage": self.stage.value, "stage_results": stage_results}
+
+        permitted = set(state.get("contact_eligible_company_keys") or [])
+        companies = list(state.get("enriched_companies") or [])
+        source_configs = state.get("source_configs") or []
+        active_codes = set(build_source_registry(source_configs)) or None
+        org_id = str(state.get("org_id") or "")
+        updated_by_key: dict[str, dict[str, Any]] = {}
+        transient_sources_by_company = {
+            key: list(value)
+            for key, value in (state.get("transient_source_documents_by_company") or {}).items()
+        }
+        new_evidence_by_company: dict[str, list[dict[str, Any]]] = {}
+        extracted = 0
+        failed = 0
+
+        for comp in companies:
+            key = comp.get("_company_key") or (comp.get("domain") or comp.get("name", "")).lower()
+            if key not in permitted:
+                continue
+            enriched_obj = EnrichedCompany(**{field: value for field, value in comp.items() if not field.startswith("_")})
+            enriched_obj.raw_data["org_id"] = org_id
+            enriched_obj, signals = await self.waterfall.enrich_company(
+                enriched_obj,
+                active_source_codes=active_codes,
+                source_configs=source_configs,
+                include_job_signals=False,
+                icp_policy=policy,
+                contact_only=True,
+            )
+            transient_sources = list(enriched_obj._transient_source_documents)
+            enriched_obj._transient_source_documents = []
+            if transient_sources:
+                existing_sources = transient_sources_by_company.setdefault(key, [])
+                seen_source_ids = {getattr(source, "id", None) for source in existing_sources}
+                for source in transient_sources:
+                    source_id = getattr(source, "id", None)
+                    if source_id not in seen_source_ids:
+                        existing_sources.append(source)
+                        seen_source_ids.add(source_id)
+            enriched_obj.last_researched_at = datetime.now(timezone.utc)
+            enriched_dict = enriched_obj.model_dump(mode="json")
+            enriched_dict["_company_key"] = key
+            enriched_dict["_research_complete"] = not enriched_obj.raw_data.get("failed_layers")
+            updated_by_key[key] = enriched_dict
+            extracted += int(bool(enriched_obj.raw_data.get("website_emails") or enriched_obj.raw_data.get("website_team_snippets")))
+            failed += int("LAYER_G_WEBSITE" in (enriched_obj.raw_data.get("failed_layers") or []))
+            records: list[dict[str, Any]] = []
+            for signal in signals:
+                if not signal.source_url:
+                    continue
+                records.append(EvidenceRecord(
+                    company_id=enriched_obj.id,
+                    signal=signal.signal,
+                    signal_type=signal.signal_type,
+                    source_url=signal.source_url,
+                    source_type=signal.source_type,
+                    source_layer=signal.source_layer,
+                    source_reliability=signal.source_reliability,
+                    raw_text=signal.raw_text,
+                    is_verified=signal.source_reliability >= 0.85,
+                ).model_dump(mode="json"))
+            new_evidence_by_company[key] = records
+
+        result_companies = [updated_by_key.get(
+            comp.get("_company_key") or (comp.get("domain") or comp.get("name", "")).lower(), comp
+        ) for comp in companies]
+        evidence_by_company = dict(state.get("evidences_by_company") or {})
+        for key, records in new_evidence_by_company.items():
+            existing = list(evidence_by_company.get(key) or [])
+            seen = {(row.get("source_url"), row.get("signal")) for row in existing}
+            existing.extend(row for row in records if (row.get("source_url"), row.get("signal")) not in seen)
+            evidence_by_company[key] = existing
+        flat_evidence = [record for records in evidence_by_company.values() for record in records]
+        stage_results[self.name] = {
+            "stage": self.stage.value,
+            "status": "PARTIAL" if failed else "COMPLETED",
+            "contacts_researched": len(updated_by_key),
+            "companies_with_contacts": extracted,
+            "failed_website_crawls": failed,
+            "paid_contact_providers": 0,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        return {
+            "current_stage": self.stage.value,
+            "status": JobStatus.RUNNING.value,
+            "enriched_companies": result_companies,
+            "transient_source_documents_by_company": transient_sources_by_company,
+            "evidences_by_company": evidence_by_company,
+            "evidences": flat_evidence,
             "stage_results": stage_results,
             "errors": list(state.get("errors") or []),
         }

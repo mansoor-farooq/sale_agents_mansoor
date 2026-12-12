@@ -182,6 +182,11 @@ export const api = {
   analyticsDashboard() {
     return request<DashboardKPIs>('/api/analytics/dashboard');
   },
+  analyticsPilotReconciliation() {
+    return request<import('./types').PilotReconciliationResponse>(
+      '/api/analytics/pilot-reconciliation',
+    );
+  },
   analyticsServices() {
     return request<{ items: Array<{ code: string; name: string; count: number; percentage: number }> }>(
       '/api/analytics/services',
@@ -232,6 +237,12 @@ export const api = {
   getLead(id: string) {
     return request<LeadRecord>(`/api/leads/${id}`);
   },
+  startLeadEnrichment(id: string) {
+    return request<import('./types').LeadEnrichmentJob>(`/api/leads/${id}/enrich`, { method: 'POST' });
+  },
+  getLeadEnrichmentStatus(id: string) {
+    return request<import('./types').LeadEnrichmentJob>(`/api/leads/${id}/enrich/status`);
+  },
   updateLeadStatus(id: string, status: string) {
     return request<LeadRecord>(`/api/leads/${id}/status`, {
       method: 'PATCH',
@@ -274,6 +285,19 @@ export const api = {
   getLeadReviewQueue() {
     return request<import('./types').ReviewQueueResponse>('/api/leads/review-queue');
   },
+  approveDomainReview(jobId: string, data: {
+    companyName: string;
+    sourceUrl: string;
+    approvedDomain: string;
+    websiteUrl: string;
+    crossReferenceUrl: string;
+    note: string;
+  }) {
+    return request<{ company: CompanyRecord; existingLeadCount: number; salesReady: boolean; requiresEnrichment: boolean }>(
+      `/api/leads/review-queue/domains/${encodeURIComponent(jobId)}/approve`,
+      { method: 'POST', body: JSON.stringify(data) },
+    );
+  },
   getLeadExplanation(id: string) {
     return request<import('./types').LeadExplanationResponse>(`/api/leads/${id}/explanation`);
   },
@@ -306,6 +330,18 @@ export const api = {
   updateSalesTask(id: string, data: { status?: string; dueAt?: string; notes?: string }) {
     return request<import('./types').SalesTaskItem>(`/api/workbench/tasks/${id}`, {
       method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  },
+  convertCompletedTaskToDeal(id: string, data: {
+    title: string;
+    stage?: string;
+    valuePkr?: number;
+    expectedCloseAt?: string;
+    nextStep?: string;
+  }) {
+    return request<import('./types').DealItem>(`/api/workbench/tasks/${id}/convert-to-deal`, {
+      method: 'POST',
       body: JSON.stringify(data),
     });
   },
@@ -403,6 +439,9 @@ export const api = {
   getCompanies(params: Record<string, string | number | boolean | undefined | null> = {}) {
     return request<PaginatedResponse<CompanyRecord>>(`/api/companies${toQueryString(params)}`);
   },
+  exportCompanyDirectory() {
+    return request<unknown[]>('/api/companies/export');
+  },
   getCompany(id: string) {
     return request<CompanyRecord>(`/api/companies/${id}`);
   },
@@ -413,10 +452,21 @@ export const api = {
     });
   },
   importCompanies(rows: Array<Record<string, unknown>>) {
-    return request<{ imported: number; skipped: number; errors: string[] }>('/api/companies/import', {
+    return request<{ imported: number; skipped: number; errors: Array<{ row: number; error: string }>; review: Array<{ row: number; name: string; possibleMatches: Array<{ id: string; name: string; city: string | null; similarity: number }> }> }>('/api/companies/import', {
       method: 'POST',
       body: JSON.stringify({ rows }),
     });
+  },
+  previewCompanyWebsite(url: string) {
+    return request<{
+      status: string;
+      website?: string;
+      companyName: string;
+      contacts: Array<{ field: string; value: string; source_url: string; passage: string; fetched_at: string }>;
+      sources: string[];
+      paidApiCalls: number;
+      reason?: string;
+    }>('/api/companies/website-preview', { method: 'POST', body: JSON.stringify({ url }) });
   },
   refreshCompany(id: string) {
     return request<CompanyRecord>(`/api/companies/${id}/refresh`, { method: 'POST' });

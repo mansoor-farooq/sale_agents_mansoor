@@ -1,6 +1,7 @@
 import {
   IsDateString,
   IsIn,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
@@ -64,6 +65,29 @@ export class CreateDealDto {
   @IsNumber()
   @Min(0)
   valuePkr?: number = 0;
+
+  @IsOptional()
+  @IsDateString()
+  expectedCloseAt?: string;
+
+  @IsOptional()
+  @IsString()
+  nextStep?: string;
+}
+
+export class ConvertCompletedTaskToDealDto {
+  @IsString()
+  @IsNotEmpty()
+  title!: string;
+
+  @IsOptional()
+  @IsIn(['DISCOVERY', 'QUALIFICATION', 'PROPOSAL', 'NEGOTIATION', 'CLOSED_WON', 'CLOSED_LOST'])
+  stage?: string = 'DISCOVERY';
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  valuePkr?: number;
 
   @IsOptional()
   @IsDateString()

@@ -25,6 +25,15 @@ function normalizeCompanyName(name: string): string {
     .trim();
 }
 
+function nameSimilarity(left: string, right: string): number {
+  const bigrams = (value: string) => new Set(value.match(/.{2}/g) ?? []);
+  const a = bigrams(normalizeCompanyName(left));
+  const b = bigrams(normalizeCompanyName(right));
+  if (!a.size || !b.size) return 0;
+  const overlap = [...a].filter((part) => b.has(part)).length;
+  return (2 * overlap) / (a.size + b.size);
+}
+
 function extractDomain(website?: string | null): string | null {
   if (!website) return null;
   try {
@@ -156,6 +165,44 @@ export class CompaniesService {
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
     };
+  }
+
+  async exportDirectory(user: AuthUser) {
+    this.ensureNotReadOnly(user);
+    return this.prisma.company.findMany({
+      where: { orgId: user.orgId },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  async researchWebsite(user: AuthUser, rawUrl: string) {
+    this.ensureNotReadOnly(user);
+    if (typeof rawUrl !== 'string' || rawUrl.trim().length < 8 || rawUrl.length > 2048) {
+      throw new BadRequestException('Enter a valid company website URL');
+    }
+    let url: URL;
+    try {
+      url = new URL(rawUrl.trim().match(/^https?:\/\//i) ? rawUrl.trim() : `https://${rawUrl.trim()}`);
+    } catch {
+      throw new BadRequestException('Enter a valid company website URL');
+    }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      throw new BadRequestException('Only public HTTP or HTTPS websites are supported');
+    }
+    const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (process.env.INTERNAL_AGENT_SECRET) headers['x-internal-secret'] = process.env.INTERNAL_AGENT_SECRET.trim();
+    let response: Response;
+    try {
+      response = await fetch(`${agentUrl}/internal/website/preview`, {
+        method: 'POST', headers, body: JSON.stringify({ url: url.toString() }),
+        signal: AbortSignal.timeout(35000),
+      });
+    } catch {
+      throw new BadRequestException('Website research service is unavailable');
+    }
+    if (!response.ok) throw new BadRequestException(`Website research failed (HTTP ${response.status})`);
+    return response.json();
   }
 
   async findOne(user: AuthUser, id: string) {
@@ -476,6 +523,7 @@ export class CompaniesService {
     let imported = 0;
     let skipped = 0;
     const errors: Array<{ row: number; name?: string; error: string }> = [];
+    const review: Array<{ row: number; name: string; possibleMatches: Array<{ id: string; name: string; city: string | null; similarity: number }> }> = [];
 
     for (let i = 0; i < dto.rows.length; i++) {
       const row = dto.rows[i];
@@ -511,6 +559,24 @@ export class CompaniesService {
         });
 
         if (existing) {
+          skipped += 1;
+          continue;
+        }
+
+        const firstToken = normalizedName.split(' ')[0];
+        const possibleMatches = firstToken.length >= 3
+          ? await this.prisma.company.findMany({
+              where: { orgId: user.orgId, ...(city ? { city: { equals: city, mode: 'insensitive' as const } } : {}), normalizedName: { contains: firstToken } },
+              select: { id: true, name: true, city: true },
+              take: 20,
+            })
+          : [];
+        const similarMatches = possibleMatches
+          .map((candidate) => ({ ...candidate, similarity: nameSimilarity(row.name, candidate.name) }))
+          .filter((candidate) => candidate.similarity >= 0.72)
+          .sort((a, b) => b.similarity - a.similarity);
+        if (similarMatches.length) {
+          review.push({ row: i + 1, name: row.name.trim(), possibleMatches: similarMatches });
           skipped += 1;
           continue;
         }
@@ -570,7 +636,7 @@ export class CompaniesService {
       userAgent: meta?.userAgent,
     });
 
-    return { imported, skipped, errors };
+    return { imported, skipped, errors, review };
   }
 
   async refresh(

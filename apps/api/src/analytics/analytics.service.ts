@@ -6,6 +6,49 @@ import { PrismaService } from '../prisma/prisma.service';
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async getPilotReconciliation(orgId: string) {
+    const campaigns = await this.prisma.campaign.findMany({
+      where: { orgId, deletedAt: null },
+      orderBy: { updatedAt: 'desc' },
+      take: 10,
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        totalQualified: true,
+      },
+    });
+
+    if (campaigns.length === 0) {
+      return { items: [] };
+    }
+
+    const linkedLeads = await this.prisma.lead.groupBy({
+      by: ['campaignId'],
+      where: { orgId, campaignId: { in: campaigns.map((campaign) => campaign.id) } },
+      _count: { _all: true },
+    });
+    const linkedLeadCountByCampaign = new Map(
+      linkedLeads.map((group) => [group.campaignId, group._count._all]),
+    );
+
+    return {
+      items: campaigns.map((campaign) => {
+        const linkedLeadCount = linkedLeadCountByCampaign.get(campaign.id) ?? 0;
+        const variance = linkedLeadCount - campaign.totalQualified;
+        return {
+          campaignId: campaign.id,
+          campaignName: campaign.name,
+          campaignStatus: campaign.status,
+          recordedQualified: campaign.totalQualified,
+          linkedLeadCount,
+          variance,
+          reconciliationStatus: variance === 0 ? 'MATCH' : 'REVIEW',
+        };
+      }),
+    };
+  }
+
   async getDashboard(orgId: string) {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -53,16 +96,7 @@ export class AnalyticsService {
         },
       }),
       this.prisma.lead.count({
-        where: {
-          orgId,
-          status: {
-            in: [
-              LeadStatus.QUALIFIED,
-              LeadStatus.NEEDS_REVIEW,
-              LeadStatus.VERIFIED,
-            ],
-          },
-        },
+        where: { orgId, status: LeadStatus.NEEDS_REVIEW },
       }),
       this.prisma.agentJob.count({
         where: { orgId, status: JobStatus.RUNNING },

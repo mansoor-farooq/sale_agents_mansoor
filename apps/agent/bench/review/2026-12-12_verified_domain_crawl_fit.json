@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-12",
+  "scope": "read_only_resolver_first_party_crawl_fit",
+  "policy": {
+    "id": "karachi-fmcg-v3",
+    "version": 3,
+    "confirmed": true,
+    "cities": ["Karachi"],
+    "industries": ["tea", "spices", "beverages", "food", "biscuits", "confectionery", "consumer goods", "FMCG"],
+    "business_types": [],
+    "target_services": ["FBR_INVOICING", "WMS", "ORDER_BOOKING"],
+    "operational_terms": ["manufacturing", "distribution", "packaging", "exports", "production", "wholesale"]
+  },
+  "paid_provider_calls": 0,
+  "gemini_calls": 0,
+  "resolver": [
+    {"name": "Eatara", "status": "PASS", "score": 65, "domain": "eatara.pk", "reason": ["address_match_missing", "phone_match_missing"]},
+    {"name": "Cherish Foods", "status": "PASS", "score": 65, "domain": "cherishfoods.pk", "reason": ["address_match_missing", "phone_match_missing"]},
+    {"name": "Unilever Pakistan", "status": "UNKNOWN", "score": 0, "domain": "unilever.pk", "reason": ["page_fetch_robots_disallowed"]},
+    {"name": "Millac Foods", "status": "PASS", "score": 65, "domain": "millacfoods.com", "reason": ["og_site_name_name_match_missing", "jsonld_organization_name_match_missing", "address_match_missing", "phone_match_missing"]},
+    {"name": "SadaPure", "status": "PASS", "score": 65, "domain": "sadapure.com", "reason": ["address_match_missing", "phone_match_missing"]}
+  ],
+  "crawl_fit": [
+    {
+      "name": "Eatara",
+      "pages_read": ["https://www.eatara.pk/", "https://www.eatara.pk/contact", "https://www.eatara.pk/about", "https://www.eatara.pk/sitemap.xml"],
+      "fit_status": "REJECTED",
+      "contact_extraction_allowed": false,
+      "failed_rules": {"E1": "Missing current operation evidence", "E3": "Outside ICP", "E4": "Missing current company.industry evidence", "E6": "Operational-fit evidence missing"},
+      "contacts": [{"field": "email", "value": "support@eatara.pk"}, {"field": "phone", "value": "+923321993333"}],
+      "decision_makers": []
+    },
+    {
+      "name": "Cherish Foods",
+      "pages_read": ["https://www.cherishfoods.pk/", "https://www.cherishfoods.pk/contact-cherish-foods", "https://www.cherishfoods.pk/about-cherish-foods"],
+      "fit_status": "REJECTED",
+      "contact_extraction_allowed": false,
+      "failed_rules": {"E1": "Missing explicit entity classification", "E3": "Outside ICP", "E6": "Operational-fit evidence missing"},
+      "contacts": [{"field": "email", "value": "info@cherishfoods.pk"}, {"field": "phone", "value": "+92-3014627978"}, {"field": "phone", "value": "+92-3716502018"}, {"field": "phone", "value": "0371-6502018"}, {"field": "phone", "value": "0301-4627978"}],
+      "decision_makers": []
+    },
+    {
+      "name": "Millac Foods",
+      "pages_read": ["https://millacfoods.com/", "https://millacfoods.com/about-us/"],
+      "fit_status": "NEEDS_EVIDENCE",
+      "contact_extraction_allowed": false,
+      "failed_rules": {"E1": "Schema type does not prove current operation", "E4": "Missing current company.industry evidence", "E6": "Operational-fit evidence missing"},
+      "contacts": [{"field": "phone", "value": "111645522"}, {"field": "email", "value": "consumercare@millacfoods.com"}],
+      "decision_makers": [{"full_name": "Sajjad Hussain", "job_title": "General Manager", "source_url": "https://millacfoods.com/about-us/", "excerpt": "Sajjad Hussain Mr. Sajjad is serving House of Millac since 1995. Being a professional Sportsman, he has also derived the Bulk Sales of Millac Foods to its optimum level and proven to be the best in his field. Currently, he is serving as General Manager Bulk Sales."}]
+    },
+    {
+      "name": "SadaPure",
+      "pages_read": ["https://sadapure.com/", "https://sadapure.com/contact-us", "https://sadapure.com/about-us"],
+      "fit_status": "REJECTED",
+      "contact_extraction_allowed": false,
+      "failed_rules": {"E1": "Missing current operation evidence", "E3": "Outside ICP", "E4": "Missing current company.industry evidence", "E6": "Operational-fit evidence missing"},
+      "contacts": [{"field": "phone", "value": "+923084672336"}, {"field": "email", "value": "contact@sadapure.com"}],
+      "decision_makers": []
+    }
+  ],
+  "gate_summary": {"companies_checked": 4, "company_fit_pass": 0, "needs_evidence": 1, "rejected": 3, "contact_eligible": 0},
+  "robots_blocked": ["https://www.unilever.pk/"],
+  "notes": [
+    "Contacts and decision-maker evidence are read-only diagnostic crawl output; none was persisted as a lead.",
+    "Cherish Foods exposes local and international phone formats for the same numbers; canonical phone-key normalization is a follow-on fix.",
+    "No candidate was auto-approved solely from Wikidata or resolver PASS status."
+  ]
+}

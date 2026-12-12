@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import re
 from typing import Any
 
@@ -8,6 +9,7 @@ from agents.base import BaseAgent
 from models.decision_maker import RawDecisionMaker
 from models.enums import AgentStage, JobStatus, PersonStatus, PhoneSource
 from tools.identity_matcher import normalize_name
+from tools.llm import LLMClient
 from tools.query_builder import QueryBuilder
 
 _DEFAULT_ROLES = (
@@ -31,9 +33,82 @@ class DecisionMakerFinderAgent(BaseAgent):
     name = "dm_finder"
     stage = AgentStage.DM_FINDER
 
-    def __init__(self, search_source: Any = None, **kwargs: Any) -> None:
+    def __init__(self, search_source: Any = None, llm: LLMClient | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_source = search_source
+        self.llm = llm or LLMClient()
+
+    async def _extract_with_llm(
+        self,
+        snippets: list[str],
+        company_id: str | None,
+    ) -> list[RawDecisionMaker]:
+        """Fallback structured LLM extraction on clean Markdown team snippets (zero fabrication)."""
+        if not snippets or not getattr(self.llm, "is_configured", False):
+            return []
+        found: list[RawDecisionMaker] = []
+        seen_names: set[str] = set()
+        for entry in snippets[:3]:
+            if "::" not in entry:
+                continue
+            src_url, text = entry.split("::", 1)
+            src_url, text = src_url.strip(), text.strip()
+            if not src_url or not text:
+                continue
+            prompt = (
+                "Extract leadership/decision makers explicitly named in the text below.\n"
+                "Return ONLY a JSON array of objects with keys: full_name, job_title, linkedin_url, personal_email.\n"
+                "Do NOT invent any name, title, URL, or email not present in the text. Return [] if none.\n\n"
+                f"Text:\n{text[:3000]}"
+            )
+            try:
+                raw = await self.llm.generate(
+                    prompt,
+                    system="Extract only explicitly named people from the provided text as a JSON array.",
+                    max_tokens=400,
+                )
+                if not raw:
+                    continue
+                match = re.search(r"\[[\s\S]*\]", str(raw))
+                items = json.loads(match.group(0)) if match else []
+            except Exception:
+                continue
+            if not isinstance(items, list):
+                continue
+            lower_text = text.lower()
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                full_name = str(item.get("full_name") or "").strip()
+                if not full_name or full_name.lower() not in lower_text:
+                    continue
+                norm = normalize_name(full_name)
+                if not norm or norm in seen_names:
+                    continue
+                seen_names.add(norm)
+                li_url = str(item.get("linkedin_url") or "").strip() or None
+                if li_url and li_url.lower() not in lower_text:
+                    li_url = None
+                p_email = str(item.get("personal_email") or "").strip() or None
+                if p_email and p_email.lower() not in lower_text:
+                    p_email = None
+                found.append(
+                    RawDecisionMaker(
+                        company_id=company_id,
+                        full_name=full_name,
+                        normalized_name=norm,
+                        job_title=str(item.get("job_title") or "").strip() or None,
+                        linkedin_url=li_url,
+                        personal_email=p_email,
+                        person_status=PersonStatus.PROBABLE_MATCH,
+                        source_url=src_url,
+                        source_type="LAYER_G_WEBSITE",
+                        source_reliability=0.88,
+                        confidence_score=0.78,
+                        priority=len(found) + 1,
+                    )
+                )
+        return found
 
     @staticmethod
     def _extract_from_team_snippets(
@@ -143,6 +218,7 @@ class DecisionMakerFinderAgent(BaseAgent):
             comp_id = comp.get("id")
             raw_data = comp.get("raw_data") or {}
             candidates: list[RawDecisionMaker] = []
+            free_only = bool((state.get("config") or {}).get("free_only"))
             service_opportunities = (state.get("opportunities_by_company") or {}).get(key, [])
             preferred_roles = [
                 str(role)
@@ -150,12 +226,37 @@ class DecisionMakerFinderAgent(BaseAgent):
                 for role in (opportunity.get("dm_roles") or [])
             ]
 
-            # 1. Website leadership/team pages
+            # 1. Website leadership/team pages (evidence-first contacts + legacy snippets)
+            for contact in raw_data.get("website_contacts") or []:
+                if not isinstance(contact, dict) or contact.get("field") != "person":
+                    continue
+                full_name = str(contact.get("full_name") or contact.get("value") or "").strip()
+                src_url = str(contact.get("source_url") or "").strip()
+                excerpt = str(contact.get("excerpt") or "").strip()
+                if not full_name or not src_url or not excerpt:
+                    continue
+                title = str(contact.get("job_title") or "").strip() or None
+                candidates.append(
+                    RawDecisionMaker(
+                        company_id=comp_id,
+                        full_name=full_name,
+                        normalized_name=normalize_name(full_name),
+                        job_title=title,
+                        person_status=PersonStatus.PROBABLE_MATCH,
+                        source_url=src_url,
+                        source_type="LAYER_G_WEBSITE",
+                        source_reliability=0.92,
+                        confidence_score=0.82,
+                        priority=len(candidates) + 1,
+                    )
+                )
             team_snippets = raw_data.get("website_team_snippets") or []
             candidates.extend(self._extract_from_team_snippets(team_snippets, comp_id, preferred_roles))
+            if not free_only and not candidates and team_snippets:
+                candidates.extend(await self._extract_with_llm(team_snippets, comp_id))
 
             # 2. Chamber representative
-            rep = raw_data.get("chamber_representative")
+            rep = None if free_only else raw_data.get("chamber_representative")
             rep_url = raw_data.get("chamber_source_url") or comp.get("source_url")
             if rep and rep_url:
                 candidates.append(
@@ -174,7 +275,9 @@ class DecisionMakerFinderAgent(BaseAgent):
                 )
 
             # 3. Explicitly observed DMs from public social/news/B2B data (must have source_url)
-            for item in [*(raw_data.get("observed_dms") or []), *(raw_data.get("b2b_contacts") or [])]:
+            observed_sources = (raw_data.get("observed_dms") or []) if not free_only else []
+            commercial_sources = (raw_data.get("b2b_contacts") or []) if not free_only else []
+            for item in [*observed_sources, *commercial_sources]:
                 src = (item.get("source_url") or "").strip()
                 if not src:
                     continue
@@ -202,7 +305,7 @@ class DecisionMakerFinderAgent(BaseAgent):
             # 3b. Bounded active DM search (opt-in via config.enable_active_dm_search)
             # Only runs when no named DM was found from free website/chamber/B2B sources.
             config = state.get("config") or {}
-            if not candidates and config.get("enable_active_dm_search"):
+            if not free_only and not candidates and config.get("enable_active_dm_search"):
                 candidates.extend(
                     await self._active_dm_search(comp, comp_id, preferred_roles=preferred_roles)
                 )
@@ -240,7 +343,26 @@ class DecisionMakerFinderAgent(BaseAgent):
                         )
                     )
 
-            serialized = [dm.model_dump(mode="json") for dm in candidates if dm.source_url]
+            deduped: list[RawDecisionMaker] = []
+            seen_person_keys: set[str] = set()
+            for dm in candidates:
+                if not dm.source_url:
+                    continue
+                if dm.full_name:
+                    clean_name = re.sub(
+                        r"^(?:mr|mrs|ms|miss|dr|prof|engr)\.?\s+",
+                        "",
+                        dm.full_name.strip(),
+                        flags=re.IGNORECASE,
+                    )
+                    person_key = normalize_name(clean_name)
+                    if person_key and person_key in seen_person_keys:
+                        continue
+                    if person_key:
+                        seen_person_keys.add(person_key)
+                deduped.append(dm)
+
+            serialized = [dm.model_dump(mode="json") for dm in deduped]
             dm_by_company[key] = serialized
             flat_dms.extend(serialized)
 

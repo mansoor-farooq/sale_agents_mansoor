@@ -8,6 +8,7 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  MinLength,
   IsNumber,
   IsOptional,
   IsString,
@@ -176,6 +177,27 @@ export class UpdateLeadStatusDto {
   @IsOptional()
   @IsDateString()
   nextFollowUpAt?: string;
+}
+
+export class ApproveDomainReviewDto {
+  @IsString()
+  companyName!: string;
+
+  @IsString()
+  sourceUrl!: string;
+
+  @IsString()
+  approvedDomain!: string;
+
+  @IsString()
+  websiteUrl!: string;
+
+  @IsString()
+  crossReferenceUrl!: string;
+
+  @IsString()
+  @MinLength(3)
+  note!: string;
 }
 
 export class AssignLeadDto {

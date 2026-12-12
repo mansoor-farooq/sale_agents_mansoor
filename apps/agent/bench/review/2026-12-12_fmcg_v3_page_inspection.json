@@ -1,0 +1,111 @@
+[
+  {
+    "company_name": "Fusion Beverages",
+    "source_url": "https://fusionbeverages.com.pk/",
+    "candidate_type": "official",
+    "resolved_domain": "fusionbeverages.com.pk",
+    "pages_read": 1,
+    "crawl_not_read": [
+      {
+        "url": "https://fusionbeverages.com.pk/about",
+        "outcome": "NOT_FOUND",
+        "circuit_status": "CLOSED"
+      },
+      {
+        "url": "https://fusionbeverages.com.pk/about-us",
+        "outcome": "NOT_FOUND",
+        "circuit_status": "CLOSED"
+      },
+      {
+        "url": "https://fusionbeverages.com.pk/company",
+        "outcome": "NOT_FOUND",
+        "circuit_status": "CLOSED"
+      },
+      {
+        "url": "https://fusionbeverages.com.pk/products",
+        "outcome": "NOT_FOUND",
+        "circuit_status": "CLOSED"
+      },
+      {
+        "url": "https://fusionbeverages.com.pk/solutions",
+        "outcome": "NOT_FOUND",
+        "circuit_status": "CLOSED"
+      },
+      {
+        "url": "https://fusionbeverages.com.pk/services",
+        "outcome": "NOT_FOUND",
+        "circuit_status": "CLOSED"
+      }
+    ],
+    "text_available": true,
+    "error": null
+  },
+  {
+    "company_name": "National Foods (parked)",
+    "source_url": "https://www.nationalfoods.com/",
+    "candidate_type": "parked",
+    "resolved_domain": "www.nationalfoods.com",
+    "pages_read": 3,
+    "crawl_not_read": [],
+    "text_available": true,
+    "error": null
+  },
+  {
+    "company_name": "Shan Foods",
+    "source_url": "https://www.shanfoods.com/",
+    "candidate_type": "official",
+    "resolved_domain": "www.shanfoods.com",
+    "pages_read": 8,
+    "crawl_not_read": [
+      {
+        "url": "https://www.shanfoods.com/team",
+        "outcome": "NOT_FOUND",
+        "circuit_status": "CLOSED"
+      }
+    ],
+    "text_available": true,
+    "error": null
+  },
+  {
+    "company_name": "Tapal Tea",
+    "source_url": "https://www.tapaltea.com/",
+    "candidate_type": "official",
+    "resolved_domain": "www.tapaltea.com",
+    "pages_read": 4,
+    "crawl_not_read": [
+      {
+        "url": "https://tapaltea.com/contact",
+        "outcome": "LOGIN_REQUIRED",
+        "circuit_status": "CLOSED"
+      },
+      {
+        "url": "https://tapaltea.com/contact-us",
+        "outcome": "LOGIN_REQUIRED",
+        "circuit_status": "CLOSED"
+      },
+      {
+        "url": "https://tapaltea.com/team",
+        "outcome": "NOT_FOUND",
+        "circuit_status": "CLOSED"
+      }
+    ],
+    "text_available": true,
+    "error": null
+  },
+  {
+    "company_name": "National Foods (live candidate)",
+    "source_url": "https://www.nfoods.com/",
+    "candidate_type": "live_candidate",
+    "resolved_domain": "www.nfoods.com",
+    "pages_read": 0,
+    "crawl_not_read": [
+      {
+        "url": "https://www.nfoods.com/",
+        "outcome": "BLOCKED",
+        "circuit_status": "CLOSED"
+      }
+    ],
+    "text_available": false,
+    "error": null
+  }
+]

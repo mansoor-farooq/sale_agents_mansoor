@@ -10,6 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateDealDto,
+  ConvertCompletedTaskToDealDto,
   CreateSalesTaskDto,
   CreateSuppressionDto,
   UpdateDealDto,
@@ -98,7 +99,7 @@ export class WorkbenchService {
     const endOfToday = new Date(now);
     endOfToday.setHours(23, 59, 59, 999);
 
-    const [tasks, completedCountToday, assignedLeadsRaw, deals, recentActivities, suppressions] =
+    const [tasks, completedCountToday, completedTasks, assignedLeadsRaw, deals, recentActivities, suppressions] =
       await Promise.all([
         this.prisma.salesTask.findMany({
           where: {
@@ -124,9 +125,30 @@ export class WorkbenchService {
         this.prisma.salesTask.count({
           where: {
             orgId: user.orgId,
-            status: 'COMPLETED',
+            status: { in: ['COMPLETED', 'CONVERTED'] },
             completedAt: { gte: startOfToday },
             ...(targetOwnerId ? { assignedToId: targetOwnerId } : {}),
+          },
+        }),
+        this.prisma.salesTask.findMany({
+          where: {
+            orgId: user.orgId,
+            status: { in: ['COMPLETED', 'CONVERTED'] },
+            ...(targetOwnerId ? { assignedToId: targetOwnerId } : {}),
+          },
+          orderBy: { completedAt: 'desc' },
+          take: 25,
+          include: {
+            lead: {
+              select: {
+                id: true,
+                status: true,
+                primaryService: true,
+                leadScore: true,
+                company: { select: { id: true, name: true, city: true } },
+              },
+            },
+            assignedTo: { select: { id: true, name: true } },
           },
         }),
         this.prisma.lead.findMany({
@@ -228,6 +250,7 @@ export class WorkbenchService {
       overdueTasks,
       dueTodayTasks,
       upcomingTasks,
+      completedTasks,
       assignedLeads,
       deals,
       recentActivities,
@@ -305,6 +328,9 @@ export class WorkbenchService {
     if (!existing) {
       throw new NotFoundException(`SalesTask ${id} not found`);
     }
+    if (existing.status === 'CONVERTED') {
+      throw new BadRequestException('Converted follow-ups cannot be changed');
+    }
     if (user.role === UserRole.SALES_REP && existing.assignedToId !== user.id) {
       throw new ForbiddenException('You can only update your own tasks');
     }
@@ -332,6 +358,82 @@ export class WorkbenchService {
     });
 
     return updated;
+  }
+
+  async convertCompletedTaskToDeal(
+    user: AuthUser,
+    taskId: string,
+    dto: ConvertCompletedTaskToDealDto,
+    meta?: { ipAddress?: string | null; userAgent?: string | null },
+  ) {
+    this.ensureRepOrManager(user);
+    const title = dto.title.trim();
+    if (!title) {
+      throw new BadRequestException('Deal title is required');
+    }
+
+    const task = await this.prisma.salesTask.findFirst({
+      where: { id: taskId, orgId: user.orgId },
+    });
+    if (!task) {
+      throw new NotFoundException(`SalesTask ${taskId} not found`);
+    }
+    if (task.status !== 'COMPLETED') {
+      throw new BadRequestException('Only completed follow-ups can be converted into a deal');
+    }
+    if (user.role === UserRole.SALES_REP && task.assignedToId !== user.id) {
+      throw new ForbiddenException('You can only convert your own completed follow-ups');
+    }
+
+    const lead = await this.prisma.lead.findFirst({
+      where: { id: task.leadId, orgId: user.orgId },
+      select: { id: true, companyId: true, assignedToId: true },
+    });
+    if (!lead) {
+      throw new NotFoundException(`Lead ${task.leadId} not found`);
+    }
+
+    const deal = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.salesTask.updateMany({
+        where: { id: task.id, orgId: user.orgId, status: 'COMPLETED' },
+        data: { status: 'CONVERTED' },
+      });
+      if (claimed.count !== 1) {
+        throw new BadRequestException('This follow-up has already been converted or changed');
+      }
+      return tx.deal.create({
+        data: {
+          orgId: user.orgId,
+          leadId: lead.id,
+          companyId: lead.companyId,
+          ownerId: task.assignedToId || lead.assignedToId || user.id,
+          title,
+          stage: dto.stage ?? 'DISCOVERY',
+          valuePkr: dto.valuePkr ?? 0,
+          expectedCloseAt: dto.expectedCloseAt ? new Date(dto.expectedCloseAt) : null,
+          nextStep: dto.nextStep?.trim() || null,
+        },
+      });
+    });
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'FOLLOW_UP_CONVERTED_TO_DEAL',
+      entityType: 'Deal',
+      entityId: deal.id,
+      newValue: {
+        sourceTaskId: task.id,
+        leadId: deal.leadId,
+        title: deal.title,
+        stage: deal.stage,
+        valuePkr: deal.valuePkr,
+      },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return deal;
   }
 
   async createDeal(

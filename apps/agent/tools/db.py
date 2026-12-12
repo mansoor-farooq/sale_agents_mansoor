@@ -195,6 +195,88 @@ class DatabaseClient:
                 cur.execute('SELECT * FROM "Company" WHERE id = %s::uuid LIMIT 1', (company_id,))
                 return cur.fetchone()
 
+    def get_lead_enrichment_context(self, org_id: str, lead_id: str) -> dict[str, Any] | None:
+        """Load only a lead and company that belong to the supplied organization."""
+        if not (_is_valid_uuid(org_id) and _is_valid_uuid(lead_id)):
+            return None
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT l.id AS "leadId", l."orgId", l."companyId", l."assignedToId", '
+                    'c.name, c."normalizedName", c.domain, c.website, c.industry, c.city, '
+                    'c."mainPhone", c."mainEmail", c."whatsappNumber", c."sourceUrls", c."primarySource" '
+                    'FROM "Lead" l JOIN "Company" c ON c.id = l."companyId" AND c."orgId" = l."orgId" '
+                    'WHERE l.id = %s::uuid AND l."orgId" = %s::uuid LIMIT 1',
+                    (lead_id, org_id),
+                )
+                return cur.fetchone()
+
+    def persist_lead_enrichment(
+        self,
+        org_id: str,
+        lead_id: str,
+        company_id: str,
+        company: dict[str, Any],
+        decision_makers: list[dict[str, Any]],
+    ) -> None:
+        """Persist source-backed contacts onto the same lead without changing its score/status."""
+        if not all(_is_valid_uuid(value) for value in (org_id, lead_id, company_id)):
+            raise ValueError("Valid org, lead, and company IDs are required")
+        source_urls = list(dict.fromkeys(url for url in (company.get("source_urls") or []) if url))
+        with self.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT l.id FROM "Lead" l JOIN "Company" c ON c.id = l."companyId" AND c."orgId" = l."orgId" '
+                    'WHERE l.id = %s::uuid AND l."orgId" = %s::uuid AND l."companyId" = %s::uuid FOR UPDATE OF l',
+                    (lead_id, org_id, company_id),
+                )
+                if not cur.fetchone():
+                    raise ValueError("Lead enrichment context no longer matches")
+                cur.execute(
+                    'UPDATE "Company" SET "mainEmail" = COALESCE("mainEmail", %s), '
+                    '"mainPhone" = COALESCE("mainPhone", %s), '
+                    '"sourceUrls" = ARRAY(SELECT DISTINCT unnest(COALESCE("sourceUrls", ARRAY[]::text[]) || %s::text[])), '
+                    '"lastResearchedAt" = NOW(), "updatedAt" = NOW() '
+                    'WHERE id = %s::uuid AND "orgId" = %s::uuid',
+                    (company.get("main_email"), company.get("main_phone"), source_urls, company_id, org_id),
+                )
+                for dm in decision_makers:
+                    full_name = (dm.get("full_name") or "").strip()
+                    source_url = (dm.get("source_url") or "").strip()
+                    if not full_name or not source_url:
+                        continue
+                    cur.execute(
+                        'SELECT id FROM "DecisionMaker" WHERE "companyId" = %s::uuid AND '
+                        '((%s::text IS NOT NULL AND lower("businessEmail") = lower(%s::text)) OR '
+                        '(lower("fullName") = lower(%s) AND "sourceUrl" = %s)) LIMIT 1',
+                        (company_id, dm.get("business_email"), dm.get("business_email"), full_name, source_url),
+                    )
+                    existing = cur.fetchone()
+                    if existing:
+                        dm_id = str(existing["id"])
+                    else:
+                        dm_id = str(uuid4())
+                        cur.execute(
+                            'INSERT INTO "DecisionMaker" ('
+                            'id, "companyId", "fullName", "normalizedName", "jobTitle", "businessEmail", "emailStatus", '
+                            '"workPhone", "businessMobile", "whatsappBusiness", "phoneSource", "personStatus", "sourceUrl", '
+                            '"sourceType", "sourceReliability", "confidenceScore", "createdAt", "updatedAt") '
+                            'VALUES (%s::uuid, %s::uuid, %s, %s, %s, %s, %s::"EmailStatus", %s, %s, %s, '
+                            '%s::"PhoneSource", %s::"PersonStatus", %s, %s, %s, %s, NOW(), NOW())',
+                            (dm_id, company_id, full_name, dm.get("normalized_name"), dm.get("job_title"),
+                             dm.get("business_email"), dm.get("email_status") or "UNVERIFIED", dm.get("work_phone"),
+                             dm.get("business_mobile"), dm.get("whatsapp_business"), dm.get("phone_source") or "UNVERIFIED",
+                             dm.get("person_status") or "PROBABLE_MATCH", source_url, dm.get("source_type") or "LAYER_G_WEBSITE",
+                             dm.get("source_reliability"), float(dm.get("confidence_score") or 0.5)),
+                        )
+                    cur.execute(
+                        'INSERT INTO "LeadDecisionMaker" ("leadId", "decisionMakerId", priority, "relevanceToService", "createdAt") '
+                        'SELECT %s::uuid, %s::uuid, %s, NULL, NOW() WHERE EXISTS '
+                        '(SELECT 1 FROM "Lead" WHERE id = %s::uuid AND "orgId" = %s::uuid AND "companyId" = %s::uuid) '
+                        'ON CONFLICT ("leadId", "decisionMakerId") DO NOTHING',
+                        (lead_id, dm_id, int(dm.get("priority") or 1), lead_id, org_id, company_id),
+                    )
+
     def ensure_job_batch(self, org_id: str, campaign_id: str, total_jobs: int = 0) -> str | None:
         if not (_is_valid_uuid(org_id) and _is_valid_uuid(campaign_id)):
             return None

@@ -26,6 +26,14 @@ SOURCE_CODES = (
     "LAYER_I_B2B",
 )
 
+# Optional public sources are registered separately so the stable A-I legacy
+# connector contract remains intact while an unavailable tenant registry still
+# fails closed for every source a campaign can explicitly select.
+OPTIONAL_PUBLIC_SOURCE_CODES = (
+    "LAYER_J_OSM",
+    "LAYER_L_WIKIDATA",
+)
+
 # Codes that older seeds and cloned organizations still hold in SourceConfig.
 LEGACY_SOURCE_CODES = {
     "LAYER_B_FBR": "LAYER_B_REGISTRIES",
@@ -108,7 +116,10 @@ def source_skip_reason(registry: dict[str, dict[str, Any]], code: str) -> str | 
 
 def unavailable_source_registry() -> list[dict[str, Any]]:
     """Fail closed when tenant source controls cannot be read."""
-    return [{"code": code, "registryUnavailable": True} for code in SOURCE_CODES]
+    return [
+        {"code": code, "registryUnavailable": True}
+        for code in (*SOURCE_CODES, *OPTIONAL_PUBLIC_SOURCE_CODES)
+    ]
 
 
 class SourceGuard:

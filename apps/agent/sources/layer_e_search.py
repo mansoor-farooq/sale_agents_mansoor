@@ -12,7 +12,9 @@ from sources.base import BaseSource
 from tools.identity_matcher import extract_domain, normalize_name
 from tools.list_expander import expand_list_pages
 from tools.lead_quality import is_sales_company_candidate
+from tools.page_facts import is_disallowed_company_domain
 from tools.query_builder import QueryBuilder, country_search_code
+from tools.provider_policy import guard, is_allowed
 from tools.run_context import (
     ProviderStatus,
     current_org_id,
@@ -46,16 +48,23 @@ class SearchEngineSource(BaseSource):
     ) -> list[dict[str, Any]]:
         search_code = country_search_code(country_code)
         cache_key = f"{current_org_id()}:{query.lower().strip()}:{num}:{search_code or 'global'}"
-        cached = self.cache.get("search_results", cache_key)
-        if cached is not None:
-            return cached
-
-        results: list[dict[str, Any]] = []
         serper_key = settings.SERPER_API_KEY.strip()
         tavily_key = settings.TAVILY_API_KEY.strip()
         # Brave's terms forbid storing results, which this pipeline does.
         brave_key = settings.BRAVE_SEARCH_API_KEY.strip() if settings.BRAVE_STORAGE_PERMITTED else ""
-        if not (serper_key or tavily_key or brave_key):
+        configured = (("serper", serper_key), ("tavily", tavily_key), ("brave", brave_key))
+        for provider, key in configured:
+            if key and not is_allowed(provider):
+                guard(provider, "search")
+        serper_key = serper_key if is_allowed("serper") else ""
+        tavily_key = tavily_key if is_allowed("tavily") else ""
+        brave_key = brave_key if is_allowed("brave") else ""
+        cached = self.cache.get("search_results", cache_key) if any((serper_key, tavily_key, brave_key)) else None
+        if cached is not None:
+            return cached
+
+        results: list[dict[str, Any]] = []
+        if not any(key for _, key in configured):
             record_call("web_search", "search", ProviderStatus.NOT_CONFIGURED)
 
         if serper_key:
@@ -65,6 +74,8 @@ class SearchEngineSource(BaseSource):
                     search_payload = {"q": query, "hl": "en", "num": num}
                     if search_code:
                         search_payload["gl"] = search_code
+                    if not guard("serper", "search"):
+                        return []
                     resp = await client.post(
                         SERPER_ENDPOINT,
                         headers={"X-API-KEY": serper_key, "Content-Type": "application/json"},
@@ -91,6 +102,8 @@ class SearchEngineSource(BaseSource):
             await self.rate_limiter.acquire("tavily", settings.TAVILY_REQUESTS_PER_MINUTE)
             try:
                 async with httpx.AsyncClient(timeout=12.0) as client:
+                    if not guard("tavily", "search"):
+                        return []
                     resp = await client.post(
                         TAVILY_ENDPOINT,
                         headers={
@@ -125,6 +138,8 @@ class SearchEngineSource(BaseSource):
             await self.rate_limiter.acquire("brave", settings.BRAVE_REQUESTS_PER_MINUTE)
             try:
                 async with httpx.AsyncClient(timeout=12.0) as client:
+                    if not guard("brave", "search"):
+                        return []
                     resp = await client.get(
                         BRAVE_ENDPOINT,
                         headers={"X-Subscription-Token": brave_key, "Accept": "application/json"},
@@ -191,9 +206,9 @@ class SearchEngineSource(BaseSource):
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
         queries = query_params.get("queries") or self.query_builder.discovery_queries(
             industry=query_params.get("industry"),
+            business_type=query_params.get("business_types") or query_params.get("business_type"),
             city=query_params.get("city"),
             area=query_params.get("area"),
-            keywords=query_params.get("keywords"),
             provinces=query_params.get("provinces"),
             cities=query_params.get("cities"),
             areas=query_params.get("areas"),
@@ -247,6 +262,7 @@ class SearchEngineSource(BaseSource):
                     or domain in seen_domains
                     or domain in self.NON_COMPANY_DOMAINS
                     or any(domain.endswith(f".{d}") for d in self.NON_COMPANY_DOMAINS)
+                    or is_disallowed_company_domain(domain)
                 ):
                     continue
                 seen_domains.add(domain)
@@ -282,16 +298,18 @@ class SearchEngineSource(BaseSource):
                     return discovered
 
         if settings.SCRAPER_EXPAND_LIST_PAGES and list_pages:
+            expanded = await expand_list_pages(
+                list_pages[:3],
+                limit=limit - len(discovered),
+                seen_domains=seen_domains,
+                country=query_params.get("country") or "Pakistan",
+                source_code=self.code,
+                reliability=self.reliability,
+                sales_only=bool(query_params.get("sales_only", True)),
+            )
             discovered.extend(
-                await expand_list_pages(
-                    list_pages[:3],
-                    limit=limit - len(discovered),
-                    seen_domains=seen_domains,
-                    country=query_params.get("country") or "Pakistan",
-                    source_code=self.code,
-                    reliability=self.reliability,
-                    sales_only=bool(query_params.get("sales_only", True)),
-                )
+                company for company in expanded
+                if not is_disallowed_company_domain(company.domain or company.website)
             )
         return discovered
 

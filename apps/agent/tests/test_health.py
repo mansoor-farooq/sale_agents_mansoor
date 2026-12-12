@@ -140,3 +140,106 @@ def responding_search_backend(monkeypatch):
         return []
 
     monkeypatch.setattr(SearchEngineSource, "search", empty_response)
+
+
+def test_dispatch_accepts_nullable_exclusion_reason_and_preserves_entry(scheduled):
+    exclusion_entries = [{
+        "entryType": "DOMAIN",
+        "value": "example.test",
+        "reason": None,
+    }]
+    with TestClient(app, client=LOOPBACK) as client:
+        response = client.post(
+            "/internal/campaigns/dispatch",
+            json={**DISPATCH_BODY, "exclusionEntries": exclusion_entries},
+        )
+
+    assert response.status_code == 200
+    assert scheduled[0]["exclusion_entries"] == exclusion_entries
+
+
+def test_lead_enrichment_start_and_status_reject_remote_callers_without_secret(monkeypatch):
+    monkeypatch.setattr(settings, "INTERNAL_AGENT_SECRET", "")
+    query = "orgId=00000000-0000-0000-0000-000000000001&userId=rep-1&userRole=SALES_REP"
+    body = {"orgId": "00000000-0000-0000-0000-000000000001", "userId": "rep-1", "userRole": "SALES_REP", "freeOnly": True}
+    with TestClient(app, client=("203.0.113.9", 50000)) as client:
+        assert client.post("/internal/leads/00000000-0000-0000-0000-000000000002/enrich", json=body).status_code == 401
+        assert client.get(f"/internal/leads/00000000-0000-0000-0000-000000000002/enrich/status?{query}").status_code == 401
+
+
+def test_lead_enrichment_checks_rep_assignment_on_start_and_status(monkeypatch):
+    from tools.db import DatabaseClient
+
+    monkeypatch.setattr(settings, "INTERNAL_AGENT_SECRET", "")
+    monkeypatch.setattr(
+        DatabaseClient,
+        "get_lead_enrichment_context",
+        lambda _self, org, lead: {"leadId": lead, "orgId": org, "assignedToId": "rep-other"},
+    )
+    body = {"orgId": "00000000-0000-0000-0000-000000000001", "userId": "rep-1", "userRole": "SALES_REP", "freeOnly": True}
+    query = "orgId=00000000-0000-0000-0000-000000000001&userId=rep-1&userRole=SALES_REP"
+    with TestClient(app, client=LOOPBACK) as client:
+        start = client.post("/internal/leads/00000000-0000-0000-0000-000000000002/enrich", json=body)
+        status = client.get(f"/internal/leads/00000000-0000-0000-0000-000000000002/enrich/status?{query}")
+    assert start.status_code == 403
+    assert status.status_code == 403
+
+
+def test_lead_enrichment_deduplicates_concurrent_same_lead_jobs(monkeypatch):
+    import asyncio
+
+    from tools.db import DatabaseClient
+
+    monkeypatch.setattr(settings, "INTERNAL_AGENT_SECRET", "")
+    monkeypatch.setattr(
+        DatabaseClient,
+        "get_lead_enrichment_context",
+        lambda _self, org, lead: {
+            "leadId": lead,
+            "orgId": org,
+            "companyId": "00000000-0000-0000-0000-000000000003",
+            "assignedToId": "rep-1",
+        },
+    )
+
+    async def hold_job(*_args):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(main, "_run_lead_enrichment", hold_job)
+    main._lead_enrichment_jobs.clear()
+    main._lead_enrichment_inflight.clear()
+    main._lead_enrichment_latest.clear()
+    body = {"orgId": "00000000-0000-0000-0000-000000000001", "userId": "rep-1", "userRole": "SALES_REP", "freeOnly": True}
+    path = "/internal/leads/00000000-0000-0000-0000-000000000002/enrich"
+    try:
+        with TestClient(app, client=LOOPBACK) as client:
+            first = client.post(path, json=body).json()
+            second = client.post(path, json=body).json()
+        assert first["taskId"] == second["taskId"]
+        assert first["freeOnly"] is True
+        assert second["deduplicated"] is True
+    finally:
+        main._lead_enrichment_jobs.clear()
+        main._lead_enrichment_inflight.clear()
+        main._lead_enrichment_latest.clear()
+
+
+def test_dispatch_carries_confirmed_icp_policy_into_agent_state(scheduled):
+    policy = {
+        "id": "saved-icp-1",
+        "version": 1765324800123,
+        "confirmed": True,
+        "industries": ["FMCG"],
+        "cities": ["Karachi"],
+        "business_types": ["Distributor"],
+        "target_services": ["WMS"],
+        "operational_terms": ["distribution network"],
+    }
+    body = {**DISPATCH_BODY, "config": {"icp_policy": policy}}
+
+    with TestClient(app, client=LOOPBACK) as client:
+        response = client.post("/internal/campaigns/dispatch", json=body)
+
+    assert response.status_code == 200
+    assert scheduled[0]["config"]["icp_policy"] == policy
+    assert scheduled[0]["icp_policy"] == policy

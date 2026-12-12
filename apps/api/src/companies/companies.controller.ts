@@ -47,6 +47,16 @@ export class CompaniesController {
     return this.companiesService.findAll(user, query);
   }
 
+  @Post('website-preview')
+  researchWebsite(@CurrentUser() user: AuthUser, @Body() body: { url: string }) {
+    return this.companiesService.researchWebsite(user, body.url);
+  }
+
+  @Get('export')
+  exportDirectory(@CurrentUser() user: AuthUser) {
+    return this.companiesService.exportDirectory(user);
+  }
+
   @Post('import')
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER)
   importRows(

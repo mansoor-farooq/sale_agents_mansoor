@@ -25,7 +25,7 @@ def is_public_business_page(url: str) -> bool:
         return False
     if any(marker in lower for marker in PERSONAL_PROFILE_MARKERS):
         return False
-    return "facebook.com/" in lower or "instagram.com/" in lower
+    return "facebook.com/" in lower or "instagram.com/" in lower or "tiktok.com/" in lower
 
 
 def analyze_ordering_method(text: str) -> str:
@@ -121,6 +121,23 @@ class SocialBusinessSource(BaseSource):
                             ordering_method=ordering,
                             source_url=ig_url,
                         )
+                    elif "tiktok.com" in link.lower() and not company.tiktok_url:
+                        company.tiktok_url = link
+                        company.has_tiktok_business = True
+                        ordering = analyze_ordering_method(snippet)
+                        if ordering in ("MANUAL_DM_WHATSAPP", "MANUAL_PHONE_COD"):
+                            signals.append(
+                                BusinessSignal(
+                                    signal=f"Public TikTok business profile relies on manual ordering ({ordering})",
+                                    signal_type="SOCIAL_ORDERING",
+                                    service="ECOMMERCE",
+                                    source_url=link,
+                                    source_type=self.code,
+                                    source_layer=self.layer,
+                                    source_reliability=self.reliability,
+                                    raw_text=snippet[:300],
+                                )
+                            )
         elif fb_url and company.facebook_data is None:
             company.has_facebook_business = True
             company.facebook_data = FacebookBusinessData(

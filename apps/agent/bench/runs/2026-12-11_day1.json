@@ -1,0 +1,14 @@
+{
+  "variant": "day1",
+  "seed_count": 0,
+  "gold_count": 0,
+  "precision": null,
+  "precision_status": "UNVERIFIED",
+  "coverage": null,
+  "contact_yield": null,
+  "freshness": null,
+  "turnaround": null,
+  "paid_provider_calls": 0,
+  "note": "No campaign was run by the Day 1 offline baseline harness.",
+  "run_at": "2026-12-11T07:06:36.572601+00:00"
+}

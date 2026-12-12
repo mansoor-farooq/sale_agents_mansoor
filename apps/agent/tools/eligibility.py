@@ -50,6 +50,54 @@ class EligibilityDecision(EvidenceModel):
     expires_at: datetime
 
 
+COMPANY_FIT_RULE_IDS = frozenset({"E0", "E1", "E3", "E4", "E4B", "E5", "E6", "E8"})
+COMPANY_FIT_EVIDENCE_FIELDS = frozenset({
+    "company.entity_type", "company.city", "company.industry", "company.business_type",
+    "company.employees", "company.operation",
+})
+
+
+def _simple_term_key(value: str) -> str:
+    """Compare simple singular/plural nouns without changing the observed claim."""
+    term = normalized(value)
+    if " " in term or len(term) <= 3:
+        return term
+    if term.endswith("s") and not term.endswith(("ss", "us", "is")):
+        return term[:-1]
+    return term
+
+
+def evaluate_company_fit(decision: EligibilityDecision) -> dict[str, object]:
+    """Return a contact-independent fit result from an already validated shadow decision.
+
+    Contact rule E7 and incomplete exclusion-list rule E2 are not company-fit
+    facts. An exact suppression E2 FAIL remains a hard block for contact work.
+    """
+    rules = []
+    for rule in decision.rules:
+        if rule.rule_id not in COMPANY_FIT_RULE_IDS:
+            continue
+        if rule.rule_id == "E8" and rule.result == "UNKNOWN" and rule.reason.startswith("Conflicting current evidence: "):
+            conflicts = {field.strip() for field in rule.reason.partition(":")[2].split(",")}
+            if conflicts and not conflicts.intersection(COMPANY_FIT_EVIDENCE_FIELDS):
+                rule = rule.model_copy(update={"result": "PASS", "reason": "Company-fit evidence has no conflicts"})
+        rules.append(rule)
+    by_id = {rule.rule_id: rule for rule in decision.rules}
+    suppressed = by_id.get("E2") is not None and by_id["E2"].result == "FAIL"
+    if suppressed or any(rule.result == "FAIL" for rule in rules):
+        status = "REJECTED"
+    elif not rules or any(rule.result == "UNKNOWN" for rule in rules):
+        status = "NEEDS_EVIDENCE"
+    else:
+        status = "PASS"
+    return {
+        "status": status,
+        "contact_extraction_allowed": status == "PASS" and not suppressed,
+        "suppressed": suppressed,
+        "rules": [rule.model_dump(mode="json") for rule in rules],
+    }
+
+
 def evaluate_eligibility(*, org_id: str, company_id: str, claims: list[ClaimRecord],
                          policy: IcpPolicy, exclusion_checked: bool, excluded: bool = False,
                          now: datetime | None = None) -> EligibilityDecision:
@@ -66,7 +114,8 @@ def evaluate_eligibility(*, org_id: str, company_id: str, claims: list[ClaimReco
 
     def select(field: str, subject_id: str = company_id) -> list[ClaimRecord]:
         found = [c for c in current if c.field == field and c.subject_id == subject_id]
-        if len({normalized(c.value) for c in found}) > 1:
+        multi_fields = {"company.operating_city", "company.industry", "company.business_type", "company.operation"}
+        if field not in multi_fields and len({normalized(c.value) for c in found}) > 1:
             conflicts.add(field)
             return []
         return found
@@ -79,11 +128,24 @@ def evaluate_eligibility(*, org_id: str, company_id: str, claims: list[ClaimReco
 
     add("E0", "PASS" if policy.confirmed else "UNKNOWN", "Confirmed ICP" if policy.confirmed else "ICP needs owner confirmation")
     entity = select("company.entity_type")
-    if entity:
-        acceptable = normalized(entity[0].value) == "operating_business"
-        add("E1", "PASS" if acceptable else "FAIL", "Operating business" if acceptable else "Excluded entity type", entity)
+    entity_values = {normalized(claim.value) for claim in entity}
+    explicitly_excluded = entity_values.intersection({
+        "closed_business", "dissolved_business", "non_operating_business",
+        "directory", "listing", "catalog",
+    })
+    if explicitly_excluded:
+        add("E1", "FAIL", "Explicitly excluded business status", entity)
     else:
-        add("E1", "UNKNOWN", "Missing operating-business evidence")
+        operation = select("company.operation")
+        if operation and entity:
+            add("E1", "PASS", "Current first-party operation evidence", operation)
+        else:
+            reason = (
+                "Schema type does not prove current operation" if entity and not operation
+                else "Missing explicit entity classification" if operation and not entity
+                else "Missing current operation evidence"
+            )
+            add("E1", "UNKNOWN", reason)
     add("E2", "FAIL" if excluded else ("PASS" if exclusion_checked else "UNKNOWN"),
         "Excluded or suppressed" if excluded else ("Exclusions checked" if exclusion_checked else "Exclusion lists not checked"))
 
@@ -92,11 +154,14 @@ def evaluate_eligibility(*, org_id: str, company_id: str, claims: list[ClaimReco
             add(rule_id, "PASS" if policy.confirmed else "UNKNOWN", "Unconstrained by confirmed ICP" if policy.confirmed else "Targeting not confirmed")
             return
         observed = select(field)
+        if field == "company.city" and "company.city" not in conflicts:
+            observed += select("company.operating_city")
         if not observed:
             add(rule_id, "UNKNOWN", "Missing current " + field + " evidence")
         else:
-            accepted = normalized(observed[0].value) in {normalized(v) for v in wanted}
-            add(rule_id, "PASS" if accepted else "FAIL", "Matches ICP" if accepted else "Outside ICP", observed)
+            wanted_keys = {_simple_term_key(v) for v in wanted}
+            matching = [c for c in observed if _simple_term_key(c.value) in wanted_keys]
+            add(rule_id, "PASS" if matching else "FAIL", "Matches ICP" if matching else "Outside ICP", matching or observed)
 
     match("E3", "company.city", policy.cities)
     match("E4", "company.industry", policy.industries)
@@ -114,7 +179,7 @@ def evaluate_eligibility(*, org_id: str, company_id: str, claims: list[ClaimReco
                     and (policy.max_employees is None or count <= policy.max_employees))
             add("E5", "PASS" if fits else "FAIL", "Size in scope" if fits else "Size outside ICP", employees)
     operational = [c for c in current if c.field == "company.operation" and c.subject_id == company_id
-                   and normalized(c.value) in {normalized(v) for v in policy.operational_terms}]
+                   and _simple_term_key(c.value) in {_simple_term_key(v) for v in policy.operational_terms}]
     if not policy.target_services or not policy.operational_terms:
         add("E6", "UNKNOWN", "Service-fit policy not defined")
     else:

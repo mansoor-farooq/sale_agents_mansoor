@@ -670,3 +670,73 @@ def test_scorer_ignores_malformed_icp_policy_without_changing_legacy_ranking():
     decision = lead["metadata"]["evidenceShadow"]["decision"]
     assert decision["icp_id"] == "UNCONFIRMED"
     assert next(rule for rule in decision["rules"] if rule["rule_id"] == "E0")["result"] == "UNKNOWN"
+
+
+def test_shadow_exclusion_match_is_rejected_from_tenant_suppression_entry():
+    from tools.evidence_shadow import build_shadow_decision
+
+    company = {"id": COMPANY, "name": "Example Co", "domain": "example.com", "raw_data": {}}
+    result = build_shadow_decision(
+        company,
+        org_id=ORG,
+        exclusion_entries=[{"entryType": "DOMAIN", "value": "example.com", "reason": "DO_NOT_CONTACT"}],
+        now=NOW,
+    )
+
+    exclusion = next(rule for rule in result["decision"]["rules"] if rule["rule_id"] == "E2")
+    assert exclusion["result"] == "FAIL"
+    assert result["decision"]["outcome"] == "REJECTED"
+
+
+def test_shadow_exclusion_nonmatch_remains_unknown_until_lists_are_complete():
+    from tools.evidence_shadow import build_shadow_decision
+
+    company = {"id": COMPANY, "name": "Example Co", "domain": "example.com", "raw_data": {}}
+    result = build_shadow_decision(
+        company,
+        org_id=ORG,
+        exclusion_entries=[{"entryType": "DOMAIN", "value": "other.example", "reason": "DO_NOT_CONTACT"}],
+        now=NOW,
+    )
+
+    exclusion = next(rule for rule in result["decision"]["rules"] if rule["rule_id"] == "E2")
+    assert exclusion["result"] == "UNKNOWN"
+    assert result["decision"]["outcome"] == "NEEDS_EVIDENCE"
+
+
+def test_shadow_exclusion_match_accepts_nullable_reason_metadata():
+    from tools.evidence_shadow import build_shadow_decision
+
+    company = {"id": COMPANY, "name": "Example Co", "domain": "example.com", "raw_data": {}}
+    result = build_shadow_decision(
+        company,
+        org_id=ORG,
+        exclusion_entries=[{"entryType": "DOMAIN", "value": "example.com", "reason": None}],
+        now=NOW,
+    )
+
+    exclusion = next(rule for rule in result["decision"]["rules"] if rule["rule_id"] == "E2")
+    assert exclusion["result"] == "FAIL"
+    assert result["decision"]["outcome"] == "REJECTED"
+
+
+def test_shadow_exclusion_exact_email_phone_and_company_matches_fail_e2():
+    from tools.evidence_shadow import build_shadow_decision
+
+    cases = [
+        ({"entryType": "EMAIL", "value": "sales@example.test"}, {"mainEmail": "sales@example.test"}),
+        ({"entryType": "PHONE", "value": "+1-555-0100"}, {"main_phone": "+1-555-0100"}),
+        ({"entryType": "COMPANY", "value": "example co"}, {"name": "Example Co"}),
+    ]
+    for entry, company_fields in cases:
+        company = {"id": COMPANY, "name": "Example Co", "domain": "example.com", "raw_data": {}, **company_fields}
+        result = build_shadow_decision(
+            company,
+            org_id=ORG,
+            exclusion_entries=[entry],
+            now=NOW,
+        )
+
+        exclusion = next(rule for rule in result["decision"]["rules"] if rule["rule_id"] == "E2")
+        assert exclusion["result"] == "FAIL"
+        assert result["decision"]["outcome"] == "REJECTED"

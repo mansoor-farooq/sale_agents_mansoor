@@ -54,6 +54,7 @@ class QueryBuilder:
     def discovery_queries(
         self,
         industry: str | None = None,
+        business_type: str | Iterable[str] | None = None,
         city: str | None = None,
         area: str | None = None,
         keywords: Iterable[str] | None = None,
@@ -74,6 +75,8 @@ class QueryBuilder:
         country_term = (country or self.country).strip()
         is_pakistan = country_search_code(country_term) == "pk"
         ind_term = (industry or "manufacturing distribution").strip()
+        business_type_terms = as_terms(business_type)
+        buyer_term = " ".join([ind_term, *business_type_terms])
         province_terms = as_terms(provinces)
         city_terms = as_terms(cities) or as_terms(city)
         area_terms = as_terms(areas) or as_terms(area)
@@ -84,12 +87,12 @@ class QueryBuilder:
         if area_terms:
             city_context = " ".join(f'"{item}"' for item in city_terms)
             for area_name in area_terms:
-                queries.append(f'"{ind_term}" companies "{area_name}" {city_context} {country_term}'.strip())
+                queries.append(f'"{buyer_term}" companies "{area_name}" {city_context} {country_term}'.strip())
         elif city_terms:
             # Round-robin: emit each city's main query first, then interleave all hubs
             # across cities so no city or industrial hub (e.g. Landhi) is starved.
             for city_name in city_terms:
-                queries.append(f'{ind_term} companies in "{city_name}" {country_term} contact website')
+                queries.append(f'{buyer_term} companies in "{city_name}" {country_term} contact website')
             city_hubs = [
                 (city_name, PAKISTAN_INDUSTRIAL_HUBS.get(city_name.lower(), []) if is_pakistan else [])
                 for city_name in city_terms
@@ -98,13 +101,13 @@ class QueryBuilder:
             for idx in range(max_hubs):
                 for city_name, hubs in city_hubs:
                     if idx < len(hubs):
-                        queries.append(f'{ind_term} "{hubs[idx]}" "{city_name}" {country_term}')
+                        queries.append(f'{buyer_term} "{hubs[idx]}" "{city_name}" {country_term}')
         elif province_terms:
             for province in province_terms:
-                queries.append(f'{ind_term} companies in "{province}" {country_term} contact website')
+                queries.append(f'{buyer_term} companies in "{province}" {country_term} contact website')
         else:
             location = f" in {country_term}" if country_term else ""
-            queries.append(f'{ind_term} companies{location} contact website')
+            queries.append(f'{buyer_term} companies{location} contact website')
 
         if keywords:
             kw_part = " ".join(str(k).strip() for k in keywords if str(k).strip())
@@ -142,6 +145,7 @@ class QueryBuilder:
         return [
             f'site:facebook.com "{company_name}" {city_term} {country_term} official OR business',
             f'site:instagram.com "{company_name}" {city_term} {country_term}',
+            f'site:tiktok.com/@ "{company_name}" {city_term} {country_term}',
         ]
 
     def job_intent_queries(

@@ -29,10 +29,17 @@ import { AgentProgressBar } from '@/components/campaigns/AgentProgressBar';
 export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
+  const canViewCampaigns = Boolean(
+    user && ['SUPER_ADMIN', 'SALES_MANAGER', 'RESEARCHER'].includes(user.role),
+  );
 
   const kpisQuery = useQuery({
     queryKey: ['analytics', 'dashboard'],
     queryFn: () => api.analyticsDashboard(),
+  });
+  const pilotReconciliationQuery = useQuery({
+    queryKey: ['analytics', 'pilot-reconciliation'],
+    queryFn: () => api.analyticsPilotReconciliation(),
   });
   const servicesQuery = useQuery({
     queryKey: ['analytics', 'services'],
@@ -54,7 +61,7 @@ export default function DashboardPage() {
   const campaignsQuery = useQuery({
     queryKey: ['campaigns', 'dashboard'],
     queryFn: () => api.getCampaigns({ limit: 5 }),
-    enabled: user?.role !== 'READ_ONLY',
+    enabled: canViewCampaigns,
   });
 
   const statusMutation = useMutation({
@@ -187,6 +194,65 @@ export default function DashboardPage() {
         </Card>
       </div>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Pilot Campaign Reconciliation</CardTitle>
+          <CardDescription>
+            Run-reported qualified leads compared with lead records currently linked to each campaign.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          {pilotReconciliationQuery.isLoading ? (
+            <p className="py-4 text-sm text-muted-foreground">Loading campaign reconciliation…</p>
+          ) : pilotReconciliationQuery.isError ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <p className="text-sm text-destructive">Campaign reconciliation could not be loaded.</p>
+              <button
+                type="button"
+                className="rounded border px-3 py-1.5 text-xs hover:bg-muted"
+                onClick={() => void pilotReconciliationQuery.refetch()}
+              >
+                Retry
+              </button>
+            </div>
+          ) : (pilotReconciliationQuery.data?.items.length ?? 0) === 0 ? (
+            <p className="py-4 text-sm text-muted-foreground">No campaigns are available to reconcile yet.</p>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="py-2 pr-3 font-medium">Campaign</th>
+                  <th className="py-2 pr-3 font-medium">Run status</th>
+                  <th className="py-2 pr-3 font-medium">Run-qualified</th>
+                  <th className="py-2 pr-3 font-medium">Linked lead rows</th>
+                  <th className="py-2 pr-3 font-medium">Variance</th>
+                  <th className="py-2 font-medium">Reconciliation</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pilotReconciliationQuery.data?.items.map((item) => (
+                  <tr key={item.campaignId} className="border-b last:border-0">
+                    <td className="py-2.5 pr-3 font-medium">{item.campaignName}</td>
+                    <td className="py-2.5 pr-3"><Badge variant="outline">{item.campaignStatus}</Badge></td>
+                    <td className="py-2.5 pr-3 tabular-nums">{item.recordedQualified}</td>
+                    <td className="py-2.5 pr-3 tabular-nums">{item.linkedLeadCount}</td>
+                    <td className="py-2.5 pr-3 tabular-nums">{item.variance > 0 ? `+${item.variance}` : item.variance}</td>
+                    <td className="py-2.5">
+                      <Badge
+                        variant={item.reconciliationStatus === 'MATCH' ? 'secondary' : 'outline'}
+                        className={item.reconciliationStatus === 'REVIEW' ? 'border-amber-500 text-amber-700' : undefined}
+                      >
+                        {item.reconciliationStatus}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
+
       {user?.role !== 'READ_ONLY' && (
         <div className="grid gap-6 lg:grid-cols-3">
           <Card className="lg:col-span-2">
@@ -271,7 +337,7 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
 
-          <Card>
+          {canViewCampaigns && <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
                 <CardTitle>Active Campaigns</CardTitle>
@@ -302,7 +368,7 @@ export default function DashboardPage() {
                 </p>
               )}
             </CardContent>
-          </Card>
+          </Card>}
         </div>
       )}
     </div>

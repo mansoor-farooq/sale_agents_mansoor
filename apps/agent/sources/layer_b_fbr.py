@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 from io import BytesIO
 from typing import Any
 
@@ -8,8 +9,9 @@ import openpyxl
 
 from models.company import EnrichedCompany, FBRBusinessData, RawCompany
 from models.evidence import BusinessSignal
-from sources.base import BaseSource
+from sources.base import BaseSource, append_run_provenance, attach_provenance, build_provenance_record
 from tools.identity_matcher import normalize_name
+from tools.run_context import current_org_id
 
 FBR_ATL_PUBLIC_URL = "https://e.fbr.gov.pk/esbn/Service.aspx?PID=ATL"
 
@@ -115,10 +117,57 @@ class FBRRegistrySource(BaseSource):
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
         xlsx_bytes = query_params.get("fbr_xlsx_bytes")
         if not xlsx_bytes:
+            append_run_provenance(
+                query_params,
+                build_provenance_record(
+                    source=self.code,
+                    status="NOT_CONFIGURED",
+                    source_url=FBR_ATL_PUBLIC_URL,
+                    source_record_date=None,
+                    license_note="Official FBR ATL import; file reuse terms were not supplied.",
+                    parser_version="fbr-atl-xlsx-v2",
+                ),
+            )
             return []
-        entries = parse_fbr_atl_xlsx(xlsx_bytes, max_rows=int(query_params.get("limit") or 50))
+        file_date = query_params.get("fbr_file_date") or query_params.get("file_date")
+        file_date = file_date.isoformat() if hasattr(file_date, "isoformat") else str(file_date or "") or None
+        limit = int(query_params.get("limit") or 50)
+        cache_key = f"{current_org_id()}:{hashlib.sha256(bytes(xlsx_bytes)).hexdigest()}:{file_date or 'undated'}:{limit}"
+        cached = self.cache.get("fbr_atl", cache_key)
+        if cached is not None:
+            return [RawCompany(**item) for item in cached]
+
+        await self.rate_limiter.acquire("fbr", 20)
+        try:
+            entries = parse_fbr_atl_xlsx(bytes(xlsx_bytes), max_rows=limit)
+        except Exception as exc:
+            append_run_provenance(
+                query_params,
+                build_provenance_record(
+                    source=self.code,
+                    status="ERROR",
+                    source_url=FBR_ATL_PUBLIC_URL,
+                    source_record_date=file_date,
+                    license_note="Official FBR ATL import; file reuse terms were not supplied.",
+                    parser_version="fbr-atl-xlsx-v2",
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
+            raise
         companies: list[RawCompany] = []
         for entry in entries:
+            raw_data = {"fbr": entry.model_dump(mode="json"), "source_mode": "ATL_IMPORT"}
+            attach_provenance(
+                raw_data,
+                build_provenance_record(
+                    source=self.code,
+                    status="ATL_IMPORT",
+                    source_url=entry.source_url,
+                    source_record_date=file_date,
+                    license_note="Official FBR ATL import; file reuse terms were not supplied.",
+                    parser_version="fbr-atl-xlsx-v2",
+                ),
+            )
             companies.append(
                 RawCompany(
                     name=entry.business_name,
@@ -128,9 +177,22 @@ class FBRRegistrySource(BaseSource):
                     source_url=entry.source_url,
                     source_urls=[entry.source_url],
                     source_reliability=self.reliability,
-                    raw_data={"fbr": entry.model_dump(mode="json")},
+                    raw_data=raw_data,
                 )
             )
+        if not companies:
+            append_run_provenance(
+                query_params,
+                build_provenance_record(
+                    source=self.code,
+                    status="EMPTY",
+                    source_url=FBR_ATL_PUBLIC_URL,
+                    source_record_date=file_date,
+                    license_note="Official FBR ATL import; file reuse terms were not supplied.",
+                    parser_version="fbr-atl-xlsx-v2",
+                ),
+            )
+        self.cache.set("fbr_atl", cache_key, [item.model_dump(mode="json") for item in companies], ttl_seconds=7 * 86400)
         return companies
 
     async def enrich(self, company: EnrichedCompany) -> tuple[EnrichedCompany, list[BusinessSignal]]:

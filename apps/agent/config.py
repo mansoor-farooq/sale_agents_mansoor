@@ -29,9 +29,13 @@ class Settings(BaseSettings):
     FALLBACK_LLM_BASE_URL: str = "https://api.groq.com/openai/v1"
 
     # Search & Verification
+    PAID_PROVIDER_ALLOWLIST: set[str] = set()
+    GEMINI_DAILY_CALL_CAP: int = 0
+    GEMINI_RPM: int = 0
     SERPER_API_KEY: str = ""
     TAVILY_API_KEY: str = ""
     BRAVE_SEARCH_API_KEY: str = ""
+    GOOGLE_PLACES_API_KEY: str = ""
     # Set only with a Brave plan whose terms allow storing results.
     BRAVE_STORAGE_PERMITTED: bool = False
     # Apollo contact lookups spend 1-9 credits per person, so they are off until set.

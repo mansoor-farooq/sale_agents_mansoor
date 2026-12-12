@@ -1,0 +1,1393 @@
+{
+  "variant": "karachi_fmcg_icp_v3",
+  "policy": {
+    "id": "karachi-fmcg-benchmark",
+    "version": 3,
+    "confirmed": true,
+    "cities": [
+      "Karachi"
+    ],
+    "industries": [
+      "tea",
+      "spices",
+      "beverages",
+      "food",
+      "biscuits",
+      "confectionery",
+      "consumer goods",
+      "FMCG"
+    ],
+    "business_types": [],
+    "target_services": [
+      "FBR_INVOICING",
+      "WMS",
+      "ORDER_BOOKING"
+    ],
+    "operational_terms": [
+      "manufacturing",
+      "distribution",
+      "packaging",
+      "exports",
+      "production",
+      "wholesale"
+    ],
+    "min_employees": null,
+    "max_employees": null,
+    "named_person_required": false,
+    "target_roles": [],
+    "customer_exclusions": [],
+    "competitor_exclusions": [],
+    "exclusions_complete": true,
+    "approved_at": "2026-12-12",
+    "approval_note": "Owner-confirmed Karachi FMCG ICP v3; business type is optional because E6 operational terms are required and source-backed."
+  },
+  "run_metrics": {
+    "batch_seconds": 151.012,
+    "paid_provider_calls": 0,
+    "gemini_calls": 0,
+    "gemini_daily_cap": 0,
+    "source_errors": 19,
+    "rate_limited": 0,
+    "robots_denied": 0,
+    "blocked": 1,
+    "crawl_outcomes": [
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "UNSUPPORTED_CONTENT",
+      "TIME_BUDGET",
+      "TIME_BUDGET",
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "LOGIN_REQUIRED",
+      "LOGIN_REQUIRED",
+      "LOGIN_REQUIRED",
+      "LOGIN_REQUIRED",
+      "LOGIN_REQUIRED",
+      "LOGIN_REQUIRED",
+      "LOGIN_REQUIRED",
+      "NOT_FOUND",
+      "BLOCKED"
+    ],
+    "a5_named_decision_makers": 2,
+    "a7_emails_checked": 0,
+    "provider_ledger": {}
+  },
+  "companies": [
+    {
+      "company_name": "Fusion Beverages",
+      "source_url": "https://fusionbeverages.com.pk/",
+      "candidate_type": "official",
+      "resolved_domain": "fusionbeverages.com.pk",
+      "domain_status": "UNKNOWN",
+      "contact_extraction_allowed": false,
+      "contacts": [],
+      "a5_decision_makers": [],
+      "a7_verification_results": [],
+      "company_fit": {
+        "status": "NEEDS_EVIDENCE",
+        "contact_extraction_allowed": false,
+        "suppressed": false,
+        "rules": [
+          {
+            "rule_id": "E0",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Confirmed ICP"
+          },
+          {
+            "rule_id": "E1",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Missing current operation evidence"
+          },
+          {
+            "rule_id": "E3",
+            "result": "PASS",
+            "claim_ids": [
+              "8754c6369d12bf5b1169cf662cacf0b772b03bf3d24e843d901debdf32c0e2fe"
+            ],
+            "reason": "Matches ICP"
+          },
+          {
+            "rule_id": "E4",
+            "result": "PASS",
+            "claim_ids": [
+              "96491d84b56984cab62b0d7c47113540054cfa4749902dd3ef2953b13399b608"
+            ],
+            "reason": "Matches ICP"
+          },
+          {
+            "rule_id": "E5",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Size is not required"
+          },
+          {
+            "rule_id": "E6",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Operational-fit evidence missing"
+          },
+          {
+            "rule_id": "E8",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Used claims are current and non-conflicting"
+          }
+        ]
+      },
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "claims": [
+        {
+          "org_id": "real-company-fit-pilot-v3",
+          "company_id": "v3-1",
+          "subject_id": "v3-1",
+          "subject_type": "COMPANY",
+          "field": "company.city",
+          "value": "Karachi",
+          "source_document_id": "623c16e7bec3852da3eb50b38a721c912fc20c4f86c92d91cf29f4960c720030",
+          "excerpt": "Head Office Suite No. 411, City Center 4th Floor, Plot No. ST-1, A-2 Main Shara-e-Faisal, Karachi",
+          "basis": "OBSERVED",
+          "id": "8754c6369d12bf5b1169cf662cacf0b772b03bf3d24e843d901debdf32c0e2fe",
+          "source_url": "https://fusionbeverages.com.pk/",
+          "source_content_hash": "72d9bd2387686dffc725a8ce54e9d06c28c308541ff68c0a94a3e353f4e6da54",
+          "retrieved_at": "2026-12-12T10:53:16.877685Z",
+          "observed_at": null,
+          "valid_until": "2027-01-02T10:53:16.877685Z",
+          "ttl_days": 21,
+          "status": "VERIFIED",
+          "verification_method": "EXCERPT_MATCH",
+          "reason": "Value supported by attributed source passage"
+        },
+        {
+          "org_id": "real-company-fit-pilot-v3",
+          "company_id": "v3-1",
+          "subject_id": "v3-1",
+          "subject_type": "COMPANY",
+          "field": "company.industry",
+          "value": "beverage",
+          "source_document_id": "623c16e7bec3852da3eb50b38a721c912fc20c4f86c92d91cf29f4960c720030",
+          "excerpt": "Join our team as we redefine the beverage industry in Pakistan.",
+          "basis": "OBSERVED",
+          "id": "96491d84b56984cab62b0d7c47113540054cfa4749902dd3ef2953b13399b608",
+          "source_url": "https://fusionbeverages.com.pk/",
+          "source_content_hash": "72d9bd2387686dffc725a8ce54e9d06c28c308541ff68c0a94a3e353f4e6da54",
+          "retrieved_at": "2026-12-12T10:53:16.877685Z",
+          "observed_at": null,
+          "valid_until": "2027-01-02T10:53:16.877685Z",
+          "ttl_days": 21,
+          "status": "VERIFIED",
+          "verification_method": "EXCERPT_MATCH",
+          "reason": "Value supported by attributed source passage"
+        }
+      ],
+      "website_claim_issues": [],
+      "pages_read": 1,
+      "crawl_not_read": [
+        {
+          "url": "https://fusionbeverages.com.pk/about",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://fusionbeverages.com.pk/about-us",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://fusionbeverages.com.pk/company",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://fusionbeverages.com.pk/products",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://fusionbeverages.com.pk/solutions",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://fusionbeverages.com.pk/services",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "observed_claim_fields": [
+        "company.city",
+        "company.industry"
+      ]
+    },
+    {
+      "company_name": "National Foods (parked)",
+      "source_url": "https://www.nationalfoods.com/",
+      "candidate_type": "parked",
+      "resolved_domain": "www.nationalfoods.com",
+      "domain_status": "UNKNOWN",
+      "contact_extraction_allowed": false,
+      "contacts": [],
+      "a5_decision_makers": [],
+      "a7_verification_results": [],
+      "company_fit": {
+        "status": "NEEDS_EVIDENCE",
+        "contact_extraction_allowed": false,
+        "suppressed": false,
+        "rules": [
+          {
+            "rule_id": "E0",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Confirmed ICP"
+          },
+          {
+            "rule_id": "E1",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Missing current operation evidence"
+          },
+          {
+            "rule_id": "E3",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Missing current company.city evidence"
+          },
+          {
+            "rule_id": "E4",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Missing current company.industry evidence"
+          },
+          {
+            "rule_id": "E5",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Size is not required"
+          },
+          {
+            "rule_id": "E6",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Operational-fit evidence missing"
+          },
+          {
+            "rule_id": "E8",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Used claims are current and non-conflicting"
+          }
+        ]
+      },
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "claims": [],
+      "website_claim_issues": [
+        {
+          "field": "email",
+          "source_url": "https://www.nationalfoods.com/privacy.html",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        }
+      ],
+      "pages_read": 3,
+      "crawl_not_read": [],
+      "observed_claim_fields": []
+    },
+    {
+      "company_name": "Shan Foods",
+      "source_url": "https://www.shanfoods.com/",
+      "candidate_type": "official",
+      "resolved_domain": "www.shanfoods.com",
+      "domain_status": "UNKNOWN",
+      "contact_extraction_allowed": true,
+      "contacts": [
+        {
+          "field": "phone",
+          "value": "021-35053076",
+          "source_url": "https://www.shanfoods.com/pk/",
+          "excerpt": "021-35053076",
+          "observed_at": "2026-12-12T10:54:58.289444+00:00",
+          "source_urls": [
+            "https://www.shanfoods.com/pk/",
+            "https://www.shanfoods.com/pk/contact-us/",
+            "https://www.shanfoods.com/pk/about-us/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://www.shanfoods.com/pk/",
+              "excerpt": "021-35053076",
+              "observed_at": "2026-12-12T10:54:58.289444+00:00",
+              "method": "visible_text"
+            },
+            {
+              "source_url": "https://www.shanfoods.com/pk/contact-us/",
+              "excerpt": "021-35053076",
+              "observed_at": "2026-12-12T10:55:06.650643+00:00",
+              "method": "visible_text"
+            },
+            {
+              "source_url": "https://www.shanfoods.com/pk/about-us/",
+              "excerpt": "021-35053076",
+              "observed_at": "2026-12-12T10:55:12.801751+00:00",
+              "method": "visible_text"
+            }
+          ]
+        }
+      ],
+      "a5_decision_makers": [
+        {
+          "id": null,
+          "company_id": "v3-3",
+          "full_name": null,
+          "normalized_name": null,
+          "job_title": "General Business Contact Route",
+          "department": null,
+          "seniority": null,
+          "linkedin_url": null,
+          "linkedin_id": null,
+          "business_email": null,
+          "personal_email": null,
+          "email_status": "UNVERIFIED",
+          "email_verified_at": null,
+          "work_phone": "+922135053076",
+          "business_mobile": null,
+          "whatsapp_business": null,
+          "phone_source": "PUBLICLY_LISTED",
+          "person_status": "UNVERIFIED",
+          "source_url": "https://www.shanfoods.com/",
+          "source_type": "LAYER_E_SEARCH",
+          "source_reliability": 0.7,
+          "confidence_score": 0.45,
+          "is_fallback_route": true,
+          "fallback_channel": "phone_or_web",
+          "priority": 1,
+          "relevance_to_service": null
+        }
+      ],
+      "a7_verification_results": [],
+      "company_fit": {
+        "status": "PASS",
+        "contact_extraction_allowed": true,
+        "suppressed": false,
+        "rules": [
+          {
+            "rule_id": "E0",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Confirmed ICP"
+          },
+          {
+            "rule_id": "E1",
+            "result": "PASS",
+            "claim_ids": [
+              "1bfce45de26513f3f1e620ca00a0f6368f285140680a4cfed16338139d430cc8",
+              "8c229d4c5652124ca1cec9aae28ea2d123fbe1d2d5006d38bf7e323820b3b9c5",
+              "12b3405a27db8c045b5651c84e72464b41058d7b452bc7cc2c2e4685dcf15557"
+            ],
+            "reason": "Current first-party operation evidence"
+          },
+          {
+            "rule_id": "E3",
+            "result": "PASS",
+            "claim_ids": [
+              "a425281111875eff20c543b32ec1e72127493fc7c829c1d0bd326cec2d91ae2d",
+              "da34c2d6aaadd16e3daba636bbbe01a432a2f29da24c31f170c2d5fbb5de6b32"
+            ],
+            "reason": "Matches ICP"
+          },
+          {
+            "rule_id": "E4",
+            "result": "PASS",
+            "claim_ids": [
+              "314f206854ed65a1497dbd94edf4a88cef49efbcfe9cd87fde0a8d44a6ca58c0",
+              "dadcff6a13f18878facb9f244bdbdb44217eb5145e474072c77c367f17ee69fd"
+            ],
+            "reason": "Matches ICP"
+          },
+          {
+            "rule_id": "E5",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Size is not required"
+          },
+          {
+            "rule_id": "E6",
+            "result": "PASS",
+            "claim_ids": [
+              "1bfce45de26513f3f1e620ca00a0f6368f285140680a4cfed16338139d430cc8",
+              "8c229d4c5652124ca1cec9aae28ea2d123fbe1d2d5006d38bf7e323820b3b9c5",
+              "12b3405a27db8c045b5651c84e72464b41058d7b452bc7cc2c2e4685dcf15557"
+            ],
+            "reason": "Observed operational fit"
+          },
+          {
+            "rule_id": "E8",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Used claims are current and non-conflicting"
+          }
+        ]
+      },
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "claims": [
+        {
+          "field": "city",
+          "value": "Karachi",
+          "source_url": "https://www.shanfoods.com/pk/",
+          "passage": "Sector 23, Korangi Industrial Area, Karachi, Pakistan",
+          "fetched_at": "2026-12-12T10:54:58.230567+00:00",
+          "method": "company_address"
+        },
+        {
+          "field": "operation",
+          "value": "distribution",
+          "source_url": "https://www.shanfoods.com/about/",
+          "passage": "Our Quality Control department regularly monitors the different phases of production from research & development to packaging and distribution while conforming to national and international regulation and legislation.",
+          "fetched_at": "2026-12-12T10:55:12.907980+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "operation",
+          "value": "packaging",
+          "source_url": "https://www.shanfoods.com/about/",
+          "passage": "Our Quality Control department regularly monitors the different phases of production from research & development to packaging and distribution while conforming to national and international regulation and legislation.",
+          "fetched_at": "2026-12-12T10:55:12.907980+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "operation",
+          "value": "production",
+          "source_url": "https://www.shanfoods.com/about/",
+          "passage": "Our Quality Control department regularly monitors the different phases of production from research & development to packaging and distribution while conforming to national and international regulation and legislation.",
+          "fetched_at": "2026-12-12T10:55:12.907980+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "industry",
+          "value": "spice",
+          "source_url": "https://www.shanfoods.com/about/",
+          "passage": "Innovation in Quality Assurance As pioneers in Pakistan’s packaged spice industry, we have incorporated Cryogenic Grinding Technology that preserves the natural components and aroma of raw spices through the use of liquid nitrogen.",
+          "fetched_at": "2026-12-12T10:55:12.907980+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "entity_type",
+          "value": "Organization",
+          "source_url": "https://www.shanfoods.com/about/",
+          "passage": "V-LOCK Technology Shan Foods is the only organization in the domestic spice industry which uses food-grade nitrogen & aluminum foil packaging to preserve freshness and quality also known as V-Lock Freshness.",
+          "fetched_at": "2026-12-12T10:55:12.907980+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "industry",
+          "value": "food",
+          "source_url": "https://www.shanfoods.com/about/",
+          "passage": "V-LOCK Technology Shan Foods is the only organization in the domestic spice industry which uses food-grade nitrogen & aluminum foil packaging to preserve freshness and quality also known as V-Lock Freshness.",
+          "fetched_at": "2026-12-12T10:55:12.907980+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "phone",
+          "value": "021-35053076",
+          "source_url": "https://www.shanfoods.com/pk/",
+          "passage": "021-35053076",
+          "excerpt": "021-35053076",
+          "fetched_at": "2026-12-12T10:54:58.289444+00:00",
+          "observed_at": "2026-12-12T10:54:58.289444+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "phone",
+          "value": "021-35053076",
+          "source_url": "https://www.shanfoods.com/pk/contact-us/",
+          "passage": "021-35053076",
+          "excerpt": "021-35053076",
+          "fetched_at": "2026-12-12T10:55:06.650643+00:00",
+          "observed_at": "2026-12-12T10:55:06.650643+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "phone",
+          "value": "021-35053076",
+          "source_url": "https://www.shanfoods.com/pk/about-us/",
+          "passage": "021-35053076",
+          "excerpt": "021-35053076",
+          "fetched_at": "2026-12-12T10:55:12.801751+00:00",
+          "observed_at": "2026-12-12T10:55:12.801751+00:00",
+          "method": "visible_text"
+        }
+      ],
+      "website_claim_issues": [
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/cooking-sauces/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/recipe-mixes-pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/plain-spices-pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/salt-pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/paste-pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/accompaniments-pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/desserts-pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/shoop-pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/products/korean-noodles/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/products/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/contact-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://www.shanfoods.com/contact-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/contact-us/?subject=Query%2FComplaint",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://www.shanfoods.com/contact-us/?subject=Query%2FComplaint",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/contact-us/?subject=Distribution",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://www.shanfoods.com/contact-us/?subject=Distribution",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/contact-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://www.shanfoods.com/pk/contact-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/about/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        }
+      ],
+      "pages_read": 8,
+      "crawl_not_read": [
+        {
+          "url": "https://www.shanfoods.com/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "observed_claim_fields": [
+        "company.city",
+        "company.entity_type",
+        "company.industry",
+        "company.name",
+        "company.operation"
+      ],
+      "a5_stage": {
+        "stage": "DM_FINDER",
+        "status": "COMPLETED",
+        "decision_makers_found": 1,
+        "named_decision_makers_found": 0,
+        "fallback_routes_found": 1,
+        "updated_at": "2026-12-12T10:55:19.058255+00:00"
+      },
+      "a7_stage": {
+        "stage": "VERIFICATION",
+        "status": "COMPLETED",
+        "emails_checked": 0,
+        "company_emails_checked": 0,
+        "updated_at": "2026-12-12T10:55:19.058255+00:00"
+      }
+    },
+    {
+      "company_name": "Tapal Tea",
+      "source_url": "https://www.tapaltea.com/",
+      "candidate_type": "official",
+      "resolved_domain": "www.tapaltea.com",
+      "domain_status": "UNKNOWN",
+      "contact_extraction_allowed": true,
+      "contacts": [
+        {
+          "field": "phone",
+          "value": "021111182725",
+          "source_url": "https://tapaltea.com/",
+          "excerpt": "href=\"tel:021111182725\"",
+          "observed_at": "2026-12-12T10:55:40.258234+00:00",
+          "source_urls": [
+            "https://tapaltea.com/",
+            "https://tapaltea.com/about-us/",
+            "https://tapaltea.com/management-team/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://tapaltea.com/",
+              "excerpt": "href=\"tel:021111182725\"",
+              "observed_at": "2026-12-12T10:55:40.258234+00:00",
+              "method": "tel_link"
+            },
+            {
+              "source_url": "https://tapaltea.com/about-us/",
+              "excerpt": "href=\"tel:021111182725\"",
+              "observed_at": "2026-12-12T10:55:42.955373+00:00",
+              "method": "tel_link"
+            },
+            {
+              "source_url": "https://tapaltea.com/management-team/",
+              "excerpt": "href=\"tel:021111182725\"",
+              "observed_at": "2026-12-12T10:55:44.884467+00:00",
+              "method": "tel_link"
+            }
+          ]
+        },
+        {
+          "field": "phone",
+          "value": "021-35063891",
+          "source_url": "https://tapaltea.com/about-us/",
+          "excerpt": "href=\"tel:021-35063891\"",
+          "observed_at": "2026-12-12T10:55:42.955373+00:00",
+          "source_urls": [
+            "https://tapaltea.com/about-us/",
+            "https://tapaltea.com/management-team/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://tapaltea.com/about-us/",
+              "excerpt": "href=\"tel:021-35063891\"",
+              "observed_at": "2026-12-12T10:55:42.955373+00:00",
+              "method": "tel_link"
+            },
+            {
+              "source_url": "https://tapaltea.com/about-us/",
+              "excerpt": "021-35063891",
+              "observed_at": "2026-12-12T10:55:42.955373+00:00",
+              "method": "visible_text"
+            },
+            {
+              "source_url": "https://tapaltea.com/management-team/",
+              "excerpt": "021-35063891",
+              "observed_at": "2026-12-12T10:55:44.884467+00:00",
+              "method": "visible_text"
+            }
+          ]
+        },
+        {
+          "field": "phone",
+          "value": "042-35398061-70",
+          "source_url": "https://tapaltea.com/about-us/",
+          "excerpt": "href=\"tel:042-35398061-70\"",
+          "observed_at": "2026-12-12T10:55:42.955373+00:00",
+          "source_urls": [
+            "https://tapaltea.com/about-us/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://tapaltea.com/about-us/",
+              "excerpt": "href=\"tel:042-35398061-70\"",
+              "observed_at": "2026-12-12T10:55:42.955373+00:00",
+              "method": "tel_link"
+            }
+          ]
+        }
+      ],
+      "a5_decision_makers": [
+        {
+          "id": null,
+          "company_id": "v3-4",
+          "full_name": null,
+          "normalized_name": null,
+          "job_title": "General Business Contact Route",
+          "department": null,
+          "seniority": null,
+          "linkedin_url": null,
+          "linkedin_id": null,
+          "business_email": null,
+          "personal_email": null,
+          "email_status": "UNVERIFIED",
+          "email_verified_at": null,
+          "work_phone": "+021111182725",
+          "business_mobile": null,
+          "whatsapp_business": null,
+          "phone_source": "PUBLICLY_LISTED",
+          "person_status": "UNVERIFIED",
+          "source_url": "https://www.tapaltea.com/",
+          "source_type": "LAYER_E_SEARCH",
+          "source_reliability": 0.7,
+          "confidence_score": 0.45,
+          "is_fallback_route": true,
+          "fallback_channel": "phone_or_web",
+          "priority": 1,
+          "relevance_to_service": null
+        }
+      ],
+      "a7_verification_results": [],
+      "company_fit": {
+        "status": "PASS",
+        "contact_extraction_allowed": true,
+        "suppressed": false,
+        "rules": [
+          {
+            "rule_id": "E0",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Confirmed ICP"
+          },
+          {
+            "rule_id": "E1",
+            "result": "PASS",
+            "claim_ids": [
+              "08cadbd419bcfb207ff3e2b901032d03f7c9767faec8f53e72a06a079916295b",
+              "a930b2a422b2dc8b2e99bdcce03ced615f05e10dbf52384f499e7dfd978ba7e9"
+            ],
+            "reason": "Current first-party operation evidence"
+          },
+          {
+            "rule_id": "E3",
+            "result": "PASS",
+            "claim_ids": [
+              "e8abb8e62c4ca66a8ad04b7a3d85c4a10921fd0397a46755d9b81e8ddad6df1d",
+              "ff77f769f4ff9edb1f594005e968941cf3a758ffaaca51faaf76e331d2d0aa94",
+              "8613e4a446d54ecee3e794ffa7900bf15ae8b165ff014604142ac1673ec00b05",
+              "12dbdf4a83c49791f9ead5e9491f80eadcd863c6bd6e5b3d0e1d79c5b7542825",
+              "734a11d46d62f94ceed09b2f4f319b089202f9de9b122ea36142f17061350d45",
+              "0432e636cafdad4952383da10bd390cc6707a00df8fafcfcd4231da3cd13fd83",
+              "7d9ac97985f7965fb2c6fc918bd601836a58ae6b2d57882b01b0fad6f2342aab",
+              "ce959f115ed80cdab5c12d84151e4398a3467b2f16ab887f0aa7cb95950872a7",
+              "a8d3d5c7293b4d529a1bdf971cc3dcb2d3b0ad5fcec3afc91fdb0d61582427db",
+              "eef2151adcacc1c2a42b5196ed49943ae475df21e3625b4c8e28bc8e879e1ef7",
+              "922afc3042d994b2a4e33828978c8796783548f652816d32c3fab62376f854f9",
+              "08fcb16a264da3b402359f71288109d8789eefc7194f98c3646ffd2b596d9bc4",
+              "2bec99099ccbcd1015f2e9f05c75c1c715cc1c731daedf67efd7aa90cc9b85fd",
+              "c21a0ad17f68c9e4b5f9390368077ba36752f97b06f3b0202e3259352c84080e"
+            ],
+            "reason": "Matches ICP"
+          },
+          {
+            "rule_id": "E4",
+            "result": "PASS",
+            "claim_ids": [
+              "8cfa954847f8cd26880df99cfb8591d368e8fda1668aef087fb097f6821632ec",
+              "9fe1c6119ba9daa3df2caea4a940a45fa54fd2edfcc84b2077b71cea89778898"
+            ],
+            "reason": "Matches ICP"
+          },
+          {
+            "rule_id": "E5",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Size is not required"
+          },
+          {
+            "rule_id": "E6",
+            "result": "PASS",
+            "claim_ids": [
+              "a930b2a422b2dc8b2e99bdcce03ced615f05e10dbf52384f499e7dfd978ba7e9"
+            ],
+            "reason": "Observed operational fit"
+          },
+          {
+            "rule_id": "E8",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Used claims are current and non-conflicting"
+          }
+        ]
+      },
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "claims": [
+        {
+          "field": "city",
+          "value": "Karachi",
+          "source_url": "https://tapaltea.com/",
+          "passage": "Head Office Plot 40, Sector 15, Korangi Industrial Area, Karachi",
+          "fetched_at": "2026-12-12T10:55:40.118336+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "operating_city",
+          "value": "Lahore",
+          "source_url": "https://tapaltea.com/",
+          "passage": "Factory 3 KM, Raiwind Manga Road, Near Bashir Chowk, Industrial Area, Raiwind-Lahore",
+          "fetched_at": "2026-12-12T10:55:40.118336+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "operation",
+          "value": "various popular and high quality brands of tea that are distributed across the length and breadth of the country through a network of distribution/institutions",
+          "source_url": "https://tapaltea.com/",
+          "passage": "Our Brands Tapal Tea brands are sold throughout the country in some 128,000+ retail stores, and are marketed internationally Tapal produces various popular and high quality brands of tea that are distributed across the length and breadth of the country through a network of distribution/institutions.",
+          "fetched_at": "2026-12-12T10:55:40.118336+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "industry",
+          "value": "Tea",
+          "source_url": "https://tapaltea.com/",
+          "passage": "Our Brands Tapal Tea brands are sold throughout the country in some 128,000+ retail stores, and are marketed internationally Tapal produces various popular and high quality brands of tea that are distributed across the length and breadth of the country through a network of distribution/institutions.",
+          "fetched_at": "2026-12-12T10:55:40.118336+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "entity_type",
+          "value": "Company",
+          "source_url": "https://tapaltea.com/",
+          "passage": "“I will ensure women are given equal opportunities in sales roles” #iwd2022 #breakthebias Life at Tapal Tapal Tea is the largest fully Pakistani-owned tea company in Pakistan.",
+          "fetched_at": "2026-12-12T10:55:40.118336+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "operation",
+          "value": "exports",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "Tapal ventured into exports when we introduced our teas in the Saudi Arabian market.",
+          "fetched_at": "2026-12-12T10:55:42.891495+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "operation",
+          "value": "packaging",
+          "source_url": "https://tapaltea.com/management-team/",
+          "passage": "Among his most notable successes at Tapal are developing the roadmap for turnaround of Tapal Procurement and Operations functions, the induction of top of line solutions for packaging & production and the expansion of plants and warehouses.",
+          "fetched_at": "2026-12-12T10:55:44.776663+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "operation",
+          "value": "production",
+          "source_url": "https://tapaltea.com/management-team/",
+          "passage": "Among his most notable successes at Tapal are developing the roadmap for turnaround of Tapal Procurement and Operations functions, the induction of top of line solutions for packaging & production and the expansion of plants and warehouses.",
+          "fetched_at": "2026-12-12T10:55:44.776663+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "phone",
+          "value": "021111182725",
+          "source_url": "https://tapaltea.com/",
+          "passage": "href=\"tel:021111182725\"",
+          "excerpt": "href=\"tel:021111182725\"",
+          "fetched_at": "2026-12-12T10:55:40.258234+00:00",
+          "observed_at": "2026-12-12T10:55:40.258234+00:00",
+          "method": "tel_link"
+        },
+        {
+          "field": "phone",
+          "value": "021111182725",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "href=\"tel:021111182725\"",
+          "excerpt": "href=\"tel:021111182725\"",
+          "fetched_at": "2026-12-12T10:55:42.955373+00:00",
+          "observed_at": "2026-12-12T10:55:42.955373+00:00",
+          "method": "tel_link"
+        },
+        {
+          "field": "phone",
+          "value": "021111182725",
+          "source_url": "https://tapaltea.com/management-team/",
+          "passage": "href=\"tel:021111182725\"",
+          "excerpt": "href=\"tel:021111182725\"",
+          "fetched_at": "2026-12-12T10:55:44.884467+00:00",
+          "observed_at": "2026-12-12T10:55:44.884467+00:00",
+          "method": "tel_link"
+        },
+        {
+          "field": "phone",
+          "value": "021-35063891",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "href=\"tel:021-35063891\"",
+          "excerpt": "href=\"tel:021-35063891\"",
+          "fetched_at": "2026-12-12T10:55:42.955373+00:00",
+          "observed_at": "2026-12-12T10:55:42.955373+00:00",
+          "method": "tel_link"
+        },
+        {
+          "field": "phone",
+          "value": "021-35063891",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "021-35063891",
+          "excerpt": "021-35063891",
+          "fetched_at": "2026-12-12T10:55:42.955373+00:00",
+          "observed_at": "2026-12-12T10:55:42.955373+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "phone",
+          "value": "021-35063891",
+          "source_url": "https://tapaltea.com/management-team/",
+          "passage": "021-35063891",
+          "excerpt": "021-35063891",
+          "fetched_at": "2026-12-12T10:55:44.884467+00:00",
+          "observed_at": "2026-12-12T10:55:44.884467+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "phone",
+          "value": "042-35398061-70",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "href=\"tel:042-35398061-70\"",
+          "excerpt": "href=\"tel:042-35398061-70\"",
+          "fetched_at": "2026-12-12T10:55:42.955373+00:00",
+          "observed_at": "2026-12-12T10:55:42.955373+00:00",
+          "method": "tel_link"
+        }
+      ],
+      "website_claim_issues": [
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/values/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/values/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/values/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/awards/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/awards/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/awards/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/corporate-social-responsibility/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/corporate-social-responsibility/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/corporate-social-responsibility/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/tapal-danedar/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/tapal-danedar/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/tapal-danedar/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/tapal-family-mixture/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/tapal-family-mixture/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/tapal-family-mixture/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/tapal-mezban/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/tapal-mezban/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/tapal-mezban/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/tapal-tezdum/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/tapal-tezdum/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/tapal-tezdum/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/tapal-green-tea/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/tapal-green-tea/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/tapal-green-tea/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/tapal-chenak/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/tapal-chenak/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/tapal-chenak/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/tapal-gulbahar/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/tapal-gulbahar/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/tapal-gulbahar/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/brands/tapal-danedar-3-in-1/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/brands/tapal-danedar-3-in-1/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/brands/tapal-danedar-3-in-1/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/management-team/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/management-team/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/management-team/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        }
+      ],
+      "pages_read": 4,
+      "crawl_not_read": [
+        {
+          "url": "https://tapaltea.com/contact",
+          "outcome": "LOGIN_REQUIRED",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://tapaltea.com/contact-us",
+          "outcome": "LOGIN_REQUIRED",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://tapaltea.com/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "observed_claim_fields": [
+        "company.city",
+        "company.entity_type",
+        "company.industry",
+        "company.name",
+        "company.operating_city",
+        "company.operation"
+      ],
+      "a5_stage": {
+        "stage": "DM_FINDER",
+        "status": "COMPLETED",
+        "decision_makers_found": 1,
+        "named_decision_makers_found": 0,
+        "fallback_routes_found": 1,
+        "updated_at": "2026-12-12T10:55:46.997457+00:00"
+      },
+      "a7_stage": {
+        "stage": "VERIFICATION",
+        "status": "COMPLETED",
+        "emails_checked": 0,
+        "company_emails_checked": 0,
+        "updated_at": "2026-12-12T10:55:46.997457+00:00"
+      }
+    },
+    {
+      "company_name": "National Foods (live candidate)",
+      "source_url": "https://www.nfoods.com/",
+      "candidate_type": "live_candidate",
+      "resolved_domain": "www.nfoods.com",
+      "domain_status": "UNKNOWN",
+      "contact_extraction_allowed": false,
+      "contacts": [],
+      "a5_decision_makers": [],
+      "a7_verification_results": [],
+      "company_fit": {
+        "status": "NEEDS_EVIDENCE",
+        "contact_extraction_allowed": false,
+        "suppressed": false,
+        "rules": [
+          {
+            "rule_id": "E0",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Confirmed ICP"
+          },
+          {
+            "rule_id": "E1",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Missing current operation evidence"
+          },
+          {
+            "rule_id": "E3",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Missing current company.city evidence"
+          },
+          {
+            "rule_id": "E4",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Missing current company.industry evidence"
+          },
+          {
+            "rule_id": "E5",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Size is not required"
+          },
+          {
+            "rule_id": "E6",
+            "result": "UNKNOWN",
+            "claim_ids": [],
+            "reason": "Operational-fit evidence missing"
+          },
+          {
+            "rule_id": "E8",
+            "result": "PASS",
+            "claim_ids": [],
+            "reason": "Used claims are current and non-conflicting"
+          }
+        ]
+      },
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "claims": [],
+      "website_claim_issues": [],
+      "pages_read": 0,
+      "crawl_not_read": [
+        {
+          "url": "https://www.nfoods.com/",
+          "outcome": "BLOCKED",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "observed_claim_fields": []
+    }
+  ]
+}

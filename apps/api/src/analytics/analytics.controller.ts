@@ -23,6 +23,11 @@ export class AnalyticsController {
     return this.analyticsService.getDashboard(user.orgId);
   }
 
+  @Get('pilot-reconciliation')
+  getPilotReconciliation(@CurrentUser() user: AuthUser) {
+    return this.analyticsService.getPilotReconciliation(user.orgId);
+  }
+
   @Get('services')
   getServices(@CurrentUser() user: AuthUser) {
     return this.analyticsService.getServices(user.orgId);

@@ -7,6 +7,7 @@ from agents.base import BaseAgent
 from models.company import IdentityResult
 from models.enums import AgentStage, JobStatus
 from tools.db import DatabaseClient
+from tools.domain_resolver import SOURCE_PROVIDED_WEBSITE_SOURCES, resolve_official_domain
 from tools.identity_matcher import (
     extract_domain,
     identity_domain,
@@ -123,6 +124,7 @@ class IdentityResolutionAgent(BaseAgent):
         identity_results: list[dict[str, Any]] = []
         skipped_duplicates = 0
         possible_duplicates: list[dict[str, Any]] = []
+        domain_review_queue: list[dict[str, Any]] = []
 
         for cand in raw_companies:
             item = dict(cand)
@@ -130,6 +132,29 @@ class IdentityResolutionAgent(BaseAgent):
             item["domain"] = item.get("domain") or extract_domain(item.get("website"))
             if item.get("main_phone"):
                 item["main_phone"] = normalize_phone(item["main_phone"]) or item["main_phone"]
+
+            if item.get("primary_source") in SOURCE_PROVIDED_WEBSITE_SOURCES:
+                resolution = await resolve_official_domain(item, org_id=org_id)
+                raw_data = dict(item.get("raw_data") or {})
+                raw_data["domain_resolution"] = resolution
+                item["raw_data"] = raw_data
+                candidates = resolution.get("candidate_scores") or []
+                candidate_domain = candidates[0].get("candidate_domain") if candidates else None
+                domain_review_queue.append(
+                    {
+                        "company_name": item.get("name", ""),
+                        "source": item.get("primary_source"),
+                        "source_url": item.get("source_url"),
+                        "status": resolution.get("status", "UNKNOWN"),
+                        "candidate_scores": candidates,
+                        "reasons": resolution.get("reasons", []),
+                        "approval_status": "PENDING_REVIEW",
+                    }
+                )
+                if resolution.get("status") != "PASS":
+                    item["raw_data"]["source_website_candidate"] = item.get("website") or candidate_domain
+                    item["website"] = None
+                    item["domain"] = None
 
             # 1. Check intra-batch duplicates first
             batch_match, batch_reason, batch_conf = self._find_match(item, deduplicated)
@@ -187,6 +212,8 @@ class IdentityResolutionAgent(BaseAgent):
             "unique_count": len(deduplicated),
             "skipped_duplicates": skipped_duplicates,
             "possible_duplicates": possible_duplicates[:25],
+            "domain_review_count": len(domain_review_queue),
+            "domain_review_queue": domain_review_queue,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         return {
@@ -195,6 +222,7 @@ class IdentityResolutionAgent(BaseAgent):
             "deduplicated_companies": deduplicated,
             "resolved_identities": identity_results,
             "identity_results": identity_results,
+            "domain_review_queue": domain_review_queue,
             "stage_results": stage_results,
             "errors": list(state.get("errors") or []),
         }

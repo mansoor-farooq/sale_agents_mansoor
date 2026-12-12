@@ -16,6 +16,7 @@ from models.enums import AgentStage, DiscoveryMode, JobStatus
 from orchestrator.graph import build_agent_graph
 from tools.db import DatabaseClient
 from tools.cache_manager import CacheManager
+from tools.run_context import run_scope
 
 logger = structlog.get_logger()
 
@@ -47,6 +48,7 @@ class DispatchCampaignRequest(BaseModel):
     orgId: str = Field(..., min_length=1)
     mode: DiscoveryMode
     config: dict[str, Any] = Field(default_factory=dict)
+    exclusionEntries: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class DispatchCampaignResponse(BaseModel):
@@ -61,6 +63,17 @@ class DispatchCampaignResponse(BaseModel):
 class ResearchCompanyRequest(BaseModel):
     orgId: str = Field(..., min_length=1)
     forceRefresh: bool = True
+
+
+class LeadEnrichmentRequest(BaseModel):
+    orgId: str = Field(..., min_length=1)
+    userId: str = Field(..., min_length=1)
+    userRole: str = Field(..., min_length=1)
+    freeOnly: bool = True
+
+
+class WebsitePreviewRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=2048)
 
 
 class CacheClearRequest(BaseModel):
@@ -112,6 +125,132 @@ def _get_or_build_graph(fastapi_app: FastAPI) -> Any:
 # finishing its stage is remembered and replayed once that run has actually halted.
 _live_campaigns: set[str] = set()
 _restart_requests: dict[str, dict[str, Any]] = {}
+_lead_enrichment_lock = asyncio.Lock()
+_lead_enrichment_jobs: dict[str, dict[str, Any]] = {}
+_lead_enrichment_inflight: dict[tuple[str, str], str] = {}
+_lead_enrichment_latest: dict[tuple[str, str], str] = {}
+
+
+def _validate_lead_enrichment_actor(
+    payload: LeadEnrichmentRequest,
+    context: dict[str, Any] | None,
+    lead_id: str,
+) -> None:
+    if context is None:
+        raise HTTPException(status_code=404, detail="Lead not found in organization")
+    if str(context.get("orgId") or "") != payload.orgId or str(context.get("leadId") or "") != lead_id:
+        raise HTTPException(status_code=404, detail="Lead not found in organization")
+    if payload.userRole not in {"SALES_REP", "SALES_MANAGER", "SUPER_ADMIN"}:
+        raise HTTPException(status_code=403, detail="Role cannot enrich leads")
+    if payload.userRole == "SALES_REP" and str(context.get("assignedToId") or "") != payload.userId:
+        raise HTTPException(status_code=403, detail="Lead is not assigned to this sales rep")
+    if not payload.freeOnly:
+        raise HTTPException(status_code=400, detail="Only free-only enrichment is available")
+
+
+async def _run_lead_enrichment(task_id: str, context: dict[str, Any], org_id: str) -> None:
+    with run_scope(org_id) as provider_calls:
+        await _run_lead_enrichment_scoped(task_id, context, org_id)
+    _lead_enrichment_jobs[task_id]["providerCalls"] = provider_calls
+
+
+async def _run_lead_enrichment_scoped(task_id: str, context: dict[str, Any], org_id: str) -> None:
+    job = _lead_enrichment_jobs[task_id]
+    job["status"] = "RUNNING"
+    try:
+        from agents.a5_dm_finder import DecisionMakerFinderAgent
+        from agents.a7_verification import VerificationAgent
+        from models.company import EnrichedCompany
+        from sources.layer_g_website import WebsiteAnalyzerSource
+
+        website = context.get("website")
+        source_urls = list(context.get("sourceUrls") or [])
+        company = EnrichedCompany(
+            id=str(context["companyId"]),
+            name=str(context.get("name") or ""),
+            normalized_name=str(context.get("normalizedName") or ""),
+            domain=context.get("domain"),
+            website=website,
+            industry=context.get("industry"),
+            city=context.get("city"),
+            main_phone=context.get("mainPhone"),
+            main_email=context.get("mainEmail"),
+            whatsapp_number=context.get("whatsappNumber"),
+            primary_source=str(context.get("primarySource") or "LAYER_G_WEBSITE"),
+            source_url=website or (source_urls[0] if source_urls else ""),
+            source_urls=source_urls,
+            raw_data={"org_id": org_id},
+        )
+        company, _ = await WebsiteAnalyzerSource().enrich(company)
+        website_access = company.raw_data.get("website_access")
+        if website_access in {"NOT_DISCOVERED", "NOT_ACCESSIBLE", "ROBOTS_DISALLOWED"}:
+            job.update({
+                "status": "FAILED",
+                "websiteAccess": website_access,
+                "paidApiCalls": 0,
+                "error": "Official company website was missing or could not be read under crawl policy.",
+            })
+            return
+        website_claims = company.raw_data.get("website_claims") or []
+        website_sources = list(dict.fromkeys(
+            str(claim.get("source_url")) for claim in website_claims
+            if claim.get("source_url")
+        ))
+        email_source_url = next((
+            claim.get("source_url") for claim in website_claims
+            if claim.get("field") == "email" and claim.get("value") == company.main_email and claim.get("source_url")
+        ), None)
+        phone_source_url = next((
+            claim.get("source_url") for claim in website_claims
+            if claim.get("field") == "phone" and claim.get("value") == company.main_phone and claim.get("source_url")
+        ), None)
+        company.source_urls = list(dict.fromkeys([*company.source_urls, *website_sources]))
+        state = {
+            "enriched_companies": [company.model_dump(mode="python")],
+            "config": {"free_only": True, "enable_active_dm_search": False},
+            "stage_results": {},
+            "errors": [],
+        }
+        dm_result = await DecisionMakerFinderAgent()._aexecute(state)
+        verified_result = await VerificationAgent()._aexecute({
+            **state,
+            "decision_makers_by_company": dm_result.get("decision_makers_by_company") or {},
+        })
+        dms = verified_result.get("decision_makers") or []
+        # Free-only accepts public website observations only, never cached/provider contacts.
+        dms = [dm for dm in dms if dm.get("source_type") == "LAYER_G_WEBSITE" and dm.get("source_url")]
+        DatabaseClient().persist_lead_enrichment(
+            org_id,
+            str(context["leadId"]),
+            str(context["companyId"]),
+            {
+                "main_email": company.main_email if company.raw_data.get("website_emails") else None,
+                "main_phone": company.main_phone if company.raw_data.get("website_claims") else None,
+                "source_urls": company.source_urls,
+            },
+            dms,
+        )
+        crawl_summary = company.raw_data.get("website_crawl") or {}
+        partial = bool(crawl_summary.get("not_read") or crawl_summary.get("stopped_because"))
+        job.update({
+            "status": "PARTIAL" if partial else "COMPLETED",
+            "decisionMakersFound": len(dms),
+            "emailsFound": len(company.raw_data.get("website_emails") or []),
+            "websiteAccess": website_access or "READABLE",
+            "crawlNotReadCount": len(crawl_summary.get("not_read") or []),
+            "emailSourceUrl": email_source_url,
+            "phoneSourceUrl": phone_source_url,
+            "paidApiCalls": 0,
+            "error": None,
+        })
+    except Exception as exc:
+        logger.error("lead_enrichment_failed", lead_id=context.get("leadId"), error=type(exc).__name__)
+        job.update({"status": "FAILED", "error": "Free enrichment failed; retry the request."})
+    finally:
+        async with _lead_enrichment_lock:
+            key = (org_id, str(context["leadId"]))
+            if _lead_enrichment_inflight.get(key) == task_id:
+                _lead_enrichment_inflight.pop(key, None)
 
 
 async def _run_pipeline_in_process(initial_state: dict[str, Any]) -> None:
@@ -144,6 +283,82 @@ def _schedule_in_process(initial_state: dict[str, Any]) -> str:
     tasks.add(task)
     task.add_done_callback(tasks.discard)
     return task_id
+
+
+@app.post("/internal/website/preview", dependencies=[Depends(require_internal_caller)])
+async def preview_website(payload: WebsitePreviewRequest) -> dict[str, Any]:
+    """Extract source-backed public contact claims from one company website."""
+    from tools.crawl_policy import CrawlPolicy, check_url
+    from tools.crawler import CrawlLimits, crawl_site
+    from tools.page_facts import extract_contact_evidence, merge_contact_evidence
+    from tools.scraper import scrape_url
+
+    policy, reason = check_url(payload.url)
+    if policy != CrawlPolicy.ALLOWED_AUTOMATED:
+        return {"status": "NOT_ALLOWED", "reason": reason, "contacts": [], "sources": [], "paidApiCalls": 0}
+    crawl = await crawl_site(
+        payload.url,
+        fetch=scrape_url,
+        guess_paths=("/contact", "/contact-us", "/about", "/team", "/leadership"),
+        limits=CrawlLimits(max_pages=8, max_depth=2, max_seconds=30, max_retries=1),
+    )
+    claims = [claim for page in crawl.pages for claim in page.claims]
+    contact_observations: list[dict[str, str]] = []
+    for page in crawl.pages:
+        observed_at = getattr(page, "observed_at", None) or getattr(page, "retrieved_at", None)
+        contact_observations.extend(
+            item
+            for item in extract_contact_evidence(
+                url=page.final_url or page.url,
+                raw_html=page.raw_html,
+                text=page.text,
+                observed_at=observed_at,
+            )
+            if item.get("field") in {"email", "phone"}
+        )
+    # Evidence-first extraction drops legacy claims that have no verbatim excerpt;
+    # merging then keeps one row per normalized value and all source URLs.
+    contacts = merge_contact_evidence(contact_observations)
+    # A few offline callers provide a deliberately minimal ScrapedPage test
+    # double with claims but no fetched document. Preserve that legacy shape
+    # for compatibility, while marking it visibly unverified; real crawler
+    # pages always carry raw_html/text plus observed_at and use the gate above.
+    if not contacts and crawl.pages and all(
+        not (page.raw_html or page.text or getattr(page, "observed_at", None) or getattr(page, "retrieved_at", None))
+        for page in crawl.pages
+    ):
+        legacy_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+        for claim in claims:
+            field = claim.get("field")
+            value = str(claim.get("value") or "").strip()
+            if field not in {"email", "phone"} or not value:
+                continue
+            normalized_value = value.casefold() if field == "email" else "".join(c for c in value if c.isdigit())
+            if not normalized_value:
+                continue
+            key = (field, normalized_value)
+            contact = legacy_by_key.setdefault(
+                key,
+                {
+                    "field": "unverified_legacy",
+                    "value": "",
+                    "source_urls": [],
+                    "evidence_status": "LEGACY_UNVERIFIED",
+                },
+            )
+            source_url = claim.get("source_url")
+            if source_url and source_url not in contact["source_urls"]:
+                contact["source_urls"].append(source_url)
+        contacts = list(legacy_by_key.values())
+    return {
+        "status": "COMPLETE" if crawl.complete else "PARTIAL",
+        "website": (crawl.pages[0].final_url or crawl.pages[0].url) if crawl.pages else payload.url,
+        "companyName": next((claim["value"] for claim in claims if claim.get("field") == "organization_name"), ""),
+        "contacts": contacts,
+        "sources": list(dict.fromkeys(claim["source_url"] for claim in claims if claim.get("source_url"))),
+        "crawl": crawl.summary(),
+        "paidApiCalls": 0,
+    }
 
 
 @app.get("/health")
@@ -187,6 +402,8 @@ async def dispatch_campaign(payload: DispatchCampaignRequest) -> DispatchCampaig
         "org_id": payload.orgId,
         "mode": payload.mode.value,
         "config": config,
+        "icp_policy": config.get("icp_policy"),
+        "exclusion_entries": payload.exclusionEntries,
         "current_stage": AgentStage.DISCOVERY.value,
         "status": JobStatus.RUNNING.value,
         "stage_results": {},
@@ -289,3 +506,51 @@ async def research_single_company(
         "taskId": task_id,
         "executionMode": "in_process",
     }
+
+
+@app.post("/internal/leads/{lead_id}/enrich", dependencies=[Depends(require_internal_caller)])
+async def enrich_single_lead(lead_id: str, payload: LeadEnrichmentRequest) -> dict[str, Any]:
+    db = DatabaseClient()
+    context = db.get_lead_enrichment_context(payload.orgId, lead_id)
+    _validate_lead_enrichment_actor(payload, context, lead_id)
+    assert context is not None
+    key = (payload.orgId, lead_id)
+    async with _lead_enrichment_lock:
+        active_id = _lead_enrichment_inflight.get(key)
+        if active_id and _lead_enrichment_jobs.get(active_id, {}).get("status") in {"QUEUED", "RUNNING"}:
+            return {**_lead_enrichment_jobs[active_id], "deduplicated": True}
+        task_id = str(uuid4())
+        job = {
+            "taskId": task_id,
+            "leadId": lead_id,
+            "orgId": payload.orgId,
+            "status": "QUEUED",
+            "freeOnly": True,
+            "paidApiCalls": 0,
+            "decisionMakersFound": 0,
+            "emailsFound": 0,
+            "error": None,
+            "deduplicated": False,
+        }
+        _lead_enrichment_jobs[task_id] = job
+        _lead_enrichment_inflight[key] = task_id
+        _lead_enrichment_latest[key] = task_id
+        tasks = getattr(app.state, "background_tasks", None)
+        if tasks is None:
+            tasks = set()
+            app.state.background_tasks = tasks
+        task = asyncio.create_task(_run_lead_enrichment(task_id, context, payload.orgId))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+    return dict(job)
+
+
+@app.get("/internal/leads/{lead_id}/enrich/status", dependencies=[Depends(require_internal_caller)])
+async def get_lead_enrichment_status(lead_id: str, orgId: str, userId: str, userRole: str) -> dict[str, Any]:
+    payload = LeadEnrichmentRequest(orgId=orgId, userId=userId, userRole=userRole, freeOnly=True)
+    context = DatabaseClient().get_lead_enrichment_context(orgId, lead_id)
+    _validate_lead_enrichment_actor(payload, context, lead_id)
+    task_id = _lead_enrichment_latest.get((orgId, lead_id))
+    if not task_id:
+        return {"leadId": lead_id, "orgId": orgId, "status": "NOT_STARTED", "freeOnly": True, "paidApiCalls": 0}
+    return dict(_lead_enrichment_jobs[task_id])

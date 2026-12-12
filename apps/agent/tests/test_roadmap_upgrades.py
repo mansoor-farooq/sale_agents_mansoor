@@ -213,3 +213,185 @@ def test_own_website_offer_sync_and_personal_email_field():
         source_url="https://myhouse.pk/team",
     )
     assert dm.personal_email == "tariq.personal@gmail.com"
+
+
+def test_google_places_discovery_and_seller_filter():
+    from sources.layer_k_places import GooglePlacesSource
+
+    cache = MagicMock()
+    cache.get.return_value = None
+    source = GooglePlacesSource(cache=cache, rate_limiter=RateLimiter())
+
+    places_resp = MagicMock()
+    places_resp.raise_for_status = MagicMock()
+    places_resp.json.return_value = {
+        "places": [
+            {
+                "id": "ChIJ123",
+                "displayName": {"text": "Lahore Ortho Clinic"},
+                "formattedAddress": "Gulberg III, Lahore",
+                "websiteUri": "https://lahoreortho.pk",
+                "internationalPhoneNumber": "+92 42 35700001",
+                "types": ["hospital", "health"],
+            },
+            {
+                "id": "ChIJ456",
+                "displayName": {"text": "Best Digital Marketing Agency"},
+                "formattedAddress": "DHA, Lahore",
+                "websiteUri": "https://bestdma.pk",
+                "types": ["agency"],
+            },
+        ]
+    }
+
+    mock_client = AsyncMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.post = AsyncMock(return_value=places_resp)
+
+    params = {"city": "Lahore", "country": "Pakistan", "industry": "clinic", "limit": 10, "sales_only": True}
+    with patch("sources.layer_k_places.settings") as mock_settings, patch(
+        "sources.layer_k_places.httpx.AsyncClient", return_value=mock_client
+    ):
+        mock_settings.GOOGLE_PLACES_API_KEY = "test-places-key"
+        rows = asyncio.run(source.discover(params))
+
+    assert len(rows) == 1
+    assert rows[0].name == "Lahore Ortho Clinic"
+    assert rows[0].primary_source == "LAYER_K_PLACES"
+    assert rows[0].source_reliability == 0.88
+    assert params["_rejected_candidates"][0]["reason"] == "competing_seller_or_agency"
+
+
+def test_ai_pre_verify_gate_rejects_seller():
+    from tools.lead_quality import ai_pre_verify_buyer
+
+    mock_llm = MagicMock()
+    mock_llm.is_configured = True
+    mock_llm.generate = AsyncMock(return_value="SELLER")
+
+    cand = {
+        "name": "Nexus Tech Labs",
+        "domain": "nexustech.pk",
+        "source_url": "https://nexustech.pk",
+        "primary_source": "LAYER_E_SEARCH",
+        "description": "We build custom apps for clients globally.",
+    }
+    accepted, reason = asyncio.run(ai_pre_verify_buyer(cand, llm=mock_llm, sales_only=True))
+    assert not accepted
+    assert reason == "ai_pre_verify_rejected_seller"
+
+
+def test_a5_dm_llm_fallback_and_anti_fabrication():
+    from agents.a5_dm_finder import DecisionMakerFinderAgent
+
+    mock_llm = MagicMock()
+    mock_llm.is_configured = True
+    mock_llm.generate = AsyncMock(
+        return_value='[{"full_name": "Sana Tariq", "job_title": "Co-Founder", "linkedin_url": "https://linkedin.com/in/sanatariq", "personal_email": null}, {"full_name": "Invented Person", "job_title": "CEO"}]'
+    )
+    agent = DecisionMakerFinderAgent(llm=mock_llm)
+    state = {
+        "enriched_companies": [
+            {
+                "_company_key": "c1",
+                "id": "c1",
+                "name": "C1",
+                "raw_data": {
+                    "website_team_snippets": [
+                        "https://c1.pk/team :: Meet Sana Tariq who leads operations at https://linkedin.com/in/sanatariq"
+                    ]
+                },
+            }
+        ],
+        "opportunities_by_company": {},
+        "config": {},
+    }
+    res = asyncio.run(agent._aexecute(state))
+    dms = res["decision_makers_by_company"]["c1"]
+    assert len(dms) == 1
+    assert dms[0]["full_name"] == "Sana Tariq"
+    assert dms[0]["linkedin_url"] == "https://linkedin.com/in/sanatariq"
+
+
+def test_a7_80_gate_skips_verification_and_a4_social_gap():
+    from agents.a7_verification import VerificationAgent
+
+    v_agent = VerificationAgent()
+    with patch("agents.a7_verification.verify_email", AsyncMock()) as mock_verify:
+        v_res = asyncio.run(
+            v_agent._aexecute(
+                {
+                    "enriched_companies": [
+                        {"_company_key": "low", "name": "Low Co", "source_reliability": 0.5, "has_website": False}
+                    ],
+                    "decision_makers_by_company": {
+                        "low": [{"full_name": "Ali", "business_email": "ali@low.pk", "source_url": "https://low.pk"}]
+                    },
+                    "config": {"require_80_accuracy": True},
+                }
+            )
+        )
+    mock_verify.assert_not_called()
+    assert v_res["decision_makers_by_company"]["low"][0]["email_status"] == "UNVERIFIED"
+
+    opp_agent = ServiceOpportunityAgent()
+    opp = opp_agent._evaluate_service_for_company(
+        {"code": "ECOMMERCE", "name": "E-Commerce", "keywords": ["ecommerce"]},
+        {
+            "name": "Boutique PK",
+            "website_has_ecommerce": False,
+            "facebook_url": "https://facebook.com/boutiquepk",
+            "facebook_data": {"ordering_method": "MANUAL_DM_WHATSAPP"},
+        },
+        [],
+    )
+    assert opp is not None
+    assert "SOCIAL_GAP_SIGNAL" in opp.supporting_signal_types
+
+
+def test_tiktok_extraction_personal_email_and_chambers_live():
+    from agents.a6_enrichment import ContactEnrichmentAgent
+    from sources.layer_c_chambers import ChambersDirectorySource
+    from tools.scraper import OK, ScrapedPage
+
+    html = '<a href="https://www.tiktok.com/@lahorebakes">TikTok</a>'
+    page = parse_html_content("https://lahorebakes.pk", html)
+    assert page.social_links["tiktok"] == "https://www.tiktok.com/@lahorebakes"
+
+    a6 = ContactEnrichmentAgent()
+    a6_res = asyncio.run(
+        a6._aexecute(
+            {
+                "enriched_companies": [
+                    {
+                        "_company_key": "b1",
+                        "name": "Lahore Bakes",
+                        "domain": "lahorebakes.pk",
+                        "raw_data": {"website_emails": ["alinawaz@gmail.com", "alinawaz@lahorebakes.pk"]},
+                    }
+                ],
+                "decision_makers_by_company": {
+                    "b1": [{"full_name": "Ali Nawaz", "source_url": "https://lahorebakes.pk/team"}]
+                },
+            }
+        )
+    )
+    dm = a6_res["decision_makers_by_company"]["b1"][0]
+    assert dm["business_email"] == "alinawaz@lahorebakes.pk"
+    assert dm["personal_email"] == "alinawaz@gmail.com"
+
+    cache = MagicMock()
+    cache.get.return_value = None
+    chambers = ChambersDirectorySource(cache=cache, rate_limiter=RateLimiter())
+    fake_page = ScrapedPage(
+        url="https://www.kcci.com.pk/members-directory",
+        final_url="https://www.kcci.com.pk/members-directory",
+        outcome=OK,
+        list_candidates=[{"name": "Sindh Textile Mills", "website": "https://sindhtextile.pk", "phone": "+922132500000"}],
+    )
+    with patch("sources.layer_c_chambers.scrape_url", AsyncMock(return_value=fake_page)):
+        rows = asyncio.run(chambers.discover({"city": "Karachi", "chamber_urls": ["https://www.kcci.com.pk/members-directory"]}))
+    assert len(rows) == 1
+    assert rows[0].name == "Sindh Textile Mills"
+    assert rows[0].primary_source == "LAYER_C_CHAMBERS"

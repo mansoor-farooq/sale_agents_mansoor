@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+import hashlib
 import re
 import time
 from typing import Any
@@ -16,6 +18,7 @@ import structlog
 
 from config import settings
 from tools import crawl_policy
+from tools.cache_manager import CacheManager
 from tools.page_facts import (
     EMAIL_REGEX,
     PHONE_REGEX,
@@ -107,6 +110,7 @@ class ScrapedPage:
     status_code: int = 0
     title: str = ""
     text: str = ""
+    raw_html: str = field(default="", repr=False, compare=False)
     links: list[str] = field(default_factory=list)
     emails: list[str] = field(default_factory=list)
     phones: list[str] = field(default_factory=list)
@@ -125,6 +129,13 @@ class ScrapedPage:
     claims: list[dict[str, str]] = field(default_factory=list)
     list_candidates: list[dict[str, str]] = field(default_factory=list)
     clean_markdown: str = ""
+    content_hash: str | None = None
+    retrieved_at: str | None = None
+    source_record_date: str | None = None
+    freshness_status: str = "UNKNOWN"
+    cache_status: str = "MISS"
+    circuit_status: str = "CLOSED"
+    source_ttl_days: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -150,6 +161,13 @@ class ScrapedPage:
             "next_links": self.next_links,
             "claims": self.claims,
             "list_candidates": self.list_candidates,
+            "content_hash": self.content_hash,
+            "retrieved_at": self.retrieved_at,
+            "source_record_date": self.source_record_date,
+            "freshness_status": self.freshness_status,
+            "cache_status": self.cache_status,
+            "circuit_status": self.circuit_status,
+            "source_ttl_days": self.source_ttl_days,
         }
 
 
@@ -260,6 +278,102 @@ class PoliteDomainController:
 _DOMAIN_CONTROLLER = PoliteDomainController()
 
 
+class PublicHttpCache:
+    """Small URL-keyed cache for public response bodies; it carries no tenant data."""
+
+    def __init__(self, max_bytes: int = 32 * 1024 * 1024) -> None:
+        self.max_bytes = max(1, max_bytes)
+        self._entries: OrderedDict[str, tuple[float, dict[str, Any], int]] = OrderedDict()
+        self._stored_bytes = 0
+
+    def get(self, namespace: str, key: str) -> dict[str, Any] | None:
+        cache_key = f"{namespace}:{key}"
+        entry = self._entries.get(cache_key)
+        if entry is None:
+            return None
+        expires_at, value, _size = entry
+        if time.monotonic() >= expires_at:
+            return None
+        self._entries.move_to_end(cache_key)
+        return dict(value)
+
+    def get_stale(self, namespace: str, key: str) -> dict[str, Any] | None:
+        """Retain expired validators/body for conditional revalidation, never as a fresh hit."""
+        cache_key = f"{namespace}:{key}"
+        entry = self._entries.get(cache_key)
+        if entry:
+            self._entries.move_to_end(cache_key)
+        return dict(entry[1]) if entry else None
+
+    def set(self, namespace: str, key: str, value: dict[str, Any], ttl_seconds: int) -> None:
+        cache_key = f"{namespace}:{key}"
+        size = len(str(value.get("body") or "").encode("utf-8"))
+        existing = self._entries.pop(cache_key, None)
+        if existing:
+            self._stored_bytes -= existing[2]
+        while self._entries and self._stored_bytes + size > self.max_bytes:
+            _old_key, (_expires_at, _old_value, old_size) = self._entries.popitem(last=False)
+            self._stored_bytes -= old_size
+        if size > self.max_bytes:
+            return
+        self._entries[cache_key] = (time.monotonic() + max(1, ttl_seconds), dict(value), size)
+        self._stored_bytes += size
+
+    def delete(self, namespace: str, key: str) -> None:
+        entry = self._entries.pop(f"{namespace}:{key}", None)
+        if entry:
+            self._stored_bytes -= entry[2]
+
+
+_HTTP_CACHE = PublicHttpCache()
+
+
+class SourceCircuitBreaker:
+    """Per-source circuit state with one half-open probe after cooldown."""
+
+    def __init__(self, *, threshold: int = 5, cooldown_sec: float = 60.0,
+                 clock=time.monotonic) -> None:
+        self.threshold = max(1, threshold)
+        self.cooldown_sec = max(0.0, cooldown_sec)
+        self.clock = clock
+        self._state: dict[str, dict[str, float | int | str]] = {}
+
+    def before_request(self, source: str) -> tuple[bool, str]:
+        key = source.casefold()
+        state = self._state.get(key)
+        if not state:
+            return True, "CLOSED"
+        if state["status"] == "OPEN":
+            if self.clock() - float(state["opened_at"]) < self.cooldown_sec:
+                return False, "OPEN"
+            state["status"] = "HALF_OPEN"
+            return True, "HALF_OPEN"
+        if state["status"] == "HALF_OPEN":
+            return False, "OPEN"
+        return True, str(state["status"])
+
+    def record(self, source: str, *, success: bool) -> str:
+        key = source.casefold()
+        state = self._state.setdefault(key, {"failures": 0, "status": "CLOSED", "opened_at": 0.0})
+        if success:
+            self._state.pop(key, None)
+            return "CLOSED"
+        if state["status"] == "HALF_OPEN":
+            state["status"] = "OPEN"
+            state["opened_at"] = self.clock()
+            state["failures"] = self.threshold
+            return "TRIPPED"
+        state["failures"] = int(state["failures"]) + 1
+        if int(state["failures"]) >= self.threshold:
+            state["status"] = "OPEN"
+            state["opened_at"] = self.clock()
+            return "TRIPPED"
+        return str(state["status"])
+
+
+_SOURCE_CIRCUITS = SourceCircuitBreaker()
+
+
 def _http_client(timeout: float, follow_redirects: bool = False) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout, follow_redirects=follow_redirects)
 
@@ -340,6 +454,8 @@ def parse_html_content(url: str, html: str, status_code: int = 200, method: str 
             social_links["instagram"] = abs_url
         elif "linkedin.com/" in lower_href and "linkedin" not in social_links:
             social_links["linkedin"] = abs_url
+        elif "tiktok.com/" in lower_href and "tiktok" not in social_links:
+            social_links["tiktok"] = abs_url
 
     assets = _loaded_asset_text(json_soup)
     tech_stack_signals: list[str] = [
@@ -362,6 +478,7 @@ def parse_html_content(url: str, html: str, status_code: int = 200, method: str 
         status_code=status_code,
         title=title,
         text=text[:15000],
+        raw_html=html or "",
         links=list(dict.fromkeys(links))[:500],
         emails=sorted(e for e in emails if not e.endswith(".png") and not e.endswith(".jpg")),
         phones=sorted(phones),
@@ -438,32 +555,99 @@ def _inspect(url: str, final_url: str, status: int, html: str, method: str, retr
     return page
 
 
-async def _fetch_http(url: str, timeout_sec: float, respect_robots: bool) -> ScrapedPage:
+async def _fetch_http(url: str, timeout_sec: float, respect_robots: bool, excluded_paths: tuple[str, ...] = ()) -> ScrapedPage:
     current = url
     try:
         for _ in range(MAX_REDIRECTS + 1):
+            if excluded_paths:
+                from tools.crawler import excluded_path
+                if excluded_path(current, excluded_paths):
+                    return _refusal(url, current, POLICY_BLOCKED, "Excluded contact path")
             refused, delay = await _gate(url, current, respect_robots)
             if refused:
                 return refused
             domain = urlparse(current).netloc
+            can_fetch, circuit_state = _SOURCE_CIRCUITS.before_request(domain)
+            if not can_fetch:
+                page = _refusal(url, current, "CIRCUIT_OPEN", "Source circuit breaker is open")
+                page.circuit_status = circuit_state
+                return page
+            cache_key = hashlib.sha256(current.encode("utf-8")).hexdigest()
+            cached = (_HTTP_CACHE.get("website_http", cache_key)
+                      or _HTTP_CACHE.get_stale("website_http", cache_key))
+            if isinstance(cached, dict) and isinstance(cached.get("body"), str):
+                actual_hash = hashlib.sha256(cached["body"].encode("utf-8")).hexdigest()
+                if cached.get("content_hash") != actual_hash:
+                    cached = None
+            headers = {"User-Agent": USER_AGENT}
+            if isinstance(cached, dict):
+                if cached.get("etag"):
+                    headers["If-None-Match"] = str(cached["etag"])
+                if cached.get("last_modified"):
+                    headers["If-Modified-Since"] = str(cached["last_modified"])
             async with _DOMAIN_CONTROLLER.semaphore_for(domain):
                 await _DOMAIN_CONTROLLER.wait_turn(domain, delay)
                 started = time.monotonic()
                 async with _http_client(timeout_sec) as client:
-                    resp = await client.get(current, headers={"User-Agent": USER_AGENT})
+                    resp = await client.get(current, headers=headers)
                 _DOMAIN_CONTROLLER.record_latency(domain, time.monotonic() - started)
+            retrieved_at = datetime.now(timezone.utc).isoformat()
             location = resp.headers.get("location")
             if resp.status_code in (301, 302, 303, 307, 308) and location:
                 current = urljoin(current, location)
                 continue
+            if resp.status_code == 304:
+                if not isinstance(cached, dict) or not isinstance(cached.get("body"), str):
+                    page = _refusal(url, current, HTTP_ERROR, "304 response without cached representation", 304)
+                    page.circuit_status = _SOURCE_CIRCUITS.record(domain, success=False)
+                    return page
+                body = cached["body"]
+                digest = str(cached.get("content_hash") or hashlib.sha256(body.encode("utf-8")).hexdigest())
+                cached["retrieved_at"] = retrieved_at
+                cached["validated_at"] = retrieved_at
+                _HTTP_CACHE.set("website_http", cache_key, cached,
+                                CacheManager.get_source_ttl_seconds("official_website"))
+                page = _inspect(url, current, 200, body, "httpx", None)
+                page.content_hash = digest
+                page.retrieved_at = retrieved_at
+                page.source_record_date = cached.get("source_record_date")
+                page.freshness_status = "FRESH"
+                page.cache_status = "REVALIDATED_304"
+                page.circuit_status = _SOURCE_CIRCUITS.record(domain, success=True)
+                page.source_ttl_days = int(cached.get("source_ttl_days") or 21)
+                return page
             content_type = resp.headers.get("content-type", "").lower()
             if resp.status_code < 400 and content_type and not any(k in content_type for k in ("html", "text/", "xml")):
                 return _refusal(url, current, UNSUPPORTED_CONTENT, content_type[:80], resp.status_code)
-            return _inspect(url, current, resp.status_code, resp.text, "httpx", resp.headers.get("retry-after"))
+            page = _inspect(url, current, resp.status_code, resp.text, "httpx", resp.headers.get("retry-after"))
+            success = resp.status_code < 500 and resp.status_code != 429
+            page.circuit_status = _SOURCE_CIRCUITS.record(domain, success=success)
+            if success and resp.status_code < 400:
+                body = resp.text[:MAX_HTML_BYTES]
+                digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+                _HTTP_CACHE.set("website_http", cache_key, {
+                    "body": body,
+                    "etag": resp.headers.get("etag"),
+                    "last_modified": resp.headers.get("last-modified"),
+                    "content_hash": digest,
+                    "retrieved_at": retrieved_at,
+                    "validated_at": retrieved_at,
+                    "source_record_date": cached.get("source_record_date") if isinstance(cached, dict) else None,
+                    "source_ttl_days": 21,
+                }, CacheManager.get_source_ttl_seconds("official_website"))
+                page.content_hash = digest
+                page.retrieved_at = retrieved_at
+                page.source_record_date = cached.get("source_record_date") if isinstance(cached, dict) else None
+                page.freshness_status = "FRESH"
+                page.cache_status = "STORED"
+                page.source_ttl_days = 21
+            return page
         return _refusal(url, current, HTTP_ERROR, "Too many redirects")
     except Exception as exc:
         logger.warning("scrape_url_failed", url=url, error=str(exc))
-        return _refusal(url, current, NETWORK_ERROR, str(exc), method="failed")
+        page = _refusal(url, current, NETWORK_ERROR, str(exc), method="failed")
+        page.circuit_status = _SOURCE_CIRCUITS.record(urlparse(current).netloc, success=False)
+        return page
 
 
 async def _fetch_rendered(url: str, timeout_ms: int, headless: bool) -> ScrapedPage | None:
@@ -507,6 +691,7 @@ async def scrape_url(
     headless: bool | None = None,
     use_playwright: bool = True,
     respect_robots: bool = True,
+    excluded_paths: tuple[str, ...] = (),
 ) -> ScrapedPage:
     """Fetch one permitted public page: plain HTTP first, browser only as a fallback.
 
@@ -514,9 +699,12 @@ async def scrape_url(
     and HTTP succeeded but returned no usable text. It never retries a refusal.
     """
     effective_timeout_ms = timeout_ms or settings.PLAYWRIGHT_TIMEOUT_MS
-    page = await _fetch_http(url, max(5.0, effective_timeout_ms / 1000.0), respect_robots)
+    if excluded_paths:
+        page = await _fetch_http(url, max(5.0, effective_timeout_ms / 1000.0), respect_robots, excluded_paths)
+    else:
+        page = await _fetch_http(url, max(5.0, effective_timeout_ms / 1000.0), respect_robots)
     needs_render = page.outcome == OK and len(page.text) < MIN_USABLE_TEXT
-    if needs_render and use_playwright and settings.SCRAPER_BROWSER_FALLBACK:
+    if needs_render and use_playwright and not excluded_paths and settings.SCRAPER_BROWSER_FALLBACK:
         rendered = await _fetch_rendered(
             page.final_url or url,
             effective_timeout_ms,

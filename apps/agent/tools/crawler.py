@@ -10,12 +10,15 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import html
 import re
 import time
-from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
+from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlunparse
+from xml.etree import ElementTree
 
 from config import settings
-from tools import scraper
+from tools import crawl_policy, scraper
 from tools.scraper import ScrapedPage
 
 _TRACKING_PARAMS = re.compile(r"^(utm_.*|fbclid|gclid|mc_cid|mc_eid|ref)$", re.I)
@@ -25,8 +28,23 @@ _DOCUMENT = re.compile(r"\.(pdf|docx?|xlsx?|pptx?|csv)$", re.I)
 _PRIORITY = ("contact", "about", "team", "leadership", "management", "director", "branch",
              "location", "warehouse", "distribut", "company", "profile", "product", "solution")
 _TRANSIENT = (scraper.NETWORK_ERROR, scraper.HTTP_ERROR, scraper.RATE_LIMITED)
-_REFUSING = (scraper.BLOCKED, scraper.CAPTCHA, scraper.RATE_LIMITED)
+_REFUSING = (scraper.ROBOTS_DISALLOWED, scraper.BLOCKED, scraper.CAPTCHA, scraper.RATE_LIMITED)
+_INCOMPLETE = _TRANSIENT + (
+    scraper.ROBOTS_DISALLOWED,
+    scraper.BLOCKED,
+    scraper.CAPTCHA,
+    "CIRCUIT_OPEN",
+    "POLICY_BLOCKED",
+    "OFFICIAL_HOST_REDIRECT",
+    "OFF_SITE_REDIRECT",
+)
 MAX_RETRY_WAIT_SEC = 30.0
+
+
+def excluded_path(url: str, markers: tuple[str, ...]) -> bool:
+    path = unquote(urlparse(url).path).casefold()
+    words = re.findall(r"[a-z0-9]+", path)
+    return any(word.startswith(marker.strip("/").casefold()) for marker in markers for word in words)
 
 
 @dataclass
@@ -58,7 +76,7 @@ class CrawlResult:
     @property
     def complete(self) -> bool:
         """False when a budget, a block or a temporary failure may have hidden data."""
-        return self.stopped_because is None and not any(item["outcome"] in _TRANSIENT for item in self.not_read)
+        return self.stopped_because is None and not any(item["outcome"] in _INCOMPLETE for item in self.not_read)
 
     def summary(self) -> dict[str, object]:
         return {
@@ -119,7 +137,10 @@ async def _fetch_with_retries(
         async def one_request() -> ScrapedPage:
             if before_fetch:
                 await before_fetch()
-            return await fetch(url, use_playwright=allow_render)
+            page = await fetch(url, use_playwright=allow_render)
+            if not getattr(page, "observed_at", None):
+                page.observed_at = datetime.now(timezone.utc).isoformat()
+            return page
 
         try:
             page = await asyncio.wait_for(one_request(), timeout=remaining)
@@ -145,7 +166,11 @@ async def crawl_site(
     fetch: Callable[..., Awaitable[ScrapedPage]] | None = None,
     limits: CrawlLimits | None = None,
     guess_paths: tuple[str, ...] = (),
+    excluded_paths: tuple[str, ...] = (),
     before_fetch: Callable[[], Awaitable[None]] | None = None,
+    official_paths: tuple[str, ...] = (),
+    official_path_markers: tuple[str, ...] = (),
+    strict_start_host: bool = False,
 ) -> CrawlResult:
     """Read a site breadth-first, most useful pages first. max_depth=0 follows pagination only."""
     fetch = fetch or scraper.scrape_url
@@ -153,6 +178,14 @@ async def crawl_site(
     deadline = time.monotonic() + limits.max_seconds
     result = CrawlResult()
     start = canonical_url(start_url if "://" in start_url else f"https://{start_url}")
+    start_site = _site(start)
+    start_policy, start_policy_reason = crawl_policy.check_url(start)
+    if start_policy is not crawl_policy.CrawlPolicy.ALLOWED_AUTOMATED:
+        result.not_read.append(
+            {"url": start, "outcome": "POLICY_BLOCKED", "reason": start_policy_reason or "not_allowed"}
+        )
+        result.stopped_because = "CRAWL_POLICY"
+        return result
     queue: list[tuple[int, int, int, str]] = [(0, 0, 0, start)]
     seen = {_dedupe_key(start)}
     read: set[str] = set()
@@ -168,7 +201,16 @@ async def crawl_site(
         url = canonical_url(link)
         key = _dedupe_key(url)
         path = urlparse(url).path
-        if _site(url) != site or key in seen or _ASSET.search(path) or _SKIP_PATH.search(path):
+        excluded = excluded_path(url, excluded_paths)
+        if _site(url) != site or key in seen or _ASSET.search(path) or _SKIP_PATH.search(path) or excluded:
+            return
+        if official_path_markers and not (
+            excluded_path(url, official_path_markers) or path.casefold().endswith("/sitemap.xml")
+        ):
+            return
+        policy, reason = crawl_policy.check_url(url)
+        if policy is not crawl_policy.CrawlPolicy.ALLOWED_AUTOMATED:
+            result.not_read.append({"url": url, "outcome": "POLICY_BLOCKED", "reason": reason or "not_allowed"})
             return
         seen.add(key)
         if _DOCUMENT.search(path):
@@ -203,11 +245,15 @@ async def crawl_site(
                 result.not_read.append({"url": url, "outcome": outcome})
                 continue
             if outcome != scraper.OK:
-                result.not_read.append({"url": url, "outcome": outcome})
+                result.not_read.append({"url": url, "outcome": outcome,
+                                        "circuit_status": getattr(page, "circuit_status", "CLOSED")})
                 refusals += outcome in _REFUSING
                 continue
             final = canonical_url(page.final_url or url)
             if first:
+                if strict_start_host and _site(final) != start_site:
+                    result.not_read.append({"url": url, "outcome": "OFFICIAL_HOST_REDIRECT"})
+                    continue
                 site = _site(final)  # follow a homepage redirect to the company's new domain
             elif _site(final) != site:
                 result.not_read.append({"url": url, "outcome": "OFF_SITE_REDIRECT"})
@@ -217,6 +263,17 @@ async def crawl_site(
             read.add(_dedupe_key(final))
             seen.add(_dedupe_key(final))
             result.pages.append(page)
+            if first and official_paths:
+                for path in official_paths:
+                    enqueue(urljoin(final, path), depth + 1)
+            if official_path_markers and urlparse(final).path.casefold().endswith("/sitemap.xml"):
+                try:
+                    sitemap = ElementTree.fromstring(page.raw_html or "")
+                    locations = [node.text.strip() for node in sitemap.findall(".//{*}loc") if node.text and node.text.strip()]
+                except ElementTree.ParseError:
+                    locations = [html.unescape(value) for value in re.findall(r"<loc[^>]*>(.*?)</loc>", page.raw_html or "", re.I | re.S)]
+                for location in locations:
+                    enqueue(urljoin(final, location.strip()), depth + 1)
             for link in page.next_links:
                 enqueue(link, depth)
             if depth < limits.max_depth:

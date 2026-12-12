@@ -49,11 +49,42 @@ const CLIENT_CONFIG_KEYS = [
   'maxCompanies',
   'max_companies',
   'limit',
+  'enableOsm',
+  'enable_osm',
+  'enableWikidata',
+  'enable_wikidata',
+  'aiPreVerify',
+  'ai_pre_verify',
+  'require80Accuracy',
+  'require_80_accuracy',
+  'ownWebsiteUrl',
+  'own_website_url',
 ] as const;
 
 @Injectable()
 export class CampaignsService {
   private readonly logger = new Logger(CampaignsService.name);
+
+  private readonly optionalPublicSources = [
+    {
+      code: 'LAYER_J_OSM',
+      name: 'OpenStreetMap Local Business Discovery',
+      layer: 5,
+      reliabilityScore: 0.84,
+      rateLimit: { requestsPerMinute: 4, burst: 1 },
+      concurrencyLimit: 1,
+      cadenceMinutes: 1440,
+    },
+    {
+      code: 'LAYER_L_WIKIDATA',
+      name: 'Wikidata Structured Company Candidates',
+      layer: 12,
+      reliabilityScore: 0.72,
+      rateLimit: { requestsPerMinute: 10, burst: 1 },
+      concurrencyLimit: 1,
+      cadenceMinutes: 1440,
+    },
+  ] as const;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -69,6 +100,52 @@ export class CampaignsService {
   }): Promise<{ ok: true; totalJobs: number } | { ok: false; reason: string }> {
     const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
     try {
+      const config = campaign.config && typeof campaign.config === 'object' && !Array.isArray(campaign.config)
+        ? { ...campaign.config as Record<string, unknown> }
+        : {};
+      delete config.enableGooglePlaces;
+      delete config.enable_google_places;
+      if (Array.isArray(config.sourceLayers)) {
+        config.sourceLayers = config.sourceLayers.filter(
+          (layer) => String(layer).trim().toUpperCase() !== 'K',
+        );
+      }
+      for (const source of this.optionalPublicSources) {
+        const selected = source.code === 'LAYER_J_OSM'
+          ? config.enableOsm === true
+          : config.enableWikidata === true;
+        if (!selected) continue;
+
+        const sourceConfig = await this.prisma.sourceConfig.upsert({
+          where: { code_orgId: { code: source.code, orgId: campaign.orgId } },
+          create: {
+            orgId: campaign.orgId,
+            code: source.code,
+            name: source.name,
+            layer: source.layer,
+            sourceType: 'PUBLIC_WEB',
+            permissionStatus: 'APPROVED',
+            healthStatus: 'HEALTHY',
+            killSwitch: false,
+            reliabilityScore: source.reliabilityScore,
+            rateLimit: source.rateLimit,
+            concurrencyLimit: source.concurrencyLimit,
+            cadenceMinutes: source.cadenceMinutes,
+            isActive: true,
+            apiKeyRef: null,
+          },
+          update: {},
+        });
+        const blockedReason = this.optionalSourceBlockedReason(sourceConfig);
+        if (blockedReason) {
+          return { ok: false, reason: `${source.name} is blocked: ${blockedReason}` };
+        }
+      }
+
+      const exclusionEntries = await this.prisma.suppressionEntry.findMany({
+        where: { orgId: campaign.orgId },
+        select: { entryType: true, value: true, reason: true },
+      });
       const response = await fetch(`${agentUrl}/internal/campaigns/dispatch`, {
         method: 'POST',
         headers: {
@@ -81,7 +158,8 @@ export class CampaignsService {
           campaignId: campaign.id,
           orgId: campaign.orgId,
           mode: campaign.mode,
-          config: campaign.config,
+          config,
+          exclusionEntries,
         }),
         signal: AbortSignal.timeout(3000),
       });
@@ -93,9 +171,33 @@ export class CampaignsService {
     } catch (err: unknown) {
       return {
         ok: false,
-        reason: `Agent service unavailable (${err instanceof Error ? err.message : String(err)})`,
+        reason: `Campaign dispatch unavailable (${err instanceof Error ? err.message : String(err)})`,
       };
     }
+  }
+
+  private optionalSourceBlockedReason(source: {
+    isActive: boolean;
+    killSwitch: boolean;
+    permissionStatus: string;
+    healthStatus: string;
+    retryAfterAt?: Date | null;
+    circuitOpenUntil?: Date | null;
+  }): string | null {
+    if (source.killSwitch) return 'administrator kill switch is active';
+    if (!source.isActive) return 'source is disabled for this organization';
+    if (source.permissionStatus !== 'APPROVED') return `permission is ${source.permissionStatus}`;
+    if (source.healthStatus === 'PAUSED_INCIDENT' || source.healthStatus === 'KILLED') {
+      return `source health is ${source.healthStatus}`;
+    }
+    const now = Date.now();
+    if (source.retryAfterAt && new Date(source.retryAfterAt).getTime() > now) {
+      return 'source is in Retry-After cooldown';
+    }
+    if (source.circuitOpenUntil && new Date(source.circuitOpenUntil).getTime() > now) {
+      return 'source circuit is open';
+    }
+    return null;
   }
 
   private ensureNotReadOnly(user: AuthUser): void {
@@ -149,16 +251,24 @@ export class CampaignsService {
     this.ensureNotReadOnly(user);
 
     const rawConfig = (dto.config ?? {}) as Record<string, unknown>;
+    const enableOsm = rawConfig.enableOsm === true || rawConfig.enable_osm === true;
+    const enableWikidata = rawConfig.enableWikidata === true || rawConfig.enable_wikidata === true;
     const requestedSourceLayers = Array.isArray(rawConfig.sourceLayers)
-      ? rawConfig.sourceLayers.map((layer) => String(layer)).filter((layer) => layer !== 'H')
+      ? rawConfig.sourceLayers.map((layer) => String(layer)).filter((layer) => !['H', 'J', 'K', 'L'].includes(layer.trim().toUpperCase()))
       : ['A', 'B', 'C', 'E', 'F', 'G'];
+    if (enableOsm) requestedSourceLayers.push('J');
+    if (enableWikidata) requestedSourceLayers.push('L');
     // Sales Agent Team is a sales prospecting product. Keep job-board signals
     // out of customer campaigns even when a caller bypasses the web form.
     const clientConfig = Object.fromEntries(
       CLIENT_CONFIG_KEYS.filter((key) => rawConfig[key] !== undefined).map((key) => [key, rawConfig[key]]),
     );
+    delete clientConfig.enable_osm;
+    delete clientConfig.enable_wikidata;
     const campaignConfig: Record<string, unknown> = {
       ...clientConfig,
+      enableOsm,
+      enableWikidata,
       buyingSignals: STANDARD_SALES_BUYING_SIGNALS,
       salesOnly: true,
       verifiedOnly: true,
@@ -184,13 +294,32 @@ export class CampaignsService {
     }
 
     let icpId: string | null = null;
+    let icpPolicy: Record<string, unknown> | null = null;
     if (dto.icpId) {
       const icp = await this.prisma.savedIcp.findFirst({
         where: { id: dto.icpId, orgId: user.orgId },
-        select: { id: true },
+        select: {
+          id: true,
+          updatedAt: true,
+          industries: true,
+          cities: true,
+          businessTypes: true,
+          targetServices: true,
+          buyingSignals: true,
+        },
       });
       if (icp) {
         icpId = icp.id;
+        icpPolicy = {
+          id: icp.id,
+          version: icp.updatedAt.getTime(),
+          confirmed: true,
+          industries: icp.industries,
+          cities: icp.cities,
+          business_types: icp.businessTypes,
+          target_services: icp.targetServices,
+          operational_terms: icp.buyingSignals,
+        };
         await this.prisma.savedIcp.update({
           where: { id: icp.id },
           data: { lastUsedAt: new Date() },
@@ -209,6 +338,7 @@ export class CampaignsService {
         status: CampaignStatus.PENDING,
         config: {
           ...campaignConfig,
+          icp_policy: icpPolicy,
           ...(requestedServiceCodes.length > 0 ? { serviceCodes: requestedServiceCodes } : {}),
         } as Prisma.InputJsonValue,
       },

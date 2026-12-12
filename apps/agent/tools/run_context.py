@@ -52,7 +52,12 @@ def describe_exception(exc: Exception) -> str:
     return type(exc).__name__
 
 
-def record_call(provider: str, capability: str, status: ProviderStatus) -> None:
+def record_call(
+    provider: str,
+    capability: str,
+    status: ProviderStatus,
+    reason: str | None = None,
+) -> None:
     ledger = _ledger.get()
     if ledger is None:
         return
@@ -64,6 +69,8 @@ def record_call(provider: str, capability: str, status: ProviderStatus) -> None:
     else:
         entry["failed"] += 1
         entry["lastFailure"] = status.value
+        if reason:
+            entry["lastFailureReason"] = reason
 
 
 def current_org_id() -> str:
@@ -79,6 +86,8 @@ def merge_ledgers(first: dict[str, Any], second: dict[str, Any]) -> dict[str, An
         merged[name]["answered"] += entry["answered"]
         merged[name]["failed"] += entry["failed"]
         merged[name]["lastFailure"] = entry["lastFailure"] or merged[name]["lastFailure"]
+        if entry.get("lastFailureReason"):
+            merged[name]["lastFailureReason"] = entry["lastFailureReason"]
     return merged
 
 

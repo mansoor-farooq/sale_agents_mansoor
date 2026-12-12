@@ -1,0 +1,86 @@
+{
+  "variant": "karachi_fmcg_osm_buyer_filters",
+  "review_status": "PENDING_HUMAN_REVIEW",
+  "query": {
+    "city": "Karachi",
+    "industry": "FMCG",
+    "limit": 50
+  },
+  "rows": [],
+  "source_errors": [
+    {
+      "source": "LAYER_J_OSM",
+      "status": 0,
+      "error": "ReadTimeout: ",
+      "endpoint": "https://overpass-api.de/api/interpreter"
+    },
+    {
+      "source": "LAYER_J_OSM",
+      "status": 0,
+      "error": "JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
+      "endpoint": "https://overpass.private.coffee/api/interpreter"
+    },
+    {
+      "source": "LAYER_J_OSM",
+      "status": 0,
+      "error": "ReadTimeout: ",
+      "endpoint": "https://ovp.dresel.systems/api-as/interpreter"
+    },
+    {
+      "status": "ERROR",
+      "error": "ReadTimeout"
+    }
+  ],
+  "source_provenance": [
+    {
+      "source": "LAYER_J_OSM",
+      "status": "ERROR",
+      "source_url": "https://overpass-api.de/api/interpreter",
+      "retrieved_at": "2026-12-12T09:17:11.935350Z",
+      "source_record_date": null,
+      "license_note": "© OpenStreetMap contributors; database available under ODbL 1.0 with attribution and share-alike terms.",
+      "parser_version": "osm-overpass-v2",
+      "error": "ReadTimeout: "
+    },
+    {
+      "source": "LAYER_J_OSM",
+      "status": "ERROR",
+      "source_url": "https://overpass.private.coffee/api/interpreter",
+      "retrieved_at": "2026-12-12T09:17:12.420307Z",
+      "source_record_date": null,
+      "license_note": "© OpenStreetMap contributors; database available under ODbL 1.0 with attribution and share-alike terms.",
+      "parser_version": "osm-overpass-v2",
+      "error": "JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+    },
+    {
+      "source": "LAYER_J_OSM",
+      "status": "ERROR",
+      "source_url": "https://ovp.dresel.systems/api-as/interpreter",
+      "retrieved_at": "2026-12-12T09:17:43.230249Z",
+      "source_record_date": null,
+      "license_note": "© OpenStreetMap contributors; database available under ODbL 1.0 with attribution and share-alike terms.",
+      "parser_version": "osm-overpass-v2",
+      "error": "ReadTimeout: "
+    },
+    {
+      "source": "LAYER_J_OSM",
+      "status": "ERROR",
+      "source_url": "https://ovp.dresel.systems/api-as/interpreter",
+      "retrieved_at": "2026-12-12T09:17:43.230249Z",
+      "source_record_date": null,
+      "license_note": "© OpenStreetMap contributors; database available under ODbL 1.0 with attribution and share-alike terms.",
+      "parser_version": "osm-overpass-v2",
+      "error": "ReadTimeout: "
+    }
+  ],
+  "provider_ledger": {
+    "osm": {
+      "capability": "discovery",
+      "answered": 0,
+      "failed": 4,
+      "lastFailure": "ERROR"
+    }
+  },
+  "paid_provider_calls": 0,
+  "gemini_calls": 0
+}

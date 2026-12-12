@@ -1,0 +1,78 @@
+{
+  "variant": "wikidata_fmcg_domain_review",
+  "paid_provider_calls": 0,
+  "gemini_calls": 0,
+  "review_required": true,
+  "rows": [
+    {
+      "name": "Eatara",
+      "industry": "online food ordering",
+      "source_url": "https://www.wikidata.org/entity/Q142384102",
+      "candidate_url": "https://www.eatara.pk",
+      "status": "PASS",
+      "candidate_domain": "eatara.pk",
+      "official_domain": null,
+      "score": 65,
+      "review_required": true,
+      "approval_status": "REVIEW_REQUIRED",
+      "matched_signals": ["name_match_title", "name_match_og_site_name", "name_match_jsonld_organization", "redirect_host_stability", "wikidata_p856_first_party_identity"],
+      "reasons": ["address_match_missing", "phone_match_missing"]
+    },
+    {
+      "name": "Cherish Foods",
+      "industry": "food manufacturing",
+      "source_url": "https://www.wikidata.org/entity/Q142199607",
+      "candidate_url": "https://www.cherishfoods.pk",
+      "status": "PASS",
+      "candidate_domain": "cherishfoods.pk",
+      "official_domain": null,
+      "score": 65,
+      "review_required": true,
+      "approval_status": "REVIEW_REQUIRED",
+      "matched_signals": ["name_match_title", "name_match_og_site_name", "name_match_jsonld_organization", "redirect_host_stability", "wikidata_p856_first_party_identity"],
+      "reasons": ["address_match_missing", "phone_match_missing"]
+    },
+    {
+      "name": "Unilever Pakistan",
+      "industry": "fast-moving consumer goods",
+      "source_url": "https://www.wikidata.org/entity/Q7885211",
+      "candidate_url": "http://www.unilever.pk/",
+      "status": "UNKNOWN",
+      "candidate_domain": "unilever.pk",
+      "official_domain": null,
+      "score": 0,
+      "review_required": true,
+      "approval_status": "REVIEW_REQUIRED",
+      "matched_signals": [],
+      "reasons": ["page_fetch_robots_disallowed"]
+    },
+    {
+      "name": "Millac Foods",
+      "industry": "food industry",
+      "source_url": "https://www.wikidata.org/entity/Q116186298",
+      "candidate_url": "https://millacfoods.com/",
+      "status": "PASS",
+      "candidate_domain": "millacfoods.com",
+      "official_domain": null,
+      "score": 65,
+      "review_required": true,
+      "approval_status": "REVIEW_REQUIRED",
+      "matched_signals": ["name_match_title", "redirect_host_stability", "wikidata_p856_first_party_identity"],
+      "reasons": ["og_site_name_name_match_missing", "jsonld_organization_name_match_missing", "address_match_missing", "phone_match_missing"]
+    },
+    {
+      "name": "SadaPure",
+      "industry": "food industry",
+      "source_url": "https://www.wikidata.org/entity/Q141615739",
+      "candidate_url": "https://sadapure.com",
+      "status": "PASS",
+      "candidate_domain": "sadapure.com",
+      "official_domain": null,
+      "score": 65,
+      "review_required": true,
+      "approval_status": "REVIEW_REQUIRED",
+      "matched_signals": ["name_match_title", "name_match_og_site_name", "name_match_jsonld_organization", "redirect_host_stability", "wikidata_p856_first_party_identity"],
+      "reasons": ["address_match_missing", "phone_match_missing"]
+    }
+  ]
+}

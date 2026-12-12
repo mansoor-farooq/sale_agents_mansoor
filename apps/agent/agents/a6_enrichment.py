@@ -7,6 +7,8 @@ from typing import Any
 from agents.base import BaseAgent
 from models.enums import AgentStage, JobStatus, PhoneSource
 
+_FREE_EMAIL_DOMAINS = frozenset({"gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com"})
+
 
 def email_belongs_to(full_name: str | None, email: str | None) -> bool:
     """True only when the mailbox name is built from this person's first AND last name.
@@ -62,12 +64,27 @@ class ContactEnrichmentAgent(BaseAgent):
                 elif not item.get("business_email"):
                     # A named person gets only an address that is evidently theirs. The
                     # switchboard and company WhatsApp stay on the company record.
-                    matched = next(
-                        (em for em in observed_emails if email_belongs_to(item.get("full_name"), em)),
+                    matched_work = next(
+                        (
+                            em for em in observed_emails
+                            if "@" in em and em.split("@", 1)[1].lower() not in _FREE_EMAIL_DOMAINS
+                            and email_belongs_to(item.get("full_name"), em)
+                        ),
                         None,
                     )
-                    if matched:
-                        item["business_email"] = matched
+                    if matched_work:
+                        item["business_email"] = matched_work
+                if not item.get("personal_email") and not item.get("is_fallback_route"):
+                    matched_personal = next(
+                        (
+                            em for em in observed_emails
+                            if "@" in em and em.split("@", 1)[1].lower() in _FREE_EMAIL_DOMAINS
+                            and email_belongs_to(item.get("full_name"), em)
+                        ),
+                        None,
+                    )
+                    if matched_personal:
+                        item["personal_email"] = matched_personal
 
                 updated_list.append(item)
                 enriched_dms_flat.append(item)

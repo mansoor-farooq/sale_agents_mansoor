@@ -18,6 +18,18 @@ export function useLead(id: string) {
   });
 }
 
+export function useLeadEnrichmentStatus(id: string, enabled = true) {
+  return useQuery({
+    queryKey: ['lead', id, 'enrichment-status'],
+    queryFn: () => api.getLeadEnrichmentStatus(id),
+    enabled: Boolean(id) && enabled,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === 'QUEUED' || status === 'RUNNING' ? 1500 : false;
+    },
+  });
+}
+
 export function useUpdateLeadStatus() {
   const qc = useQueryClient();
   return useMutation({

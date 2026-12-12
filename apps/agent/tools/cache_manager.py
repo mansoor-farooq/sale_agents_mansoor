@@ -29,6 +29,12 @@ CACHE_TTL_DAYS: dict[str, int] = {
     "chamber_directory": 7,
 }
 
+SOURCE_TTL_DAYS: dict[str, int] = {
+    "official_website": 21,
+    "public_registry": 7,
+    "public_directory": 7,
+}
+
 
 class CacheManager:
     """Hybrid Redis + in-memory TTL cache with spec-defined domain TTLs."""
@@ -36,7 +42,7 @@ class CacheManager:
     _instances: weakref.WeakSet["CacheManager"] = weakref.WeakSet()
 
     def __init__(self, redis_url: str | None = None, prefix: str = "infa:cache") -> None:
-        self.redis_url = redis_url or settings.REDIS_URL
+        self.redis_url = settings.REDIS_URL if redis_url is None else redis_url
         self.prefix = prefix
         self._memory: dict[str, tuple[float, Any]] = {}
         self._redis_client: redis.Redis | None = None
@@ -73,6 +79,12 @@ class CacheManager:
             return ttl_seconds
         days = CACHE_TTL_DAYS.get(namespace, 7)
         return days * SECONDS_PER_DAY
+
+    @staticmethod
+    def get_source_ttl_seconds(source: str, ttl_seconds: int | None = None) -> int:
+        if ttl_seconds is not None:
+            return max(1, ttl_seconds)
+        return SOURCE_TTL_DAYS.get(source, 7) * SECONDS_PER_DAY
 
     def get(self, namespace: str, key: str) -> Any | None:
         full_key = self._full_key(namespace, key)

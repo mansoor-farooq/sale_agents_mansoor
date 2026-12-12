@@ -1,12 +1,13 @@
 import { AuthUser } from '@infa/shared-types';
 import {
   BadRequestException,
+  BadGatewayException,
   ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { LeadStatus, NoteType, Prisma, UserRole } from '@prisma/client';
+import { JobStatus, LeadStatus, NoteType, Prisma, UserRole } from '@prisma/client';
 import { AgentsGateway } from '../agents/agents.gateway';
 import { AuditService } from '../audit/audit.service';
 import { ExportableLead, ExportService } from '../export/export.service';
@@ -14,6 +15,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { matchSuppressionReasons } from '../workbench/workbench.service';
 import {
   AssignLeadDto,
+  ApproveDomainReviewDto,
   BulkApproveLeadsDto,
   BulkAssignLeadsDto,
   CreateLeadNoteDto,
@@ -39,6 +41,29 @@ const AUTO_ASSIGN_TRANSITION_STATUSES = new Set<LeadStatus>([
   LeadStatus.VERIFIED,
   LeadStatus.APPROVED,
 ]);
+
+function normalizeReviewHost(value: string): string | null {
+  try {
+    const candidate = value.includes('://') ? value : `https://${value}`;
+    const parsed = new URL(candidate);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+    return parsed.hostname.replace(/^www\./i, '').toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+type DomainReviewQueueRecord = {
+  jobId: string;
+  campaignId: string | null;
+  companyName: string;
+  source: string;
+  sourceUrl: string | null;
+  status: string;
+  approvalStatus: string;
+  candidateScores: Array<Record<string, unknown>>;
+  reasons: string[];
+};
 
 export interface RequestMeta {
   ipAddress?: string | null;
@@ -109,6 +134,60 @@ export class LeadsService {
     if (user.role === UserRole.SALES_REP && lead.assignedToId !== user.id) {
       throw new ForbiddenException('You can only modify leads assigned to you');
     }
+  }
+
+  private async getEnrichmentLead(user: AuthUser, id: string) {
+    this.ensureCanAccessLeads(user);
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, orgId: user.orgId },
+      select: { id: true, assignedToId: true },
+    });
+    if (!lead) throw new NotFoundException(`Lead ${id} not found`);
+    this.ensureCanMutateLead(user, lead);
+    return lead;
+  }
+
+  private async callLeadEnrichmentAgent(
+    method: 'POST' | 'GET',
+    id: string,
+    user: AuthUser,
+  ): Promise<Record<string, unknown>> {
+    const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (process.env.INTERNAL_AGENT_SECRET) {
+      headers['x-internal-secret'] = process.env.INTERNAL_AGENT_SECRET.trim();
+    }
+    const query = new URLSearchParams({ orgId: user.orgId, userId: user.id, userRole: user.role });
+    const url = `${agentUrl}/internal/leads/${encodeURIComponent(id)}/enrich${method === 'GET' ? `/status?${query}` : ''}`;
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method,
+        headers,
+        ...(method === 'POST' ? { body: JSON.stringify({ orgId: user.orgId, userId: user.id, userRole: user.role, freeOnly: true }) } : {}),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      throw new BadGatewayException('Lead enrichment agent is unavailable');
+    }
+    if (!response.ok) {
+      throw new BadGatewayException(`Lead enrichment agent returned HTTP ${response.status}`);
+    }
+    try {
+      return (await response.json()) as Record<string, unknown>;
+    } catch {
+      throw new BadGatewayException('Lead enrichment agent returned an invalid response');
+    }
+  }
+
+  async enrichLead(user: AuthUser, id: string) {
+    await this.getEnrichmentLead(user, id);
+    return this.callLeadEnrichmentAgent('POST', id, user);
+  }
+
+  async getLeadEnrichmentStatus(user: AuthUser, id: string) {
+    await this.getEnrichmentLead(user, id);
+    return this.callLeadEnrichmentAgent('GET', id, user);
   }
 
   private buildWhereClause(user: AuthUser, query: QueryLeadsDto): Prisma.LeadWhereInput {
@@ -878,7 +957,26 @@ export class LeadsService {
   async getReviewQueue(user: AuthUser) {
     this.ensureCanAccessLeads(user);
 
-    const [reviewLeads, companies] = await Promise.all([
+    const agentJobClient = (this.prisma as unknown as {
+      agentJob?: { findMany?: (args: Record<string, unknown>) => Promise<unknown[]> };
+    }).agentJob;
+    const domainJobPromise = agentJobClient?.findMany
+      ? agentJobClient.findMany({
+          where: {
+            orgId: user.orgId,
+            status: { in: [JobStatus.COMPLETED, JobStatus.FAILED] },
+          },
+          orderBy: { updatedAt: 'desc' },
+          take: 100,
+          select: {
+            id: true,
+            stageResults: true,
+            batch: { select: { campaignId: true } },
+          },
+        })
+      : Promise.resolve([]);
+
+    const [reviewLeads, companies, domainJobs] = await Promise.all([
       this.prisma.lead.findMany({
         where: { orgId: user.orgId, status: LeadStatus.NEEDS_REVIEW },
         orderBy: [{ leadScore: 'desc' }, { updatedAt: 'desc' }],
@@ -916,6 +1014,7 @@ export class LeadsService {
           _count: { select: { leads: true, decisionMakers: true } },
         },
       }),
+      domainJobPromise,
     ]);
 
     const now = Date.now();
@@ -973,9 +1072,176 @@ export class LeadsService {
       if (duplicatePairs.length >= 20) break;
     }
 
+    const domainReviews: DomainReviewQueueRecord[] = [];
+    const seenDomainReviews = new Set<string>();
+    for (const job of domainJobs) {
+      if (!job || typeof job !== 'object') continue;
+      const typedJob = job as {
+        id?: unknown;
+        stageResults?: unknown;
+        batch?: { campaignId?: unknown } | null;
+      };
+      if (typeof typedJob.id !== 'string') continue;
+      const stageResults = typedJob.stageResults;
+      if (!stageResults || typeof stageResults !== 'object' || Array.isArray(stageResults)) continue;
+      const identityStage = (stageResults as Record<string, unknown>).identity_resolve;
+      if (!identityStage || typeof identityStage !== 'object' || Array.isArray(identityStage)) continue;
+      const queue = (identityStage as Record<string, unknown>).domain_review_queue;
+      if (!Array.isArray(queue)) continue;
+      for (const entry of queue) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const raw = entry as Record<string, unknown>;
+        if (typeof raw.company_name !== 'string' || !raw.company_name.trim()) continue;
+        if (typeof raw.source !== 'string' || !raw.source.trim()) continue;
+        const sourceUrl = typeof raw.source_url === 'string' ? raw.source_url : null;
+        const dedupeKey = `${typedJob.id}:${raw.company_name}:${sourceUrl ?? ''}`;
+        if (seenDomainReviews.has(dedupeKey)) continue;
+        seenDomainReviews.add(dedupeKey);
+        const candidateScores = Array.isArray(raw.candidate_scores)
+          ? raw.candidate_scores.filter(
+              (candidate): candidate is Record<string, unknown> =>
+                Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate),
+            )
+          : [];
+        const reasons = Array.isArray(raw.reasons)
+          ? raw.reasons.filter((reason): reason is string => typeof reason === 'string')
+          : [];
+        domainReviews.push({
+          jobId: typedJob.id,
+          campaignId: typeof typedJob.batch?.campaignId === 'string' ? typedJob.batch.campaignId : null,
+          companyName: raw.company_name,
+          source: raw.source,
+          sourceUrl,
+          status: typeof raw.status === 'string' ? raw.status : 'UNKNOWN',
+          approvalStatus: typeof raw.approval_status === 'string' ? raw.approval_status : 'PENDING_REVIEW',
+          candidateScores,
+          reasons,
+        });
+      }
+    }
+
     return {
       reviewLeads: leadsWithReasons,
       duplicatePairs,
+      domainReviews,
+    };
+  }
+
+  async approveDomainReview(
+    user: AuthUser,
+    jobId: string,
+    dto: ApproveDomainReviewDto,
+    meta?: RequestMeta,
+  ) {
+    const reviewerRoles = new Set<UserRole>([UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER]);
+    if (!reviewerRoles.has(user.role)) {
+      throw new ForbiddenException('Only reviewers can approve official domains');
+    }
+
+    const job = await this.prisma.agentJob.findFirst({
+      where: { id: jobId, orgId: user.orgId },
+      select: { id: true, stageResults: true },
+    });
+    if (!job) throw new NotFoundException('Domain review job not found');
+
+    const stageResults = job.stageResults;
+    const identityStage = stageResults && typeof stageResults === 'object' && !Array.isArray(stageResults)
+      ? (stageResults as Record<string, unknown>).identity_resolve
+      : null;
+    const queue = identityStage && typeof identityStage === 'object' && !Array.isArray(identityStage)
+      ? (identityStage as Record<string, unknown>).domain_review_queue
+      : null;
+    const entry = Array.isArray(queue)
+      ? queue.find((candidate) => {
+          if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
+          const item = candidate as Record<string, unknown>;
+          return item.company_name === dto.companyName && item.source_url === dto.sourceUrl;
+        })
+      : null;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new BadRequestException('The requested domain review record is not present in this job');
+    }
+
+    const approvedHost = normalizeReviewHost(dto.approvedDomain);
+    const websiteHost = normalizeReviewHost(dto.websiteUrl);
+    const crossReferenceHost = normalizeReviewHost(dto.crossReferenceUrl);
+    if (!approvedHost || !websiteHost || websiteHost !== approvedHost) {
+      throw new BadRequestException('Company site must be a valid URL on the approved domain');
+    }
+    if (!crossReferenceHost || crossReferenceHost === approvedHost) {
+      throw new BadRequestException('A different cross-reference URL is required');
+    }
+
+    const item = entry as Record<string, unknown>;
+    const candidateScores = Array.isArray(item.candidate_scores) ? item.candidate_scores : [];
+    const candidateDomains = candidateScores.flatMap((candidate) => {
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return [];
+      const value = (candidate as Record<string, unknown>).candidate_domain;
+      const normalized = typeof value === 'string' ? normalizeReviewHost(value) : null;
+      return normalized ? [normalized] : [];
+    });
+    if (!candidateDomains.includes(approvedHost)) {
+      throw new BadRequestException('Approved domain is not one of the source candidate domains');
+    }
+
+    const companies = await this.prisma.company.findMany({
+      where: { orgId: user.orgId, name: dto.companyName },
+      take: 2,
+    });
+    if (companies.length === 0) throw new NotFoundException('Company for domain review not found');
+    if (companies.length > 1) throw new BadRequestException('Company name is ambiguous; manual company selection is required');
+    const company = companies[0];
+    const existingSources = company.sourcesLastChecked && typeof company.sourcesLastChecked === 'object' && !Array.isArray(company.sourcesLastChecked)
+      ? company.sourcesLastChecked as Prisma.JsonObject
+      : {};
+    const approvedAt = new Date().toISOString();
+    const sourcesLastChecked: Prisma.JsonObject = {
+      ...existingSources,
+      domainReview: {
+        status: 'APPROVED',
+        approvedDomain: approvedHost,
+        approvedWebsite: dto.websiteUrl,
+        sourceUrl: dto.sourceUrl,
+        companySiteUrl: dto.websiteUrl,
+        crossReferenceUrl: dto.crossReferenceUrl,
+        candidateDomains,
+        note: dto.note.trim(),
+        approvedBy: user.id,
+        approvedAt,
+      },
+    };
+    const updated = await this.prisma.company.update({
+      where: { id: company.id },
+      data: { domain: approvedHost, website: dto.websiteUrl, hasWebsite: true, sourcesLastChecked },
+    });
+    const existingLeadCount = await this.prisma.lead.count({
+      where: { orgId: user.orgId, companyId: company.id },
+    });
+
+    await this.auditService.log({
+      orgId: user.orgId,
+      userId: user.id,
+      action: 'DOMAIN_REVIEW_APPROVED',
+      entityType: 'Company',
+      entityId: company.id,
+      newValue: {
+        jobId,
+        companyName: dto.companyName,
+        approvedDomain: approvedHost,
+        companySiteUrl: dto.websiteUrl,
+        crossReferenceUrl: dto.crossReferenceUrl,
+        candidateSourceUrl: dto.sourceUrl,
+        note: dto.note.trim(),
+      },
+      ipAddress: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+    });
+
+    return {
+      company: updated,
+      existingLeadCount,
+      salesReady: true,
+      requiresEnrichment: existingLeadCount === 0,
     };
   }
 

@@ -9,11 +9,13 @@ from models.enums import AgentStage, DiscoveryMode, JobStatus
 from sources.waterfall import SourceWaterfall
 from tools.identity_matcher import extract_domain, normalize_name
 from tools.lead_quality import (
+    ai_pre_verify_buyer,
     is_sales_company_candidate,
     is_verified_sales_company_candidate,
     job_signals_enabled,
     verified_only_enabled,
 )
+from tools.llm import LLMClient
 
 
 class DiscoveryAgent(BaseAgent):
@@ -22,9 +24,10 @@ class DiscoveryAgent(BaseAgent):
     name = "discovery"
     stage = AgentStage.DISCOVERY
 
-    def __init__(self, waterfall: SourceWaterfall | None = None, **kwargs: Any) -> None:
+    def __init__(self, waterfall: SourceWaterfall | None = None, llm: LLMClient | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.waterfall = waterfall or SourceWaterfall()
+        self.llm = llm or LLMClient()
 
     async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:
         mode = state.get("mode") or DiscoveryMode.INDUSTRY_DISCOVERY.value
@@ -65,6 +68,7 @@ class DiscoveryAgent(BaseAgent):
                 *([] if not include_job_signals else as_terms(config.get("buyingSignals"))),
             ])),
             "sales_only": sales_only,
+            "verified_only": verified_only,
             "include_job_signals": include_job_signals,
         }
         if raw_limit:
@@ -94,6 +98,12 @@ class DiscoveryAgent(BaseAgent):
                 if verified_only
                 else is_sales_company_candidate(rc.model_dump(mode="json"), sales_only=sales_only)
             )
+            if accepted and (config.get("ai_pre_verify") or config.get("aiPreVerify")):
+                accepted, rejection_reason = await ai_pre_verify_buyer(
+                    rc.model_dump(mode="json"),
+                    llm=self.llm,
+                    sales_only=sales_only,
+                )
             if not accepted:
                 rejected_records.append(
                     {

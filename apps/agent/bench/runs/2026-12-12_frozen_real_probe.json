@@ -1,0 +1,156 @@
+{
+  "variant": "frozen_real_probe",
+  "seed_count": 0,
+  "gold_count": 0,
+  "discovery_recall_pct": null,
+  "official_domain_precision_pct": null,
+  "abstention_rate_pct": 100.0,
+  "source_backed_contact_yield_pct": 80.0,
+  "unsourced_contact_rate_pct": 0.0,
+  "claim_freshness_30d_pct": null,
+  "median_claim_age_days": null,
+  "latency_p50_ms": null,
+  "latency_p95_ms": null,
+  "batch_seconds": null,
+  "precision": null,
+  "precision_status": "UNVERIFIED",
+  "coverage": null,
+  "contact_yield": 80.0,
+  "freshness": null,
+  "turnaround": null,
+  "paid_provider_calls": 0,
+  "gemini_calls": 0,
+  "gemini_daily_cap": 0,
+  "source_errors": 4,
+  "http_429s": 0,
+  "robots_denied": 1,
+  "blocked_count": 0,
+  "release_gate": "UNVERIFIED",
+  "regressions": [
+    "baseline comparison missing: discovery_recall_pct, official_domain_precision_pct, source_backed_contact_yield_pct, unsourced_contact_rate_pct, claim_freshness_30d_pct"
+  ],
+  "kpi_comparison": [
+    {
+      "metric": "discovery_recall_pct",
+      "baseline": null,
+      "current": null,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "official_domain_precision_pct",
+      "baseline": null,
+      "current": null,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "abstention_rate_pct",
+      "baseline": null,
+      "current": 100.0,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "source_backed_contact_yield_pct",
+      "baseline": null,
+      "current": 80.0,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "unsourced_contact_rate_pct",
+      "baseline": null,
+      "current": 0.0,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "claim_freshness_30d_pct",
+      "baseline": null,
+      "current": null,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "median_claim_age_days",
+      "baseline": null,
+      "current": null,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "latency_p50_ms",
+      "baseline": null,
+      "current": null,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "latency_p95_ms",
+      "baseline": null,
+      "current": null,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "batch_seconds",
+      "baseline": null,
+      "current": null,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "paid_provider_calls",
+      "baseline": 0,
+      "current": 0,
+      "delta": 0.0,
+      "status": "MEASURED"
+    },
+    {
+      "metric": "gemini_calls",
+      "baseline": null,
+      "current": 0,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "gemini_daily_cap",
+      "baseline": null,
+      "current": 0,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "source_errors",
+      "baseline": null,
+      "current": 4,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "http_429s",
+      "baseline": null,
+      "current": 0,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "robots_denied",
+      "baseline": null,
+      "current": 1,
+      "delta": null,
+      "status": "UNVERIFIED"
+    },
+    {
+      "metric": "blocked_count",
+      "baseline": null,
+      "current": 0,
+      "delta": null,
+      "status": "UNVERIFIED"
+    }
+  ],
+  "human_input_needed": "Provide a human-labeled 150-company Karachi FMCG gold set and frozen campaign result rows.",
+  "note": "Metrics are calculated from supplied frozen rows only.",
+  "run_at": "2026-12-12T12:42:22.201362+00:00"
+}

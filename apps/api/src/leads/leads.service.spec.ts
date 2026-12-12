@@ -492,4 +492,50 @@ describe('LeadsService RBAC & Workflows', () => {
       }
     });
   });
+
+  describe('free single-lead enrichment', () => {
+    it('scopes the lead to the rep and starts a server-forced free-only job', async () => {
+      prisma.lead.findFirst.mockResolvedValue({ id: 'lead-1', assignedToId: repUser.id });
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 202,
+        json: async () => ({ leadId: 'lead-1', orgId, status: 'QUEUED', freeOnly: true, paidApiCalls: 0 }),
+      } as Response);
+
+      try {
+        const result = await service.enrichLead(repUser, 'lead-1');
+        expect(result).toMatchObject({ status: 'QUEUED', freeOnly: true, paidApiCalls: 0 });
+        expect(prisma.lead.findFirst).toHaveBeenCalledWith({
+          where: { id: 'lead-1', orgId },
+          select: { id: true, assignedToId: true },
+        });
+        expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+          orgId, userId: repUser.id, userRole: 'SALES_REP', freeOnly: true,
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+
+    it('checks current rep assignment before status requests too', async () => {
+      prisma.lead.findFirst.mockResolvedValue({ id: 'lead-1', assignedToId: otherRepId });
+      const fetchSpy = jest.spyOn(global, 'fetch');
+      try {
+        await expect(service.getLeadEnrichmentStatus(repUser, 'lead-1')).rejects.toThrow(ForbiddenException);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+
+    it('keeps an agent dispatch failure visible', async () => {
+      prisma.lead.findFirst.mockResolvedValue({ id: 'lead-1', assignedToId: repUser.id });
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 503 } as Response);
+      try {
+        await expect(service.enrichLead(repUser, 'lead-1')).rejects.toThrow('HTTP 503');
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
+  });
 });

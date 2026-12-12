@@ -13,6 +13,7 @@ from models.enums import EmailStatus
 from tools.cache_manager import CacheManager
 from tools.rate_limiter import RateLimiter
 from tools.run_context import ProviderStatus, describe_exception, record_call, status_from_exception
+from tools.provider_policy import guard, is_allowed
 
 logger = structlog.get_logger()
 
@@ -36,6 +37,7 @@ async def verify_email(
     email: str,
     cache: CacheManager | None = None,
     rate_limiter: RateLimiter | None = None,
+    allow_paid: bool = True,
 ) -> dict[str, Any]:
     """Verify business email via ZeroBounce or honest DNS/MX fallback (never fabricates VERIFIED)."""
     normalized = (email or "").strip().lower()
@@ -52,7 +54,7 @@ async def verify_email(
         }
 
     cache_mgr = cache or CacheManager()
-    cached = cache_mgr.get("email_verification", normalized)
+    cached = cache_mgr.get("email_verification", normalized) if allow_paid and is_allowed("zerobounce") else None
     if cached is not None:
         return cached
 
@@ -64,12 +66,23 @@ async def verify_email(
         )
         if k and k.strip()
     ]
-    if zb_keys:
+    if not allow_paid and zb_keys:
+        record_call(
+            "zerobounce",
+            "email_verification",
+            ProviderStatus.BLOCKED,
+            "disabled_by_free_only_callsite",
+        )
+    if allow_paid and zb_keys:
         rl = rate_limiter or RateLimiter()
         for idx, api_key in enumerate(zb_keys):
+            if not guard("zerobounce", "email_verification"):
+                break
             await rl.acquire("zerobounce", settings.ZEROBOUNCE_REQUESTS_PER_MINUTE)
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
+                    if not guard("zerobounce", "email_verification"):
+                        break
                     resp = await client.get(
                         "https://api.zerobounce.net/v2/validate",
                         params={"api_key": api_key, "email": normalized},
@@ -126,5 +139,6 @@ async def verify_email(
         "provider": "dns_mx_fallback",
         "checked_at": now_iso,
     }
-    cache_mgr.set("email_verification", normalized, result)
+    if allow_paid:
+        cache_mgr.set("email_verification", normalized, result)
     return result

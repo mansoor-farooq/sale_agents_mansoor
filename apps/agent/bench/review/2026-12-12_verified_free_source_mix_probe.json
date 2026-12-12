@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-12",
+  "scope": "read_only_verified_free_source_mix_probe",
+  "country": "Pakistan",
+  "city": "Karachi",
+  "industry": "FMCG",
+  "limit": 10,
+  "sources": ["LAYER_J_OSM", "LAYER_L_WIKIDATA"],
+  "paid_provider_calls": 0,
+  "gemini_calls": 0,
+  "rows": [
+    {"name": "Eatara", "source": "LAYER_L_WIKIDATA", "website": "https://www.eatara.pk", "domain": "eatara.pk", "source_url": "https://www.wikidata.org/entity/Q142384102", "industry": "online food ordering"},
+    {"name": "Cherish Foods", "source": "LAYER_L_WIKIDATA", "website": "https://www.cherishfoods.pk", "domain": "cherishfoods.pk", "source_url": "https://www.wikidata.org/entity/Q142199607", "industry": "food manufacturing"},
+    {"name": "Unilever Pakistan", "source": "LAYER_L_WIKIDATA", "website": "http://www.unilever.pk/", "domain": "unilever.pk", "source_url": "https://www.wikidata.org/entity/Q7885211", "industry": "fast-moving consumer goods"},
+    {"name": "Millac Foods", "source": "LAYER_L_WIKIDATA", "website": "https://millacfoods.com/", "domain": "millacfoods.com", "source_url": "https://www.wikidata.org/entity/Q116186298", "industry": "food industry"},
+    {"name": "SadaPure", "source": "LAYER_L_WIKIDATA", "website": "https://sadapure.com", "domain": "sadapure.com", "source_url": "https://www.wikidata.org/entity/Q141615739", "industry": "food industry"}
+  ],
+  "source_errors": [
+    {"source": "LAYER_J_OSM", "status": 0, "error": "ReadTimeout", "endpoint": "https://overpass-api.de/api/interpreter"},
+    {"source": "LAYER_J_OSM", "status": 0, "error": "JSONDecodeError", "endpoint": "https://overpass.private.coffee/api/interpreter"},
+    {"source": "LAYER_J_OSM", "status": 0, "error": "ReadTimeout", "endpoint": "https://ovp.dresel.systems/api-as/interpreter"},
+    {"source": "LAYER_J_OSM", "status": 0, "error": "Source connector error"}
+  ],
+  "provider_ledger": {
+    "osm": {"capability": "discovery", "answered": 0, "failed": 4, "lastFailure": "ERROR"},
+    "wikidata": {"capability": "discovery", "answered": 1, "failed": 0, "lastFailure": null}
+  },
+  "notes": [
+    "All websites are explicit Wikidata P856 values; no slug guessing was used.",
+    "Candidates remain discovery evidence until first-party domain review and company-fit checks.",
+    "Eatara's Wikidata industry label is online food ordering and is not treated as FMCG approval."
+  ]
+}

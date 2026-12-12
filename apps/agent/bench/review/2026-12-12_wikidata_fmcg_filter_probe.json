@@ -1,0 +1,20 @@
+{
+  "source": "LAYER_L_WIKIDATA",
+  "status": "OK",
+  "query": {
+    "country": "Pakistan",
+    "limit": 50,
+    "industries": ["tea", "spices", "beverages", "food", "biscuits", "confectionery", "consumer goods", "FMCG"]
+  },
+  "retrieved_at": "2026-12-12T09:56:20.979530+00:00",
+  "paid_provider_calls": 0,
+  "gemini_calls": 0,
+  "rows": [
+    {"name": "Eatara", "website": "https://www.eatara.pk", "industry": "online food ordering", "source_url": "https://www.wikidata.org/entity/Q142384102", "source_record_date": "2026-12-09T06:59:37Z"},
+    {"name": "Cherish Foods", "website": "https://www.cherishfoods.pk", "industry": "food manufacturing", "source_url": "https://www.wikidata.org/entity/Q142199607", "source_record_date": "2026-11-17T22:20:09Z"},
+    {"name": "Unilever Pakistan", "website": "http://www.unilever.pk/", "industry": "fast-moving consumer goods", "source_url": "https://www.wikidata.org/entity/Q7885211", "source_record_date": "2026-08-22T06:13:19Z"},
+    {"name": "Millac Foods", "website": "https://millacfoods.com/", "industry": "food industry", "source_url": "https://www.wikidata.org/entity/Q116186298", "source_record_date": "2025-12-06T07:09:37Z"},
+    {"name": "SadaPure", "website": "https://sadapure.com", "industry": "food industry", "source_url": "https://www.wikidata.org/entity/Q141615739", "source_record_date": "2026-10-12T10:08:43Z"}
+  ],
+  "errors": []
+}

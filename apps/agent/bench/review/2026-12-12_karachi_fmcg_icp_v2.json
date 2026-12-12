@@ -1,0 +1,45 @@
+{
+  "id": "karachi-fmcg-benchmark",
+  "version": 2,
+  "confirmed": true,
+  "cities": [
+    "Karachi"
+  ],
+  "industries": [
+    "tea",
+    "spices",
+    "beverages",
+    "food",
+    "biscuits",
+    "confectionery",
+    "consumer goods",
+    "FMCG"
+  ],
+  "business_types": [
+    "Manufacturer",
+    "Distributor",
+    "Exporter"
+  ],
+  "target_services": [
+    "FBR_INVOICING",
+    "WMS",
+    "ORDER_BOOKING"
+  ],
+  "operational_terms": [
+    "manufacturing",
+    "distribution",
+    "packaging",
+    "exports",
+    "production",
+    "wholesale"
+  ],
+  "min_employees": null,
+  "max_employees": null,
+  "named_person_required": false,
+  "target_roles": [],
+  "customer_exclusions": [],
+  "competitor_exclusions": [],
+  "exclusions_complete": true,
+  "approved_at": "2026-12-12",
+  "approval_note": "Owner-confirmed Karachi FMCG benchmark ICP; terms are matching policy only, never observed company facts."
+}

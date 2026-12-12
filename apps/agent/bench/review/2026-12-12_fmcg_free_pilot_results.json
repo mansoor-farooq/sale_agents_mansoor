@@ -1,0 +1,508 @@
+{
+  "variant": "real_free_fmcg_pilot",
+  "run_metrics": {
+    "batch_seconds": 40.19,
+    "paid_provider_calls": 0,
+    "gemini_calls": 0,
+    "gemini_daily_cap": 0,
+    "source_errors": 0,
+    "http_429s": 0,
+    "robots_denied": 0,
+    "blocked_count": 0
+  },
+  "companies": [
+    {
+      "company_name": "Fusion Beverages",
+      "source_url": "https://fusionbeverages.com.pk/",
+      "resolved_domain": "fusionbeverages.com.pk",
+      "domain_status": "UNKNOWN",
+      "contacts": [
+        {
+          "field": "email",
+          "value": "careers@fusionbeverages.com",
+          "source_url": "https://fusionbeverages.com.pk/",
+          "excerpt": "careers@fusionbeverages.com",
+          "observed_at": "2026-12-12T08:22:30.631899+00:00",
+          "source_urls": [
+            "https://fusionbeverages.com.pk/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://fusionbeverages.com.pk/",
+              "excerpt": "careers@fusionbeverages.com",
+              "observed_at": "2026-12-12T08:22:30.631899+00:00",
+              "method": "visible_text"
+            }
+          ]
+        },
+        {
+          "field": "email",
+          "value": "info@fusionbeverages.com.pk",
+          "source_url": "https://fusionbeverages.com.pk/",
+          "excerpt": "info@fusionbeverages.com.pk",
+          "observed_at": "2026-12-12T08:22:30.631899+00:00",
+          "source_urls": [
+            "https://fusionbeverages.com.pk/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://fusionbeverages.com.pk/",
+              "excerpt": "info@fusionbeverages.com.pk",
+              "observed_at": "2026-12-12T08:22:30.631899+00:00",
+              "method": "visible_text"
+            }
+          ]
+        },
+        {
+          "field": "email",
+          "value": "customercare@fusionbeverages.com.pk",
+          "source_url": "https://fusionbeverages.com.pk/",
+          "excerpt": "customercare@fusionbeverages.com.pk",
+          "observed_at": "2026-12-12T08:22:30.631899+00:00",
+          "source_urls": [
+            "https://fusionbeverages.com.pk/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://fusionbeverages.com.pk/",
+              "excerpt": "customercare@fusionbeverages.com.pk",
+              "observed_at": "2026-12-12T08:22:30.631899+00:00",
+              "method": "visible_text"
+            }
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "field": "email",
+          "value": "careers@fusionbeverages.com",
+          "source_url": "https://fusionbeverages.com.pk/",
+          "passage": "careers@fusionbeverages.com",
+          "excerpt": "careers@fusionbeverages.com",
+          "fetched_at": "2026-12-12T08:22:30.631899+00:00",
+          "observed_at": "2026-12-12T08:22:30.631899+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "email",
+          "value": "info@fusionbeverages.com.pk",
+          "source_url": "https://fusionbeverages.com.pk/",
+          "passage": "info@fusionbeverages.com.pk",
+          "excerpt": "info@fusionbeverages.com.pk",
+          "fetched_at": "2026-12-12T08:22:30.631899+00:00",
+          "observed_at": "2026-12-12T08:22:30.631899+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "email",
+          "value": "customercare@fusionbeverages.com.pk",
+          "source_url": "https://fusionbeverages.com.pk/",
+          "passage": "customercare@fusionbeverages.com.pk",
+          "excerpt": "customercare@fusionbeverages.com.pk",
+          "fetched_at": "2026-12-12T08:22:30.631899+00:00",
+          "observed_at": "2026-12-12T08:22:30.631899+00:00",
+          "method": "visible_text"
+        }
+      ],
+      "website_claim_issues": [],
+      "website_access": null,
+      "pages_read": 2,
+      "source_urls": [
+        "https://fusionbeverages.com.pk/"
+      ]
+    },
+    {
+      "company_name": "National Foods",
+      "source_url": "https://www.nationalfoods.com/",
+      "resolved_domain": "www.nationalfoods.com",
+      "domain_status": "UNKNOWN",
+      "contacts": [],
+      "claims": [],
+      "website_claim_issues": [],
+      "website_access": null,
+      "pages_read": 5,
+      "source_urls": [
+        "https://www.nationalfoods.com/"
+      ]
+    },
+    {
+      "company_name": "Shan Foods",
+      "source_url": "https://www.shanfoods.com/",
+      "resolved_domain": "www.shanfoods.com",
+      "domain_status": "UNKNOWN",
+      "contacts": [
+        {
+          "field": "phone",
+          "value": "021-35053076",
+          "source_url": "https://www.shanfoods.com/pk/",
+          "excerpt": "021-35053076",
+          "observed_at": "2026-12-12T08:22:42.693997+00:00",
+          "source_urls": [
+            "https://www.shanfoods.com/pk/",
+            "https://www.shanfoods.com/pk/contact-us/",
+            "https://www.shanfoods.com/pk/about-us/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://www.shanfoods.com/pk/",
+              "excerpt": "021-35053076",
+              "observed_at": "2026-12-12T08:22:42.693997+00:00",
+              "method": "visible_text"
+            },
+            {
+              "source_url": "https://www.shanfoods.com/pk/contact-us/",
+              "excerpt": "021-35053076",
+              "observed_at": "2026-12-12T08:22:53.225248+00:00",
+              "method": "visible_text"
+            },
+            {
+              "source_url": "https://www.shanfoods.com/pk/about-us/",
+              "excerpt": "021-35053076",
+              "observed_at": "2026-12-12T08:22:59.131512+00:00",
+              "method": "visible_text"
+            }
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "field": "phone",
+          "value": "021-35053076",
+          "source_url": "https://www.shanfoods.com/pk/",
+          "passage": "021-35053076",
+          "excerpt": "021-35053076",
+          "fetched_at": "2026-12-12T08:22:42.693997+00:00",
+          "observed_at": "2026-12-12T08:22:42.693997+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "phone",
+          "value": "021-35053076",
+          "source_url": "https://www.shanfoods.com/pk/contact-us/",
+          "passage": "021-35053076",
+          "excerpt": "021-35053076",
+          "fetched_at": "2026-12-12T08:22:53.225248+00:00",
+          "observed_at": "2026-12-12T08:22:53.225248+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "phone",
+          "value": "021-35053076",
+          "source_url": "https://www.shanfoods.com/pk/about-us/",
+          "passage": "021-35053076",
+          "excerpt": "021-35053076",
+          "fetched_at": "2026-12-12T08:22:59.131512+00:00",
+          "observed_at": "2026-12-12T08:22:59.131512+00:00",
+          "method": "visible_text"
+        }
+      ],
+      "website_claim_issues": [
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/contact-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://www.shanfoods.com/contact-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/contact-us/?subject=Query%2FComplaint",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://www.shanfoods.com/contact-us/?subject=Query%2FComplaint",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/contact-us/?subject=Distribution",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://www.shanfoods.com/contact-us/?subject=Distribution",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/contact-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://www.shanfoods.com/pk/contact-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/about/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://www.shanfoods.com/pk/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        }
+      ],
+      "website_access": null,
+      "pages_read": 8,
+      "source_urls": [
+        "https://www.shanfoods.com/",
+        "https://www.shanfoods.com/pk/",
+        "https://www.shanfoods.com/pk/contact-us/",
+        "https://www.shanfoods.com/pk/about-us/"
+      ]
+    },
+    {
+      "company_name": "Tapal Tea",
+      "source_url": "https://www.tapaltea.com/",
+      "resolved_domain": "www.tapaltea.com",
+      "domain_status": "UNKNOWN",
+      "contacts": [
+        {
+          "field": "phone",
+          "value": "021111182725",
+          "source_url": "https://tapaltea.com/",
+          "excerpt": "href=\"tel:021111182725\"",
+          "observed_at": "2026-12-12T08:23:04.756525+00:00",
+          "source_urls": [
+            "https://tapaltea.com/",
+            "https://tapaltea.com/about-us/",
+            "https://tapaltea.com/management-team/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://tapaltea.com/",
+              "excerpt": "href=\"tel:021111182725\"",
+              "observed_at": "2026-12-12T08:23:04.756525+00:00",
+              "method": "tel_link"
+            },
+            {
+              "source_url": "https://tapaltea.com/about-us/",
+              "excerpt": "href=\"tel:021111182725\"",
+              "observed_at": "2026-12-12T08:23:07.147278+00:00",
+              "method": "tel_link"
+            },
+            {
+              "source_url": "https://tapaltea.com/management-team/",
+              "excerpt": "href=\"tel:021111182725\"",
+              "observed_at": "2026-12-12T08:23:08.756653+00:00",
+              "method": "tel_link"
+            }
+          ]
+        },
+        {
+          "field": "phone",
+          "value": "021-35063891",
+          "source_url": "https://tapaltea.com/about-us/",
+          "excerpt": "href=\"tel:021-35063891\"",
+          "observed_at": "2026-12-12T08:23:07.147278+00:00",
+          "source_urls": [
+            "https://tapaltea.com/about-us/",
+            "https://tapaltea.com/management-team/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://tapaltea.com/about-us/",
+              "excerpt": "href=\"tel:021-35063891\"",
+              "observed_at": "2026-12-12T08:23:07.147278+00:00",
+              "method": "tel_link"
+            },
+            {
+              "source_url": "https://tapaltea.com/about-us/",
+              "excerpt": "021-35063891",
+              "observed_at": "2026-12-12T08:23:07.147278+00:00",
+              "method": "visible_text"
+            },
+            {
+              "source_url": "https://tapaltea.com/management-team/",
+              "excerpt": "021-35063891",
+              "observed_at": "2026-12-12T08:23:08.756653+00:00",
+              "method": "visible_text"
+            }
+          ]
+        },
+        {
+          "field": "phone",
+          "value": "042-35398061-70",
+          "source_url": "https://tapaltea.com/about-us/",
+          "excerpt": "href=\"tel:042-35398061-70\"",
+          "observed_at": "2026-12-12T08:23:07.147278+00:00",
+          "source_urls": [
+            "https://tapaltea.com/about-us/"
+          ],
+          "excerpts": [
+            {
+              "source_url": "https://tapaltea.com/about-us/",
+              "excerpt": "href=\"tel:042-35398061-70\"",
+              "observed_at": "2026-12-12T08:23:07.147278+00:00",
+              "method": "tel_link"
+            }
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "field": "city",
+          "value": "Karachi",
+          "source_url": "https://tapaltea.com/",
+          "passage": "Head Office Plot 40, Sector 15, Korangi Industrial Area, Karachi",
+          "fetched_at": "2026-12-12T08:23:04.678384+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "operating_city",
+          "value": "Lahore",
+          "source_url": "https://tapaltea.com/",
+          "passage": "Factory 3 KM, Raiwind Manga Road, Near Bashir Chowk, Industrial Area, Raiwind-Lahore",
+          "fetched_at": "2026-12-12T08:23:04.678384+00:00",
+          "method": "company_statement"
+        },
+        {
+          "field": "phone",
+          "value": "021111182725",
+          "source_url": "https://tapaltea.com/",
+          "passage": "href=\"tel:021111182725\"",
+          "excerpt": "href=\"tel:021111182725\"",
+          "fetched_at": "2026-12-12T08:23:04.756525+00:00",
+          "observed_at": "2026-12-12T08:23:04.756525+00:00",
+          "method": "tel_link"
+        },
+        {
+          "field": "phone",
+          "value": "021111182725",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "href=\"tel:021111182725\"",
+          "excerpt": "href=\"tel:021111182725\"",
+          "fetched_at": "2026-12-12T08:23:07.147278+00:00",
+          "observed_at": "2026-12-12T08:23:07.147278+00:00",
+          "method": "tel_link"
+        },
+        {
+          "field": "phone",
+          "value": "021111182725",
+          "source_url": "https://tapaltea.com/management-team/",
+          "passage": "href=\"tel:021111182725\"",
+          "excerpt": "href=\"tel:021111182725\"",
+          "fetched_at": "2026-12-12T08:23:08.756653+00:00",
+          "observed_at": "2026-12-12T08:23:08.756653+00:00",
+          "method": "tel_link"
+        },
+        {
+          "field": "phone",
+          "value": "021-35063891",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "href=\"tel:021-35063891\"",
+          "excerpt": "href=\"tel:021-35063891\"",
+          "fetched_at": "2026-12-12T08:23:07.147278+00:00",
+          "observed_at": "2026-12-12T08:23:07.147278+00:00",
+          "method": "tel_link"
+        },
+        {
+          "field": "phone",
+          "value": "021-35063891",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "021-35063891",
+          "excerpt": "021-35063891",
+          "fetched_at": "2026-12-12T08:23:07.147278+00:00",
+          "observed_at": "2026-12-12T08:23:07.147278+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "phone",
+          "value": "021-35063891",
+          "source_url": "https://tapaltea.com/management-team/",
+          "passage": "021-35063891",
+          "excerpt": "021-35063891",
+          "fetched_at": "2026-12-12T08:23:08.756653+00:00",
+          "observed_at": "2026-12-12T08:23:08.756653+00:00",
+          "method": "visible_text"
+        },
+        {
+          "field": "phone",
+          "value": "042-35398061-70",
+          "source_url": "https://tapaltea.com/about-us/",
+          "passage": "href=\"tel:042-35398061-70\"",
+          "excerpt": "href=\"tel:042-35398061-70\"",
+          "fetched_at": "2026-12-12T08:23:07.147278+00:00",
+          "observed_at": "2026-12-12T08:23:07.147278+00:00",
+          "method": "tel_link"
+        }
+      ],
+      "website_claim_issues": [
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/about-us/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "organization_name",
+          "source_url": "https://tapaltea.com/management-team/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "phone",
+          "source_url": "https://tapaltea.com/management-team/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        },
+        {
+          "field": "whatsapp",
+          "source_url": "https://tapaltea.com/management-team/",
+          "reason": "Claim excerpt is empty or absent from fetched page"
+        }
+      ],
+      "website_access": null,
+      "pages_read": 4,
+      "source_urls": [
+        "https://www.tapaltea.com/",
+        "https://tapaltea.com/",
+        "https://tapaltea.com/about-us/",
+        "https://tapaltea.com/management-team/"
+      ]
+    }
+  ]
+}

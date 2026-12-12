@@ -19,6 +19,7 @@ import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   AssignLeadDto,
+  ApproveDomainReviewDto,
   BulkApproveLeadsDto,
   BulkAssignLeadsDto,
   CreateLeadNoteDto,
@@ -60,6 +61,18 @@ export class LeadsController {
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER)
   getReviewQueue(@CurrentUser() user: AuthUser) {
     return this.leadsService.getReviewQueue(user);
+  }
+
+  @Post('review-queue/domains/:jobId/approve')
+  @RequireModule('leads', 'review-queue')
+  @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER)
+  approveDomainReview(
+    @CurrentUser() user: AuthUser,
+    @Param('jobId') jobId: string,
+    @Body() dto: ApproveDomainReviewDto,
+    @Req() req: Request,
+  ) {
+    return this.leadsService.approveDomainReview(user, jobId, dto, this.extractMeta(req));
   }
 
   // Static/bulk routes declared BEFORE :id routes so Express/NestJS never matches them as :id
@@ -137,6 +150,19 @@ export class LeadsController {
   @Get(':id/explanation')
   getExplanation(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.leadsService.getExplanation(user, id);
+  }
+
+  @Post(':id/enrich')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.SALES_REP)
+  enrichLead(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.leadsService.enrichLead(user, id);
+  }
+
+  @Get(':id/enrich/status')
+  @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.SALES_REP)
+  getLeadEnrichmentStatus(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.leadsService.getLeadEnrichmentStatus(user, id);
   }
 
   @Post(':id/resolve-review')

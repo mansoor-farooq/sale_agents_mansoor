@@ -1,0 +1,276 @@
+{
+  "variant": "wikidata_fmcg_candidate_enrichment",
+  "retrieved_at": null,
+  "source_policy": "Five explicit Wikidata P856 websites only; first-party crawl; allow_llm=false; free-only provider policy",
+  "run_metrics": {
+    "paid_provider_calls": 0,
+    "gemini_calls": 0,
+    "db_writes": 0,
+    "auto_approved_domains": 0,
+    "post_gate_contact_runs": 0,
+    "note": "The five candidates were probed in bounded read-only runs; an aggregate retrieval timestamp was not recorded. No paid/Gemini provider path was enabled."
+  },
+  "companies": [
+    {
+      "company_name": "Eatara",
+      "source_url": "https://www.wikidata.org/entity/Q142384102",
+      "website": "https://www.eatara.pk",
+      "fit_status": "REJECTED",
+      "eligibility_outcome": "REJECTED",
+      "contact_extraction_allowed": false,
+      "verified_claims": [
+        {
+          "field": "company.city",
+          "value": "Islamabad",
+          "source_url": "https://www.eatara.pk/about",
+          "excerpt": "Address: House 8, Street 21, Sector I, Bahria Enclave, Islamabad"
+        }
+      ],
+      "rule_results": {
+        "E0": "PASS",
+        "E1": "UNKNOWN",
+        "E3": "FAIL",
+        "E4": "UNKNOWN",
+        "E5": "PASS",
+        "E6": "UNKNOWN",
+        "E8": "PASS"
+      },
+      "rule_reasons": {
+        "E3": "Outside ICP: observed city Islamabad, target city Karachi",
+        "E1": "Missing current operation evidence",
+        "E4": "Missing current company.industry evidence",
+        "E6": "Operational-fit evidence missing"
+      },
+      "pages_read": 20,
+      "crawl_not_read": [],
+      "contacts": []
+    },
+    {
+      "company_name": "Cherish Foods",
+      "source_url": "https://www.wikidata.org/entity/Q142199607",
+      "website": "https://www.cherishfoods.pk",
+      "fit_status": "REJECTED",
+      "eligibility_outcome": "REJECTED",
+      "contact_extraction_allowed": false,
+      "verified_claims": [
+        {
+          "field": "company.operation",
+          "value": "premium frozen foods including French Fries, Chicken Nuggets, Burger Patties, Kababs, Samosas and Ready-to-Cook products",
+          "source_url": "https://www.cherishfoods.pk/",
+          "excerpt": "About us Cherish Foods manufactures premium frozen foods including French Fries, Chicken Nuggets, Burger Patties, Kababs, Samosas and Ready-to-Cook products."
+        },
+        {
+          "field": "company.industry",
+          "value": "food",
+          "source_url": "https://www.cherishfoods.pk/about-cherish-foods",
+          "excerpt": "Our Story Cherish Foods was founded with a simple vision—to make high-quality frozen foods accessible to every household and food business in Pakistan."
+        },
+        {
+          "field": "company.business_type",
+          "value": "manufacturer",
+          "source_url": "https://www.cherishfoods.pk/frequently-asked-questions",
+          "excerpt": "Cherish Foods is a frozen food manufacturer based in Lahore, Pakistan."
+        },
+        {
+          "field": "company.entity_type",
+          "value": "manufacturer",
+          "source_url": "https://www.cherishfoods.pk/frequently-asked-questions",
+          "excerpt": "Cherish Foods is a frozen food manufacturer based in Lahore, Pakistan."
+        },
+        {
+          "field": "company.operating_city",
+          "value": "Lahore",
+          "source_url": "https://www.cherishfoods.pk/frequently-asked-questions",
+          "excerpt": "Cherish Foods is a frozen food manufacturer based in Lahore, Pakistan."
+        }
+      ],
+      "rule_results": {
+        "E0": "PASS",
+        "E1": "PASS",
+        "E3": "FAIL",
+        "E4": "PASS",
+        "E5": "PASS",
+        "E6": "UNKNOWN",
+        "E8": "PASS"
+      },
+      "rule_reasons": {
+        "E3": "Outside ICP: observed operating city Lahore, target city Karachi",
+        "E6": "Operational-fit evidence missing for the confirmed service terms"
+      },
+      "pages_read": 20,
+      "crawl_not_read": [
+        {
+          "url": "https://www.cherishfoods.pk/web/content/2502/Cherish_Foods_Company_Profile.pdf?download=true",
+          "outcome": "UNSUPPORTED_CONTENT"
+        }
+      ],
+      "contacts": []
+    },
+    {
+      "company_name": "Unilever Pakistan",
+      "source_url": "https://www.wikidata.org/entity/Q7885211",
+      "website": "http://www.unilever.pk/",
+      "fit_status": "NEEDS_EVIDENCE",
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "contact_extraction_allowed": false,
+      "verified_claims": [],
+      "rule_results": {
+        "E0": "PASS",
+        "E1": "UNKNOWN",
+        "E3": "UNKNOWN",
+        "E4": "UNKNOWN",
+        "E5": "PASS",
+        "E6": "UNKNOWN",
+        "E8": "PASS"
+      },
+      "rule_reasons": {
+        "crawl": "ROBOTS_DISALLOWED; no page fetched",
+        "E1": "Missing current operation evidence",
+        "E3": "Missing current company.city evidence",
+        "E4": "Missing current company.industry evidence",
+        "E6": "Operational-fit evidence missing"
+      },
+      "pages_read": 0,
+      "crawl_not_read": [
+        {
+          "url": "http://www.unilever.pk/",
+          "outcome": "ROBOTS_DISALLOWED"
+        }
+      ],
+      "contacts": []
+    },
+    {
+      "company_name": "Millac Foods",
+      "source_url": "https://www.wikidata.org/entity/Q116186298",
+      "website": "https://millacfoods.com/",
+      "fit_status": "NEEDS_EVIDENCE",
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "contact_extraction_allowed": false,
+      "verified_claims": [
+        {
+          "field": "company.city",
+          "value": "Karachi",
+          "source_url": "https://millacfoods.com/",
+          "excerpt": "Address Head Office 309-310, 3rd Floor, Beaumont Plaza, Beaumont Road, Civil Lines Quarters, Karachi"
+        },
+        {
+          "field": "company.entity_type",
+          "value": "Company",
+          "source_url": "https://millacfoods.com/about-us/",
+          "excerpt": "Our product ethos is built on the footprint of certifications which verify the integrity of our products.We are an ISO 9001, ISO 14001, BUREAU VERITAS Halal CB 003, FSSC-22000, HACCP and FDA Certified Company ."
+        },
+        {
+          "field": "company.operating_city",
+          "value": "Lahore",
+          "source_url": "https://millacfoods.com/about-us/",
+          "excerpt": "Located in suburban agricultural area of Lahore"
+        }
+      ],
+      "rule_results": {
+        "E0": "PASS",
+        "E1": "UNKNOWN",
+        "E3": "PASS",
+        "E4": "UNKNOWN",
+        "E5": "PASS",
+        "E6": "UNKNOWN",
+        "E8": "PASS"
+      },
+      "rule_reasons": {
+        "E1": "Schema type does not prove current operation",
+        "E4": "Missing current company.industry evidence",
+        "E6": "Operational-fit evidence missing"
+      },
+      "pages_read": 9,
+      "crawl_not_read": [
+        {
+          "url": "https://millacfoods.com/comelle-malted-milk",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/tea-whitener",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/lassi",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/desi-ghee",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/industrial-butter",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/malted-milk",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/shop-now",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/our-blog/blogs-around-the-world-with-millac-flavors-of-spring-punjab-basant",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/our-blog/blog-series",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/interview",
+          "outcome": "LOGIN_REQUIRED"
+        },
+        {
+          "url": "https://millacfoods.com/millac-recipes",
+          "outcome": "LOGIN_REQUIRED"
+        }
+      ],
+      "contacts": []
+    },
+    {
+      "company_name": "SadaPure",
+      "source_url": "https://www.wikidata.org/entity/Q141615739",
+      "website": "https://sadapure.com",
+      "fit_status": "NEEDS_EVIDENCE",
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "contact_extraction_allowed": false,
+      "verified_claims": [
+        {
+          "field": "company.address",
+          "value": "● MM Alam Road, Gulberg, Lahore, Pakistan ▮ +92-308-4672336 WhatsApp · Orders ✉ contact@sadapure.com",
+          "source_url": "https://sadapure.com/",
+          "excerpt": "● MM Alam Road, Gulberg, Lahore, Pakistan ▮ +92-308-4672336 WhatsApp · Orders ✉ contact@sadapure.com"
+        }
+      ],
+      "rule_results": {
+        "E0": "PASS",
+        "E1": "UNKNOWN",
+        "E3": "UNKNOWN",
+        "E4": "UNKNOWN",
+        "E5": "PASS",
+        "E6": "UNKNOWN",
+        "E8": "PASS"
+      },
+      "rule_reasons": {
+        "E1": "Missing current operation evidence",
+        "E3": "Missing current company.city evidence; Lahore appears only inside an address claim not mapped to city",
+        "E4": "Missing current company.industry evidence",
+        "E6": "Operational-fit evidence missing"
+      },
+      "pages_read": 20,
+      "crawl_not_read": [],
+      "contacts": []
+    }
+  ],
+  "result_summary": {
+    "pass": 0,
+    "needs_evidence": 3,
+    "rejected": 2,
+    "post_gate_contacts": 0,
+    "decision_makers": 0,
+    "a7_mx_checks": 0,
+    "note": "No candidate reached PASS, so the post-gate contact/A5/A7 path correctly did not run."
+  }
+}

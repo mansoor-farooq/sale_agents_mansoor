@@ -1,0 +1,122 @@
+{
+  "variant": "karachi_fmcg_icp_v2_page_inspection",
+  "robots_respected": true,
+  "paid_provider_calls": 0,
+  "gemini_calls": 0,
+  "companies": [
+    {
+      "company_name": "Fusion Beverages",
+      "source_url": "https://fusionbeverages.com.pk/",
+      "pages": [
+        {
+          "url": "https://fusionbeverages.com.pk/",
+          "final_url": "https://fusionbeverages.com.pk/",
+          "status_code": 200,
+          "outcome": "OK",
+          "scrape_method": "httpx",
+          "policy_blocked": false,
+          "text_length": 4740,
+          "error": null,
+          "observed_excerpts": [
+            "Fusion is more than just a beverage.",
+            "Designed to be the perfect companion to food, Fusion pairs exceptionally well with vibrant, flavorful cuisines.",
+            "Its distinctive profile complements spices and enhances every bite, making your meals even more enjoyable Our Commitment True Cola Taste We stand for authenticity strong taste, Rich flavor.",
+            "Food & Fusion: The Perfect Pairing Fusion is the ideal beverage companion for a wide variety of flavorful meals.",
+            "From traditional favorites like spicy biryani, desi karahi, and smoky barbecue to modern comfort foods such as pizza, burgers, and rolls, Fusion enhances every bite with its rich fizz and bold taste.",
+            "Crafted to complement both classic Pakistani cuisine and contemporary street food, Fusion transforms everyday dining into a more satisfying and refreshing experience Fusion Lemon Fusion Lemon combines a crisp, zesty lemon flavor with an invigorating burst of fizz.",
+            "Join the fusion movement shape the future of refreshment At Fusion, we are building more than just a beverage — we’re building a culture.",
+            "Join our team as we redefine the beverage industry in Pakistan.",
+            "Follow us for exclusive updates, product launches, giveaways, and much more 📧 Send your CV at: careers@fusionbeverages.com Contact Us We welcome your questions, ideas, and opportunities for collaboration.",
+            "Email us info@fusionbeverages.com.pk customercare@fusionbeverages.com.pk Head Office Suite No.",
+            "ST-1, A-2 Main Shara-e-Faisal, Karachi Pakistan Head Office +92-21-111-387-466 Send us a message We’d love to hear from you.",
+            "Share your thoughts or feedback below, and our team will be in touch shortly Name Company Phone Email Message Send Message Quick Links Who We are About Us Our Product Careers Contact Us Address Suite No.",
+            "ST-1, A-2 Main Shara-e-Faisal, Karachi Pakistan Contact Us UAN: +92-21-111-387-466 info@fusionbeverages.com.pk customercare@fusionbeverages.com.pk Social Media Facebook Instagram Youtube Scroll to Top"
+          ]
+        }
+      ]
+    },
+    {
+      "company_name": "National Foods",
+      "source_url": "https://www.nationalfoods.com/",
+      "pages": [
+        {
+          "url": "https://www.nationalfoods.com/about-us",
+          "final_url": "https://www.nationalfoods.com/about-us",
+          "status_code": 200,
+          "outcome": "OK",
+          "scrape_method": "httpx",
+          "policy_blocked": false,
+          "text_length": 168,
+          "error": null,
+          "observed_excerpts": [
+            "nationalfoods.com nationalfoods.com Find information, resources and relevant links for nationalfoods.com."
+          ]
+        }
+      ]
+    },
+    {
+      "company_name": "Shan Foods",
+      "source_url": "https://www.shanfoods.com/pk/",
+      "pages": [
+        {
+          "url": "https://www.shanfoods.com/pk/about-us/",
+          "final_url": "https://www.shanfoods.com/pk/about-us/",
+          "status_code": 200,
+          "outcome": "OK",
+          "scrape_method": "httpx",
+          "policy_blocked": false,
+          "text_length": 5947,
+          "error": null,
+          "observed_excerpts": [
+            "Sikander Sultan, Chairman, Shan Foods (Pvt.) Ltd, helped pave the way to success by pioneering in the spice business with a single room operation.",
+            "Overtime, the company prospered and Mr.",
+            "research & development At Shan Foods, our Research & Development comprises of a team of experts and culinary food scientists who work directly with the Board of Directors.",
+            "These dedicated professionals work religiously to deliver an enticing world of flavors and innovative food products under direct supervision of our board.",
+            "This reflects in our diverse range of high quality food products while maintaining a wide range of successful recipes mixes that have already left a mark within the spice industry across the globe.",
+            "With its extensive resources, Shan’s R&D continuously explores new ideas and strives to develop trending prototype food products.",
+            "quality operations At Shan Foods, upholding quality is the base of what we stand for.",
+            "Our Quality Control department regularly monitors the different phases of production from research & development to packaging and distribution while conforming to national and international regulation and legislation.",
+            "This ensures highest quality at each stage of production for our consumers to safely enjoy our food products.",
+            "Industrial Quality Checks At Shan Foods, products across all categories are manufactured, packed, stored and transported under the most hygienic conditions while maintaining international quality standards.",
+            "Inspection of raw materials, semi-finished products and finished goods is done for a thorough examination at all stages of production in addition to product shelf-life study and analysis of market samples.",
+            "Quality checks are also conducted at all levels of production which are detailed and intricate such as specialized chemical physical testing and microbiological evaluation of ingredients and products.",
+            "Innovation in Quality Assurance As pioneers in Pakistan’s packaged spice industry, we have incorporated Cryogenic Grinding Technology that preserves the natural components and aroma of raw spices through the use of liquid nitrogen.",
+            "This not only ensures that all heat-sensitive oils are kept intact during the grinding process but also establishes hygienic grinding practices that keeps the food free of bacteria.",
+            "V-LOCK Technology Shan Foods is the only organization in the domestic spice industry which uses food-grade nitrogen & aluminum foil packaging to preserve freshness and quality also known as V-Lock Freshness."
+          ]
+        }
+      ]
+    },
+    {
+      "company_name": "Tapal Tea",
+      "source_url": "https://tapaltea.com/",
+      "pages": [
+        {
+          "url": "https://tapaltea.com/about-us/",
+          "final_url": "https://tapaltea.com/about-us/",
+          "status_code": 200,
+          "outcome": "OK",
+          "scrape_method": "httpx",
+          "policy_blocked": false,
+          "text_length": 3295,
+          "error": null,
+          "observed_excerpts": [
+            "Our Purpose Tapal Tea is the market leader of branded tea in Pakistan.",
+            "We are guided by our values and principles to bring calmness and relaxation in the lives of our consumers through our aromatic and flavorful teas.",
+            "By keeping a close watch on the likes and preferences of our consumers, we have constantly enhanced our range of tea brands that cater to varying requirements and tastes of our consumers who belong to all ages and live in different regions of the world.",
+            "The finest blends of Tapal have gathered the world around our cup of tea.",
+            "The company was founded in 1947 and we started our operations by importing tea from Sri Lanka (then Ceylon).",
+            "Soon after, Tapal introduced its pioneering brand Family Mixture, which is still regarded the preferred tea brand for families in the market.",
+            "Tapal ventured into exports when we introduced our teas in the Saudi Arabian market.",
+            "Our market leading status is backed by a strong research and development unit, which works arduously and supports the operations unit by developing new and innovative tea grades at its Tapal Tea Lab.",
+            "Today, millions of consumers across Pakistan and around the world are obsessed with Tapal Tea brands, for whom our teas have become an essential and integral part of their lives.",
+            "Our promise to our consumers is to continue enriching their lives by maintaining our high standards and constantly introducing more innovative variants of tea in future.",
+            "1947 Introduction to Tapal Family Mixture 1977 Turnover of 0.5m kg 1979 Built its first Factory / warehouse 1980 Mechanized Blending 1982 Imported the first packaging machine 1984 Turnover of 1.5m kg 1984 Introduction of Chenak Dust 1985 First distributor appointed 1988 Introduction of Tapal Danedar 1988 Introduction of Mezban Dust 1988 Introduction of Gulbahar 1996 Regional Office in Lahore was set up 2000 Tapal Green Tea launched as the first range of flavoured teas in the country 2000 Shinkiari Tea Plantation was launched 2003 Introduction of Tezdum Offices & Factories Head Office Plot 40, Sector 15, Korangi Industrial Area, Karachi-74900, Pakistan.",
+            "Phone: 021-35063891 (4 lines) Raiwind Factory 3 KM, Raiwind Manga Road, Near Bashir Chowk, Industrial Area, Raiwind-Lahore, Pakistan.",
+            "Phone: 042-35398061-70 © 2026 Tapal Tea ."
+          ]
+        }
+      ]
+    }
+  ]
+}

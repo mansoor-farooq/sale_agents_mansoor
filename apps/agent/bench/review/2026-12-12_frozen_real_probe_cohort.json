@@ -1,0 +1,72 @@
+{
+  "run_metrics": {
+    "paid_provider_calls": 0,
+    "gemini_calls": 0,
+    "gemini_daily_cap": 0,
+    "source_errors": 4,
+    "http_429s": 0,
+    "robots_denied": 1,
+    "blocked_count": 0
+  },
+  "companies": [
+    {
+      "company_name": "Eatara",
+      "source": "LAYER_L_WIKIDATA",
+      "source_url": "https://www.wikidata.org/entity/Q142384102",
+      "resolved_domain": "eatara.pk",
+      "resolver_status": "PASS",
+      "domain_status": "UNKNOWN",
+      "contacts": [
+        {"field": "email", "value": "support@eatara.pk", "source_urls": ["https://www.eatara.pk/", "https://www.eatara.pk/contact"], "excerpt": "support@eatara.pk", "observed_at": "2026-12-12T12:14:30.486744+00:00"},
+        {"field": "phone", "value": "+923321993333", "source_urls": ["https://www.eatara.pk/", "https://www.eatara.pk/contact"], "excerpt": "+923321993333", "observed_at": "2026-12-12T12:14:30.486744+00:00"}
+      ]
+    },
+    {
+      "company_name": "Cherish Foods",
+      "source": "LAYER_L_WIKIDATA",
+      "source_url": "https://www.wikidata.org/entity/Q142199607",
+      "resolved_domain": "cherishfoods.pk",
+      "resolver_status": "PASS",
+      "domain_status": "UNKNOWN",
+      "contacts": [
+        {"field": "email", "value": "info@cherishfoods.pk", "source_urls": ["https://www.cherishfoods.pk/", "https://www.cherishfoods.pk/contact-cherish-foods", "https://www.cherishfoods.pk/about-cherish-foods"], "excerpt": "href=\"mailto:info@cherishfoods.pk\"", "observed_at": "2026-12-12T12:14:35.239645+00:00"},
+        {"field": "phone", "value": "+92-3014627978", "source_urls": ["https://www.cherishfoods.pk/", "https://www.cherishfoods.pk/contact-cherish-foods", "https://www.cherishfoods.pk/about-cherish-foods"], "excerpt": "href=\"tel:+92-3014627978\"", "observed_at": "2026-12-12T12:14:35.239645+00:00"},
+        {"field": "phone", "value": "+92-3716502018", "source_urls": ["https://www.cherishfoods.pk/", "https://www.cherishfoods.pk/contact-cherish-foods", "https://www.cherishfoods.pk/about-cherish-foods"], "excerpt": "+92-3716502018", "observed_at": "2026-12-12T12:14:35.239645+00:00"}
+      ]
+    },
+    {
+      "company_name": "Millac Foods",
+      "source": "LAYER_L_WIKIDATA",
+      "source_url": "https://www.wikidata.org/entity/Q116186298",
+      "resolved_domain": "millacfoods.com",
+      "resolver_status": "PASS",
+      "domain_status": "UNKNOWN",
+      "contacts": [
+        {"field": "phone", "value": "111645522", "source_urls": ["https://millacfoods.com/", "https://millacfoods.com/about-us/"], "excerpt": "href=\"tel:111645522\"", "observed_at": "2026-12-12T12:14:42.486953+00:00"},
+        {"field": "email", "value": "consumercare@millacfoods.com", "source_urls": ["https://millacfoods.com/", "https://millacfoods.com/about-us/"], "excerpt": "href=\"mailto:consumercare@millacfoods.com\"", "observed_at": "2026-12-12T12:14:42.486953+00:00"},
+        {"field": "person", "value": "Sajjad Hussain", "source_urls": ["https://millacfoods.com/about-us/"], "excerpt": "Sajjad Hussain Mr. Sajjad is serving House of Millac since 1995. Being a professional Sportsman, he has also derived the Bulk Sales of Millac Foods to its optimum level and proven to be the best in his field. Currently, he is serving as General Manager Bulk Sales.", "observed_at": "2026-12-12T12:14:51.614527+00:00", "job_title": "General Manager"}
+      ]
+    },
+    {
+      "company_name": "SadaPure",
+      "source": "LAYER_L_WIKIDATA",
+      "source_url": "https://www.wikidata.org/entity/Q141615739",
+      "resolved_domain": "sadapure.com",
+      "resolver_status": "PASS",
+      "domain_status": "UNKNOWN",
+      "contacts": [
+        {"field": "phone", "value": "+923084672336", "source_urls": ["https://sadapure.com/", "https://sadapure.com/contact-us", "https://sadapure.com/about-us"], "excerpt": "href=\"tel:+923084672336\"", "observed_at": "2026-12-12T12:14:59.359437+00:00"},
+        {"field": "email", "value": "contact@sadapure.com", "source_urls": ["https://sadapure.com/", "https://sadapure.com/contact-us", "https://sadapure.com/about-us"], "excerpt": "href=\"mailto:contact@sadapure.com\"", "observed_at": "2026-12-12T12:14:59.359437+00:00"}
+      ]
+    },
+    {
+      "company_name": "Unilever Pakistan",
+      "source": "LAYER_L_WIKIDATA",
+      "source_url": "https://www.wikidata.org/entity/Q7885211",
+      "resolved_domain": "unilever.pk",
+      "resolver_status": "UNKNOWN",
+      "domain_status": "UNKNOWN",
+      "contacts": []
+    }
+  ]
+}

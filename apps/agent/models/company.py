@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 class FacebookBusinessData(BaseModel):
@@ -67,6 +67,7 @@ class RawCompany(BaseModel):
     linkedin_url: str | None = None
     facebook_url: str | None = None
     instagram_url: str | None = None
+    tiktok_url: str | None = None
     primary_source: str = "LAYER_E_SEARCH"
     source_url: str
     source_urls: list[str] = Field(default_factory=list)
@@ -86,6 +87,8 @@ class IdentityResult(BaseModel):
 
 
 class EnrichedCompany(RawCompany):
+    _transient_source_documents: list[Any] = PrivateAttr(default_factory=list)
+
     has_website: bool = False
     company_size: str | None = None
     estimated_employees: int | None = None
@@ -98,6 +101,7 @@ class EnrichedCompany(RawCompany):
     youtube_url: str | None = None
     has_facebook_business: bool = False
     has_instagram_business: bool = False
+    has_tiktok_business: bool = False
     has_whatsapp_business: bool = False
     existing_erp: str | None = None
     existing_pos: str | None = None

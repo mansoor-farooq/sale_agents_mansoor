@@ -191,6 +191,23 @@ class ServiceOpportunityAgent(BaseAgent):
         if code == "ORDER_BOOKING" and (company.get("has_field_sales_team") or company.get("has_distributor_network")):
             profile_hits.append("Field sales or distributor network observed")
 
+        if code == "ECOMMERCE" and not company.get("website_has_ecommerce"):
+            for social_key in ("facebook_data", "instagram_data"):
+                social = company.get(social_key) or {}
+                if isinstance(social, dict) and social.get("ordering_method") in ("MANUAL_DM_WHATSAPP", "MANUAL_PHONE_COD"):
+                    social_url = company.get("facebook_url") or company.get("instagram_url") or company.get("source_url")
+                    if social_url:
+                        matched_evs.append(
+                            {
+                                "service": code,
+                                "signal": f"Social ordering uses {social['ordering_method']} without online checkout",
+                                "signal_type": "SOCIAL_GAP_SIGNAL",
+                                "source_url": social_url,
+                                "raw_text": "",
+                            }
+                        )
+                        break
+
         gap_matrix = (company.get("raw_data") or {}).get("system_gap_matrix") or {}
         if isinstance(gap_matrix, dict) and gap_matrix.get("has_website") and gap_matrix.get("source_url"):
             missing = gap_matrix.get("missing_systems") or []

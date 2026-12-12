@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 from typing import Any
 
 from pydantic import ValidationError
@@ -10,7 +11,9 @@ from models.enums import AgentStage, EmailStatus, JobStatus, LeadCategory, LeadS
 from models.lead import ScoredLead, ScoringBreakdown, ServiceOpportunity
 from tools.db import DEFAULT_SCORING_CONFIG
 from tools.eligibility import IcpPolicy
-from tools.evidence_shadow import build_shadow_decision
+from tools.claims import SourceDocument, validate_evidence
+from tools.evidence_shadow import attach_gemini_validation, build_shadow_decision
+from tools.llm import LLMClient
 
 DIMENSION_KEYS = (
     "serviceRelevance",
@@ -22,6 +25,42 @@ DIMENSION_KEYS = (
     "dataConfidence",
     "freshness",
 )
+
+
+def _rehydrate_validator_sources(company: dict[str, Any]) -> list[SourceDocument]:
+    """Recover only source text that exactly matches a retained page-sample hash."""
+    raw = company.get("raw_data")
+    if not isinstance(raw, dict):
+        return []
+    sample = raw.get("website_text_sample")
+    records = raw.get("evidence_sources")
+    if not isinstance(sample, str) or not sample or not isinstance(records, list):
+        return []
+    sample_hash = hashlib.sha256(sample.encode()).hexdigest()
+    sources = []
+    for record in records:
+        if not isinstance(record, dict) or record.get("content_hash") != sample_hash:
+            continue
+        try:
+            sources.append(SourceDocument.model_validate({**record, "text": sample}))
+        except (ValidationError, TypeError, ValueError):
+            continue
+    return sources
+
+
+def _pending_validator_error(claims: Any, reason: str) -> dict[str, Any]:
+    decisions = []
+    if isinstance(claims, list):
+        for item in claims:
+            claim_id = item.get("id") if isinstance(item, dict) else getattr(item, "id", None)
+            decisions.append({
+                "claim_id": str(claim_id or "UNKNOWN"),
+                "verdict": "PENDING_VALIDATION",
+                "validation_status": "PENDING_VALIDATION",
+                "accepted": False,
+                "reason": reason,
+            })
+    return {"status": "ERROR", "reason": reason, "decisions": decisions}
 
 
 def resolve_8d_weights(raw_weights: dict[str, Any] | None) -> dict[str, float]:
@@ -190,6 +229,7 @@ class LeadScoringAgent(BaseAgent):
         opps_by_comp = dict(state.get("opportunities_by_company") or {})
         dm_by_comp = dict(state.get("decision_makers_by_company") or {})
         evs_by_comp = dict(state.get("evidences_by_company") or {})
+        transient_sources_by_company = dict(state.get("transient_source_documents_by_company") or {})
         scoring_cfg = state.get("scoring_config") or DEFAULT_SCORING_CONFIG
 
         icp_policy = None
@@ -199,6 +239,9 @@ class LeadScoringAgent(BaseAgent):
                 icp_policy = IcpPolicy.model_validate(raw_icp_policy)
             except (ValidationError, TypeError, ValueError):
                 icp_policy = None
+
+        raw_exclusion_entries = state.get("exclusion_entries")
+        exclusion_entries = raw_exclusion_entries if isinstance(raw_exclusion_entries, list) else []
 
         weights = resolve_8d_weights(scoring_cfg.get("weights"))
         thresholds = scoring_cfg.get("thresholds") or DEFAULT_SCORING_CONFIG["thresholds"]
@@ -231,6 +274,32 @@ class LeadScoringAgent(BaseAgent):
                 else LeadStatus.NEEDS_REVIEW
             )
 
+            evidence_shadow = build_shadow_decision(
+                comp, org_id=org_id, policy=icp_policy,
+                exclusion_entries=exclusion_entries,
+            )
+            raw_data = comp.get("raw_data") if isinstance(comp.get("raw_data"), dict) else {}
+            raw_claims = raw_data.get("evidence_claims")
+            raw_claims = raw_claims if isinstance(raw_claims, list) else []
+            transient_sources = transient_sources_by_company.get(key) or []
+            transient_sources = [source for source in transient_sources if isinstance(source, SourceDocument)]
+            validator_sources = transient_sources or _rehydrate_validator_sources(comp)
+            try:
+                gemini_validation = await validate_evidence(
+                    raw_claims,
+                    validator_sources,
+                    org_id=str(org_id),
+                    company_id=str(comp.get("id") or comp.get("_company_key") or
+                                    (comp.get("domain") or comp.get("normalized_name") or comp.get("name") or "").lower()),
+                    company_domain=str(comp.get("domain") or comp.get("website") or ""),
+                    llm=LLMClient(provider="gemini"),
+                )
+            except Exception:
+                # Validator infrastructure is audit-only; a failure must not
+                # block or revise the already-computed legacy lead decision.
+                gemini_validation = _pending_validator_error(raw_claims, "final_validator_stage_failed")
+            evidence_shadow = attach_gemini_validation(evidence_shadow, gemini_validation, raw_claims)
+
             lead = ScoredLead(
                 org_id=org_id,
                 company_id=comp.get("id") or key,
@@ -244,8 +313,7 @@ class LeadScoringAgent(BaseAgent):
                 scoring_breakdown=breakdown,
                 status=status,
                 metadata={"_company_key": key, "reviewReasons": review_reasons,
-                          "evidenceShadow": build_shadow_decision(
-                              comp, org_id=org_id, policy=icp_policy)},
+                          "evidenceShadow": evidence_shadow},
             )
             scored_leads.append(lead.model_dump(mode="json"))
 

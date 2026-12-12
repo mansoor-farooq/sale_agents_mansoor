@@ -1,0 +1,365 @@
+{
+  "variant": "real_company_fit_pilot",
+  "policy": {
+    "id": "confirmed-karachi-fmcg",
+    "version": 1,
+    "confirmed": true,
+    "cities": [
+      "Karachi"
+    ],
+    "industries": [
+      "FMCG",
+      "Food & Beverage",
+      "Consumer Goods",
+      "Beverages"
+    ],
+    "business_types": [
+      "Manufacturer",
+      "Distributor",
+      "Exporter"
+    ],
+    "target_services": [
+      "FBR_INVOICING",
+      "WMS",
+      "ORDER_BOOKING"
+    ],
+    "operational_terms": [
+      "manufacture",
+      "distribute",
+      "export",
+      "supply",
+      "beverage",
+      "food",
+      "factory",
+      "distribution",
+      "wholesale",
+      "supply chain"
+    ],
+    "min_employees": null,
+    "max_employees": null,
+    "named_person_required": null,
+    "target_roles": []
+  },
+  "run_metrics": {
+    "batch_seconds": 96.161,
+    "paid_provider_calls": 0,
+    "gemini_calls": 0
+  },
+  "companies": [
+    {
+      "company_name": "Fusion Beverages",
+      "website": "https://fusionbeverages.com.pk/",
+      "domain": "fusionbeverages.com.pk",
+      "website_access": null,
+      "pages_read": 1,
+      "verified_claims": 0,
+      "grounded_website_claims": 0,
+      "claim_issues": 0,
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "company_fit_status": "NEEDS_EVIDENCE",
+      "contact_extraction_allowed": false,
+      "rules": [
+        {
+          "rule_id": "E0",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Confirmed ICP"
+        },
+        {
+          "rule_id": "E1",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current operation evidence"
+        },
+        {
+          "rule_id": "E2",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Exclusions checked"
+        },
+        {
+          "rule_id": "E3",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.city evidence"
+        },
+        {
+          "rule_id": "E4",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.industry evidence"
+        },
+        {
+          "rule_id": "E4B",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.business_type evidence"
+        },
+        {
+          "rule_id": "E5",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Size is not required"
+        },
+        {
+          "rule_id": "E6",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Operational-fit evidence missing"
+        },
+        {
+          "rule_id": "E7",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Current role/contact or contact policy missing"
+        },
+        {
+          "rule_id": "E8",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Used claims are current and non-conflicting"
+        }
+      ]
+    },
+    {
+      "company_name": "National Foods",
+      "website": "https://www.nationalfoods.com/",
+      "domain": "www.nationalfoods.com",
+      "website_access": null,
+      "pages_read": 3,
+      "verified_claims": 0,
+      "grounded_website_claims": 0,
+      "claim_issues": 1,
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "company_fit_status": "NEEDS_EVIDENCE",
+      "contact_extraction_allowed": false,
+      "rules": [
+        {
+          "rule_id": "E0",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Confirmed ICP"
+        },
+        {
+          "rule_id": "E1",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current operation evidence"
+        },
+        {
+          "rule_id": "E2",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Exclusions checked"
+        },
+        {
+          "rule_id": "E3",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.city evidence"
+        },
+        {
+          "rule_id": "E4",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.industry evidence"
+        },
+        {
+          "rule_id": "E4B",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.business_type evidence"
+        },
+        {
+          "rule_id": "E5",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Size is not required"
+        },
+        {
+          "rule_id": "E6",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Operational-fit evidence missing"
+        },
+        {
+          "rule_id": "E7",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Current role/contact or contact policy missing"
+        },
+        {
+          "rule_id": "E8",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Used claims are current and non-conflicting"
+        }
+      ]
+    },
+    {
+      "company_name": "Shan Foods",
+      "website": "https://www.shanfoods.com/",
+      "domain": "www.shanfoods.com",
+      "website_access": null,
+      "pages_read": 12,
+      "verified_claims": 12,
+      "grounded_website_claims": 0,
+      "claim_issues": 12,
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "company_fit_status": "NEEDS_EVIDENCE",
+      "contact_extraction_allowed": false,
+      "rules": [
+        {
+          "rule_id": "E0",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Confirmed ICP"
+        },
+        {
+          "rule_id": "E1",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current operation evidence"
+        },
+        {
+          "rule_id": "E2",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Exclusions checked"
+        },
+        {
+          "rule_id": "E3",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.city evidence"
+        },
+        {
+          "rule_id": "E4",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.industry evidence"
+        },
+        {
+          "rule_id": "E4B",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.business_type evidence"
+        },
+        {
+          "rule_id": "E5",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Size is not required"
+        },
+        {
+          "rule_id": "E6",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Operational-fit evidence missing"
+        },
+        {
+          "rule_id": "E7",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Current role/contact or contact policy missing"
+        },
+        {
+          "rule_id": "E8",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Used claims are current and non-conflicting"
+        }
+      ]
+    },
+    {
+      "company_name": "Tapal Tea",
+      "website": "https://www.tapaltea.com/",
+      "domain": "www.tapaltea.com",
+      "website_access": null,
+      "pages_read": 14,
+      "verified_claims": 42,
+      "grounded_website_claims": 2,
+      "claim_issues": 44,
+      "eligibility_outcome": "NEEDS_EVIDENCE",
+      "company_fit_status": "NEEDS_EVIDENCE",
+      "contact_extraction_allowed": false,
+      "rules": [
+        {
+          "rule_id": "E0",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Confirmed ICP"
+        },
+        {
+          "rule_id": "E1",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current operation evidence"
+        },
+        {
+          "rule_id": "E2",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Exclusions checked"
+        },
+        {
+          "rule_id": "E3",
+          "result": "PASS",
+          "claim_ids": [
+            "0764285a61bfe9470f06cee08845f27663fecf48a0698cc027ef2b9b1a640831",
+            "f65768382d193d8b79e1a9728430b002a32ee3bcf008521cfe2319b059f4dd55",
+            "77e40d57ac7f6fbf8e9dc23dd918509cf3651d54a3329fec60dfde76a9d577e0",
+            "457da46e5d4929c13abfa824a4d9afdf78804fe326081737bffffc20271e3b9b",
+            "700a205bfa1b687e493cef3452a2cb5c47f50db1111d6bce28345743f80942a6",
+            "c2128b5d5cbfc6f742f013531dc1d82ac2594695bcfd87fe6b06de9ebe9bbd38",
+            "266e811a27b5507b4488526ad9ac84776e9213b7d0910ec34a727ff4bcc004ca",
+            "0ffad74bc7af9890521323ca8c62fb088d989c2670ea17a0b90c93170276f2ee",
+            "24686061de08ca1425c106a1f2b522ff1204e06fbf51620db163eacb34f15515",
+            "26d82b301c3312860a9ed717f3eca64ee2b511101ab7ffd55e8f93f6422bf472",
+            "9d16a06b1abdf5f801a0dbf69990e715fe91ca07e9b1be6359f305bae5a3d590",
+            "b20ac7ae34cd32c19b01dec71c3d5d3d12bc5c649a49cfbf60551adcb7bd2cc9",
+            "45cf57153d54ff200f47bfc00368d7e2bfbfdbfcd036662cbf3becfda238bfd8",
+            "02f4faab329b5440a82ea70c11b217af3a9dae055e6918b2131380575d032d28"
+          ],
+          "reason": "Matches ICP"
+        },
+        {
+          "rule_id": "E4",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.industry evidence"
+        },
+        {
+          "rule_id": "E4B",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Missing current company.business_type evidence"
+        },
+        {
+          "rule_id": "E5",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Size is not required"
+        },
+        {
+          "rule_id": "E6",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Operational-fit evidence missing"
+        },
+        {
+          "rule_id": "E7",
+          "result": "UNKNOWN",
+          "claim_ids": [],
+          "reason": "Current role/contact or contact policy missing"
+        },
+        {
+          "rule_id": "E8",
+          "result": "PASS",
+          "claim_ids": [],
+          "reason": "Used claims are current and non-conflicting"
+        }
+      ]
+    }
+  ]
+}

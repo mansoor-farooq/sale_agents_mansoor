@@ -10,7 +10,7 @@ import structlog
 
 from agents.a1_discovery import DiscoveryAgent
 from agents.a2_identity import IdentityResolutionAgent
-from agents.a3_research import CompanyResearchAgent
+from agents.a3_research import CompanyContactResearchAgent, CompanyResearchAgent, confirmed_icp_policy
 from agents.a4_opportunity import ServiceOpportunityAgent
 from agents.a5_dm_finder import DecisionMakerFinderAgent
 from agents.a6_enrichment import ContactEnrichmentAgent
@@ -22,6 +22,8 @@ from config import settings
 from models.enums import AgentStage, JobStatus, LeadCategory
 from orchestrator.state import AgentState
 from tools.db import DatabaseClient, DatabaseError
+from tools.eligibility import EligibilityDecision, evaluate_company_fit
+from tools.evidence_shadow import build_shadow_decision
 from tools.offer_sync import sync_offers_from_website
 from tools.run_context import merge_ledgers, run_scope
 from tools.run_outcome import RunOutcome, decide_run_outcome
@@ -238,8 +240,89 @@ async def opportunity_node(state: AgentState) -> dict[str, Any]:
     return await _run_agent_node(ServiceOpportunityAgent(), state)
 
 
+class CompanyFitGateAgent(BaseAgent):
+    """Gate confirmed campaign contact work on company-only observed eligibility facts."""
+
+    name = "company_fit_gate"
+    stage = AgentStage.RESEARCH
+
+    async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:
+        companies = list(state.get("enriched_companies") or [])
+        stage_results = dict(state.get("stage_results") or {})
+        policy = confirmed_icp_policy(state)
+        fit_by_company: dict[str, dict[str, Any]] = {}
+        eligible_keys: list[str] = []
+        updated_companies: list[dict[str, Any]] = []
+
+        for company in companies:
+            key = company.get("_company_key") or (company.get("domain") or company.get("name", "")).lower()
+            if policy is None:
+                result = {
+                    "status": "LEGACY_UNGATED",
+                    "contact_extraction_allowed": True,
+                    "suppressed": False,
+                    "rules": [],
+                }
+                eligible_keys.append(key)
+            else:
+                shadow = build_shadow_decision(
+                    company,
+                    org_id=str(state.get("org_id") or ""),
+                    policy=policy,
+                    exclusion_entries=state.get("exclusion_entries") or [],
+                )
+                decision = EligibilityDecision.model_validate(shadow["decision"])
+                result = evaluate_company_fit(decision)
+                result["icp_id"] = policy.id
+                result["icp_version"] = policy.version
+                if result["contact_extraction_allowed"]:
+                    eligible_keys.append(key)
+            fit_by_company[key] = result
+            enriched_company = dict(company)
+            if policy is not None:
+                raw_data = dict(enriched_company.get("raw_data") or {})
+                raw_data["company_fit_gate"] = result
+                enriched_company["raw_data"] = raw_data
+            updated_companies.append(enriched_company)
+
+        passed = sum(item["status"] == "PASS" for item in fit_by_company.values())
+        needs_evidence = sum(item["status"] == "NEEDS_EVIDENCE" for item in fit_by_company.values())
+        rejected = sum(item["status"] == "REJECTED" for item in fit_by_company.values())
+        legacy = policy is None
+        stage_results[self.name] = {
+            "stage": self.stage.value,
+            "status": "SKIPPED_UNCONFIRMED_POLICY" if legacy else "COMPLETED",
+            "policy_confirmed": not legacy,
+            "companies_checked": 0 if legacy else len(companies),
+            "company_fit_pass": passed,
+            "needs_evidence": needs_evidence,
+            "rejected": rejected,
+            "contact_eligible": len(eligible_keys),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        return {
+            "current_stage": self.stage.value,
+            "enriched_companies": updated_companies,
+            "company_fit_by_company": fit_by_company,
+            "contact_eligible_company_keys": eligible_keys,
+            "company_fit_enforced": not legacy,
+            "stage_results": stage_results,
+            "errors": list(state.get("errors") or []),
+        }
+
+
 async def dm_finder_node(state: AgentState) -> dict[str, Any]:
-    return await _run_agent_node(DecisionMakerFinderAgent(), state)
+    if not state.get("company_fit_enforced"):
+        return await _run_agent_node(DecisionMakerFinderAgent(), state)
+    eligible = set(state.get("contact_eligible_company_keys") or [])
+    filtered = [
+        company for company in (state.get("enriched_companies") or [])
+        if (company.get("_company_key") or (company.get("domain") or company.get("name", "")).lower()) in eligible
+    ]
+    config = dict(state.get("config") or {})
+    config.update({"free_only": True, "enable_active_dm_search": False})
+    scoped_state = {**state, "enriched_companies": filtered, "config": config}
+    return await _run_agent_node(DecisionMakerFinderAgent(), scoped_state)
 
 
 async def enrichment_node(state: AgentState) -> dict[str, Any]:
@@ -247,11 +330,24 @@ async def enrichment_node(state: AgentState) -> dict[str, Any]:
 
 
 async def verification_node(state: AgentState) -> dict[str, Any]:
-    return await _run_agent_node(VerificationAgent(), state)
+    if not state.get("company_fit_enforced"):
+        return await _run_agent_node(VerificationAgent(), state)
+    config = {**(state.get("config") or {}), "free_only": True}
+    return await _run_agent_node(VerificationAgent(), {**state, "config": config})
+
+
+async def contact_fit_gate_node(state: AgentState) -> dict[str, Any]:
+    return await _run_agent_node(CompanyFitGateAgent(), state)
+
+
+async def contact_research_node(state: AgentState) -> dict[str, Any]:
+    return await _run_agent_node(CompanyContactResearchAgent(), state)
 
 
 async def scoring_node(state: AgentState) -> dict[str, Any]:
-    return await _run_agent_node(LeadScoringAgent(), state)
+    result = await _run_agent_node(LeadScoringAgent(), state)
+    result["transient_source_documents_by_company"] = {}
+    return result
 
 
 async def sales_intel_node(state: AgentState) -> dict[str, Any]:
@@ -419,6 +515,7 @@ async def handle_failure_node(state: AgentState) -> dict[str, Any]:
             "status": state.get("status") or "PAUSED",
             "stage_results": dict(state.get("stage_results") or {}),
             "errors": list(state.get("errors") or []),
+            "transient_source_documents_by_company": {},
             "should_fail": False,
         }
     db = DatabaseClient()
@@ -505,6 +602,7 @@ async def handle_failure_node(state: AgentState) -> dict[str, Any]:
         "status": final_status,
         "stage_results": stage_results,
         "errors": errors,
+        "transient_source_documents_by_company": {},
         "should_fail": True,
         "failed_review_required": True,
     }

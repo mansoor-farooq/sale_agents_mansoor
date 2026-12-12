@@ -4,7 +4,7 @@ from typing import Any
 
 from models.company import EnrichedCompany, RawCompany
 from models.evidence import BusinessSignal
-from sources.base import BaseSource
+from sources.base import BaseSource, append_run_provenance, attach_provenance, build_provenance_record
 
 SECP_SEARCH_URL = "https://eservices.secp.gov.pk/eServices/NameSearch"
 
@@ -27,11 +27,33 @@ class SECPRegistrySource(BaseSource):
         return None
 
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
+        append_run_provenance(
+            query_params,
+            build_provenance_record(
+                source=self.code,
+                status="INDICATOR_ONLY",
+                source_url=SECP_SEARCH_URL,
+                source_record_date=None,
+                license_note="No live SECP record lookup was performed; this source remains indicator-only.",
+                parser_version="secp-indicator-only-v1",
+            ),
+        )
         return []
 
     async def enrich(self, company: EnrichedCompany) -> tuple[EnrichedCompany, list[BusinessSignal]]:
         res = await self.validate_company(company.name, company.secp_id)
         if not res:
+            attach_provenance(
+                company.raw_data,
+                build_provenance_record(
+                    source=self.code,
+                    status="INDICATOR_ONLY",
+                    source_url=SECP_SEARCH_URL,
+                    source_record_date=None,
+                    license_note="No live SECP record lookup was performed; this source remains indicator-only.",
+                    parser_version="secp-indicator-only-v1",
+                ),
+            )
             return company, []
 
         if res.get("secp_id") and not company.secp_id:

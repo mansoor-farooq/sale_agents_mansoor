@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle, Globe, UserPlus } from 'lucide-react';
+import { ArrowLeft, CheckCircle, Globe, RefreshCw, UserPlus } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
-import { useLead, useUpdateLeadStatus } from '@/hooks/useLeads';
+import { useLead, useLeadEnrichmentStatus, useUpdateLeadStatus } from '@/hooks/useLeads';
 import { LeadScoreGauge } from '@/components/leads/LeadScoreGauge';
 import { DecisionMakerCard } from '@/components/leads/DecisionMakerCard';
 import { EvidenceCard } from '@/components/leads/EvidenceCard';
@@ -59,6 +59,9 @@ export default function LeadDetailPage() {
 
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const leadQuery = useLead(leadId);
+  const canEnrich = user?.role === 'SUPER_ADMIN' || user?.role === 'SALES_MANAGER' ||
+    (user?.role === 'SALES_REP' && leadQuery.data?.assignedToId === user.id);
+  const enrichmentStatusQuery = useLeadEnrichmentStatus(leadId, canEnrich);
   const explanationQuery = useQuery({
     queryKey: ['lead', leadId, 'explanation'],
     queryFn: () => api.getLeadExplanation(leadId),
@@ -80,6 +83,18 @@ export default function LeadDetailPage() {
   });
 
   const statusMutation = useUpdateLeadStatus();
+  const enrichMutation = useMutation({
+    mutationFn: () => api.startLeadEnrichment(leadId),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['lead', leadId, 'enrichment-status'] }),
+  });
+  const completedEnrichmentTask = ['COMPLETED', 'PARTIAL'].includes(enrichmentStatusQuery.data?.status ?? '')
+    ? enrichmentStatusQuery.data?.taskId
+    : undefined;
+  useEffect(() => {
+    if (completedEnrichmentTask) {
+      void qc.invalidateQueries({ queryKey: ['lead', leadId] });
+    }
+  }, [completedEnrichmentTask, leadId, qc]);
 
   const approveMutation = useMutation({
     mutationFn: () => api.approveLead(leadId),
@@ -171,6 +186,27 @@ export default function LeadDetailPage() {
               size="lg"
             />
 
+            {canEnrich && <div className="space-y-1 text-right">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={enrichMutation.isPending || enrichmentStatusQuery.data?.status === 'QUEUED' || enrichmentStatusQuery.data?.status === 'RUNNING'}
+                onClick={() => enrichMutation.mutate()}
+              >
+                <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${enrichmentStatusQuery.data?.status === 'RUNNING' ? 'animate-spin' : ''}`} />
+                {enrichmentStatusQuery.data?.status === 'QUEUED' || enrichmentStatusQuery.data?.status === 'RUNNING' ? 'Enriching…' : 'Refresh / Enrich'}
+              </Button>
+              {(enrichmentStatusQuery.data?.status === 'COMPLETED' || enrichmentStatusQuery.data?.status === 'PARTIAL') && (
+                <p className="text-[11px] text-muted-foreground">
+                  {enrichmentStatusQuery.data.emailsFound ?? 0} public email(s), {enrichmentStatusQuery.data.decisionMakersFound ?? 0} decision maker(s); free-only.
+                  {enrichmentStatusQuery.data.status === 'PARTIAL' ? ` ${enrichmentStatusQuery.data.crawlNotReadCount ?? 0} page(s) could not be read.` : ''}
+                </p>
+              )}
+              {(enrichMutation.isError || enrichmentStatusQuery.data?.status === 'FAILED' || enrichmentStatusQuery.isError) && (
+                <p role="alert" className="text-[11px] text-destructive">Enrichment failed. Retry when ready.</p>
+              )}
+            </div>}
+
             <div className="flex flex-wrap items-center gap-2">
               <select
                 disabled={!canEditStatus}
@@ -206,7 +242,12 @@ export default function LeadDetailPage() {
                   >
                     <option value="">Assign rep...</option>
                     {(usersQuery.data?.items ?? [])
-                      .filter((u) => u.role === 'SALES_REP' || u.role === 'SALES_MANAGER')
+                      .filter(
+                        (u) =>
+                          u.isActive !== false &&
+                          (!user?.orgId || u.orgId === user.orgId) &&
+                          (u.role === 'SALES_REP' || u.role === 'SALES_MANAGER'),
+                      )
                       .map((u) => (
                         <option key={u.id} value={u.id}>
                           {u.name}
@@ -270,8 +311,14 @@ export default function LeadDetailPage() {
               <p><span className="text-muted-foreground">Type:</span> {c.businessType || 'N/A'}</p>
               <p><span className="text-muted-foreground">Location:</span> {[c.area, c.city, c.province, c.country].filter(Boolean).join(', ')}</p>
               <p><span className="text-muted-foreground">Address:</span> {c.fullAddress || 'NOT FOUND'}</p>
-              <p><span className="text-muted-foreground">Main Phone:</span> {c.mainPhone || 'NOT FOUND'}</p>
-              <p><span className="text-muted-foreground">Main Email:</span> {c.mainEmail || 'NOT FOUND'}</p>
+              <p>
+                <span className="text-muted-foreground">Main Phone:</span> {c.mainPhone || 'NOT FOUND'}
+                {enrichmentStatusQuery.data?.phoneSourceUrl && <> · <a className="text-primary underline" href={enrichmentStatusQuery.data.phoneSourceUrl} target="_blank" rel="noreferrer">source</a></>}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Main Email:</span> {c.mainEmail || 'NOT FOUND'}
+                {enrichmentStatusQuery.data?.emailSourceUrl && <> · <a className="text-primary underline" href={enrichmentStatusQuery.data.emailSourceUrl} target="_blank" rel="noreferrer">source</a></>}
+              </p>
               <p><span className="text-muted-foreground">NTN / FBR:</span> {c.ntn || 'N/A'} ({c.fbr_status || 'Unchecked'})</p>
               <p><span className="text-muted-foreground">Existing Tech:</span> {[c.existingERP, c.existingPOS, c.existingEcommerce].filter(Boolean).join(', ') || 'None detected'}</p>
             </CardContent>

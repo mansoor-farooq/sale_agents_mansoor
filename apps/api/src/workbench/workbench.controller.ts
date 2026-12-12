@@ -17,6 +17,7 @@ import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import {
   CreateDealDto,
+  ConvertCompletedTaskToDealDto,
   CreateSalesTaskDto,
   CreateSuppressionDto,
   UpdateDealDto,
@@ -61,6 +62,17 @@ export class WorkbenchController {
     @Req() req: Request,
   ) {
     return this.workbenchService.updateTask(user, id, dto, this.extractMeta(req));
+  }
+
+  @Post('tasks/:id/convert-to-deal')
+  @RequireModule('workbench', 'pipeline')
+  convertCompletedTaskToDeal(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ConvertCompletedTaskToDealDto,
+    @Req() req: Request,
+  ) {
+    return this.workbenchService.convertCompletedTaskToDeal(user, id, dto, this.extractMeta(req));
   }
 
   @Post('deals')

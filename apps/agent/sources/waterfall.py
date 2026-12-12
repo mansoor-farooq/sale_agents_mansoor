@@ -20,6 +20,8 @@ from sources.layer_g_website import WebsiteAnalyzerSource
 from sources.layer_h_jobs import JobSignalsSource
 from sources.layer_i_b2b import B2BProviderSource
 from sources.layer_j_osm import OSMOverpassSource
+from sources.layer_k_places import GooglePlacesSource
+from sources.layer_l_wikidata import WikidataCandidateSource
 from tools.cache_manager import CacheManager
 from tools.rate_limiter import RateLimiter
 from tools.source_guard import (
@@ -31,6 +33,7 @@ from tools.source_guard import (
 )
 from tools.scraper import parse_retry_after_seconds
 from tools.query_builder import country_search_code
+from tools.provider_policy import guard as provider_policy_guard
 from tools.run_context import record_call, status_from_exception
 
 logger = structlog.get_logger()
@@ -57,6 +60,8 @@ class SourceWaterfall:
         self.layer_h = JobSignalsSource(search_source=self.layer_e, cache=self.cache, rate_limiter=self.rate_limiter)
         self.layer_i = B2BProviderSource(cache=self.cache, rate_limiter=self.rate_limiter)
         self.layer_j = OSMOverpassSource(cache=self.cache, rate_limiter=self.rate_limiter)
+        self.layer_k = GooglePlacesSource(cache=self.cache, rate_limiter=self.rate_limiter)
+        self.layer_l = WikidataCandidateSource(cache=self.cache, rate_limiter=self.rate_limiter)
 
     def layers_for_discovery_mode(self, mode: DiscoveryMode | str) -> list[BaseSource]:
         mode_val = mode.value if isinstance(mode, DiscoveryMode) else str(mode)
@@ -103,16 +108,42 @@ class SourceWaterfall:
                 if candidate.code not in seen_source_codes:
                     seen_source_codes.add(candidate.code)
                     sources.append(candidate)
-        if (query_params.get("enable_osm") or query_params.get("enableOsm") or any(
-            str((cfg or {}).get("code") or "") == self.layer_j.code and (cfg or {}).get("enabled", True)
+        osm_flag_provided = "enable_osm" in query_params or "enableOsm" in query_params
+        osm_requested = query_params.get("enable_osm") is True or query_params.get("enableOsm") is True
+        osm_tenant_enabled = any(
+            str((cfg or {}).get("code") or "") == self.layer_j.code and (cfg or {}).get("isActive", (cfg or {}).get("enabled", True))
             for cfg in (source_configs or [])
-        )) and self.layer_j.code not in seen_source_codes:
+        )
+        if (osm_requested or (not osm_flag_provided and osm_tenant_enabled)) and self.layer_j.code not in seen_source_codes:
             seen_source_codes.add(self.layer_j.code)
             sources.insert(0, self.layer_j)
+        google_places_requested = query_params.get("enable_google_places") is True or query_params.get("enableGooglePlaces") is True or any(
+            str((cfg or {}).get("code") or "") == self.layer_k.code and (cfg or {}).get("enabled", True)
+            for cfg in (source_configs or [])
+        )
+        if google_places_requested:
+            provider_policy_guard("google_places", "discovery")
+        wikidata_flag_provided = "enable_wikidata" in query_params or "enableWikidata" in query_params
+        wikidata_requested = query_params.get("enable_wikidata") is True or query_params.get("enableWikidata") is True
+        wikidata_tenant_enabled = any(
+            str((cfg or {}).get("code") or "") == self.layer_l.code and (cfg or {}).get("isActive", (cfg or {}).get("enabled", True))
+            for cfg in (source_configs or [])
+        )
+        if (wikidata_requested or (not wikidata_flag_provided and wikidata_tenant_enabled)) and self.layer_l.code not in seen_source_codes:
+            seen_source_codes.add(self.layer_l.code)
+            sources.append(self.layer_l)
+
+        verified_free_public_codes = {self.layer_j.code, self.layer_l.code}
+        run_all_verified_free_public_sources = bool(query_params.get("verified_only")) and bool(
+            verified_free_public_codes.intersection(seen_source_codes)
+        )
 
         for source in sources:
             if len(discovered) >= limit:
-                break
+                if not run_all_verified_free_public_sources:
+                    break
+                if source.code not in verified_free_public_codes:
+                    continue
             if not is_pakistan and source.code in pakistan_only_discovery:
                 logger.info("waterfall_source_skipped", source=source.code, reason="country_not_supported")
                 continue
@@ -162,7 +193,28 @@ class SourceWaterfall:
                 })
                 logger.warning("waterfall_discovery_layer_failed", source=source.code, error=str(exc))
 
-        return discovered[:limit]
+        if not run_all_verified_free_public_sources:
+            return discovered[:limit]
+
+        # In verified-only campaigns, a source-backed official website is the
+        # highest-value discovery signal.  Rank it ahead of domainless OSM
+        # map records so a full OSM batch cannot starve Wikidata candidates.
+        ranked: list[RawCompany] = []
+        seen_keys: set[str] = set()
+        for company in sorted(
+            discovered,
+            key=lambda item: (
+                0 if (item.domain or item.website) else 1,
+                0 if item.primary_source == self.layer_l.code else 1,
+                -(item.source_reliability or 0.0),
+            ),
+        ):
+            key = (company.domain or company.normalized_name or company.name).casefold()
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            ranked.append(company)
+        return ranked[:limit]
 
     @staticmethod
     def _b2b_credit_gate_reason(
@@ -196,7 +248,12 @@ class SourceWaterfall:
         source_configs: list[dict[str, Any]] | None = None,
         include_job_signals: bool = False,
         icp_policy: Any = None,
+        company_fit_only: bool = False,
+        contact_only: bool = False,
+        allow_llm: bool = False,
     ) -> tuple[EnrichedCompany, list[BusinessSignal]]:
+        if company_fit_only and contact_only:
+            raise ValueError("company_fit_only and contact_only cannot both be enabled")
         enriched = (
             company
             if isinstance(company, EnrichedCompany)
@@ -208,15 +265,18 @@ class SourceWaterfall:
         is_pakistan = country_search_code(enriched.country) == "pk"
         pakistan_only_enrichment = {"LAYER_B_REGISTRIES", "LAYER_C_CHAMBERS", "LAYER_D_SECP"}
 
-        enrichment_layers: list[BaseSource] = [
-            self.layer_g,
-            self.layer_b,
-            self.layer_d,
-            self.layer_f,
-            self.layer_i,
-        ]
-        if include_job_signals:
-            enrichment_layers.insert(4, self.layer_h)
+        if company_fit_only or contact_only:
+            enrichment_layers: list[BaseSource] = [self.layer_g]
+        else:
+            enrichment_layers = [
+                self.layer_g,
+                self.layer_b,
+                self.layer_d,
+                self.layer_f,
+                self.layer_i,
+            ]
+            if include_job_signals:
+                enrichment_layers.insert(4, self.layer_h)
         for layer in enrichment_layers:
             if not is_pakistan and layer.code in pakistan_only_enrichment:
                 logger.info("waterfall_enrich_skipped", source=layer.code, reason="country_not_supported")
@@ -245,7 +305,13 @@ class SourceWaterfall:
 
             started = time.monotonic()
             try:
-                enriched, signals = await layer.enrich(enriched)
+                if layer is self.layer_g and (company_fit_only or contact_only):
+                    if allow_llm and company_fit_only:
+                        enriched, signals = await layer.enrich(enriched, contact_extraction=contact_only, allow_llm=True)
+                    else:
+                        enriched, signals = await layer.enrich(enriched, contact_extraction=contact_only)
+                else:
+                    enriched, signals = await layer.enrich(enriched)
                 all_signals.extend(signals)
                 await guard.report_event(
                     layer.code,

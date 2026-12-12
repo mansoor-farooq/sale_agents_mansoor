@@ -96,8 +96,12 @@ export default function LeadsPage() {
   };
 
   const leadsQuery = useLeads(queryParams);
-  const servicesQuery = useQuery({ queryKey: ['settings', 'services'], queryFn: api.getServicesSettings });
   const canManage = user?.role === 'PLATFORM_ADMIN' || user?.role === 'SUPER_ADMIN' || user?.role === 'SALES_MANAGER';
+  const servicesQuery = useQuery({
+    queryKey: ['settings', 'services'],
+    queryFn: api.getServicesSettings,
+    enabled: Boolean(canManage),
+  });
   const usersQuery = useQuery({ queryKey: ['users', 'assignable'], queryFn: () => api.getUsers(), enabled: Boolean(canManage) });
 
   const bulkApprove = useMutation({
@@ -187,7 +191,7 @@ export default function LeadsPage() {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_12px_40px_rgba(15,23,42,0.05)]">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
           <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs text-slate-400"><Search className="h-4 w-4" /><input aria-label="Search leads" value={filters.search} onChange={(event) => { setFilters({ ...filters, search: event.target.value }); setPage(1); }} placeholder="Search in leads..." className="w-full bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400" /></div>
-          {canManage && selectedIds.length > 0 && <><span className="text-xs font-bold text-slate-700">{selectedIds.length} selected</span><Button size="sm" onClick={() => bulkApprove.mutate(selectedIds)} disabled={bulkApprove.isPending} className="gap-1.5"><CheckCheck className="h-3.5 w-3.5" />Approve</Button><select aria-label="Assign selected leads" className="h-9 rounded-md border border-slate-200 bg-white px-2 text-xs" value={assignUserId} onChange={(event) => setAssignUserId(event.target.value)}><option value="">Assign owner...</option>{(usersQuery.data?.items ?? []).filter((u) => u.role === 'SALES_REP' || u.role === 'SALES_MANAGER').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select><Button size="sm" variant="outline" disabled={!assignUserId || bulkAssign.isPending} onClick={() => bulkAssign.mutate({ ids: selectedIds, userId: assignUserId })} className="gap-1.5"><UserPlus className="h-3.5 w-3.5" />Assign</Button></>}
+          {canManage && selectedIds.length > 0 && <><span className="text-xs font-bold text-slate-700">{selectedIds.length} selected</span><Button size="sm" onClick={() => bulkApprove.mutate(selectedIds)} disabled={bulkApprove.isPending} className="gap-1.5"><CheckCheck className="h-3.5 w-3.5" />Approve</Button><select aria-label="Assign selected leads" className="h-9 rounded-md border border-slate-200 bg-white px-2 text-xs" value={assignUserId} onChange={(event) => setAssignUserId(event.target.value)}><option value="">Assign owner...</option>{(usersQuery.data?.items ?? []).filter((u) => u.isActive !== false && (!user?.orgId || u.orgId === user.orgId) && (u.role === 'SALES_REP' || u.role === 'SALES_MANAGER')).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select><Button size="sm" variant="outline" disabled={!assignUserId || bulkAssign.isPending} onClick={() => bulkAssign.mutate({ ids: selectedIds, userId: assignUserId })} className="gap-1.5"><UserPlus className="h-3.5 w-3.5" />Assign</Button></>}
           <button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="More lead actions"><MoreHorizontal className="h-4 w-4" /></button>
         </div>
 

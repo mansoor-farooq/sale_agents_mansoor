@@ -68,4 +68,164 @@ describe('LeadsService Review Queue & Explanation', () => {
       expect.objectContaining({ action: 'LEAD_REVIEW_RESOLVED' }),
     );
   });
+
+  it('returns only structured domain reviews from the current tenant jobs', async () => {
+    const agentJobFindMany = jest.fn().mockImplementation(async (args: any) => {
+      expect(args.where.orgId).toBe('org-1');
+      expect(args.where.status.in).toEqual(expect.arrayContaining(['COMPLETED', 'FAILED']));
+      return [
+        {
+          id: 'job-org-1',
+          batch: { campaignId: 'campaign-1' },
+          stageResults: {
+            identity_resolve: {
+              domain_review_queue: [
+                {
+                  company_name: 'Example Foods',
+                  source: 'LAYER_L_WIKIDATA',
+                  source_url: 'https://www.wikidata.org/entity/Q12345',
+                  status: 'UNKNOWN',
+                  approval_status: 'PENDING_REVIEW',
+                  candidate_scores: [{ candidate_domain: 'example.test', score: 12 }],
+                  reasons: ['insufficient_first_party_evidence'],
+                },
+                { company_name: '', source: 'LAYER_L_WIKIDATA' },
+              ],
+            },
+          },
+        },
+      ];
+    });
+    const prisma: any = {
+      lead: { findMany: jest.fn().mockResolvedValue([]) },
+      company: { findMany: jest.fn().mockResolvedValue([]) },
+      agentJob: { findMany: agentJobFindMany },
+    };
+    const svc = new LeadsService(prisma, { log: jest.fn() } as any, {} as any);
+
+    const res = await svc.getReviewQueue(manager);
+
+    expect(res.domainReviews).toEqual([
+      expect.objectContaining({
+        jobId: 'job-org-1',
+        campaignId: 'campaign-1',
+        companyName: 'Example Foods',
+        status: 'UNKNOWN',
+        approvalStatus: 'PENDING_REVIEW',
+        sourceUrl: 'https://www.wikidata.org/entity/Q12345',
+        reasons: ['insufficient_first_party_evidence'],
+      }),
+    ]);
+  });
+
+  it('approves a queued domain with first-party and cross-reference evidence', async () => {
+    const companyUpdate = jest.fn().mockResolvedValue({
+      id: 'company-1',
+      name: 'Example Foods',
+      domain: 'example.test',
+      website: 'https://example.test/about',
+      hasWebsite: true,
+      sourcesLastChecked: { domainReview: { status: 'APPROVED' } },
+    });
+    const auditMock = { log: jest.fn().mockResolvedValue(undefined) };
+    const prisma: any = {
+      agentJob: {
+        findFirst: jest.fn().mockImplementation(async (args: any) => {
+          expect(args.where).toEqual({ id: 'job-org-1', orgId: 'org-1' });
+          return {
+            id: 'job-org-1',
+            stageResults: {
+              identity_resolve: {
+                domain_review_queue: [{
+                  company_name: 'Example Foods',
+                  source_url: 'https://www.wikidata.org/entity/Q12345',
+                  candidate_scores: [{ candidate_domain: 'example.test', score: 88 }],
+                }],
+              },
+            },
+          };
+        }),
+      },
+      company: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: 'company-1',
+          name: 'Example Foods',
+          sourcesLastChecked: { existingFact: 'preserved' },
+        }]),
+        update: companyUpdate,
+      },
+      lead: { count: jest.fn().mockResolvedValue(2) },
+    };
+    const svc = new LeadsService(prisma, auditMock as any, {} as any);
+
+    const result = await svc.approveDomainReview(manager, 'job-org-1', {
+      companyName: 'Example Foods',
+      sourceUrl: 'https://www.wikidata.org/entity/Q12345',
+      approvedDomain: 'example.test',
+      websiteUrl: 'https://www.example.test/about',
+      crossReferenceUrl: 'https://registry.example.org/example-foods',
+      note: 'Company site and registry cross-reference match',
+    });
+
+    expect(result).toEqual(expect.objectContaining({ existingLeadCount: 2, salesReady: true, requiresEnrichment: false }));
+    expect(companyUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'company-1' },
+      data: expect.objectContaining({ domain: 'example.test', hasWebsite: true }),
+    }));
+    expect(companyUpdate.mock.calls[0][0].data.sourcesLastChecked).toEqual(expect.objectContaining({
+      existingFact: 'preserved',
+      domainReview: expect.objectContaining({
+        status: 'APPROVED',
+        approvedDomain: 'example.test',
+        crossReferenceUrl: 'https://registry.example.org/example-foods',
+      }),
+    }));
+    expect(auditMock.log).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: 'org-1',
+      action: 'DOMAIN_REVIEW_APPROVED',
+      entityId: 'company-1',
+    }));
+  });
+
+  it('fails closed for tenant mismatch and non-candidate domains', async () => {
+    const jobFindFirst = jest.fn().mockResolvedValue(null);
+    const prisma: any = {
+      agentJob: { findFirst: jobFindFirst },
+      company: { findMany: jest.fn(), update: jest.fn() },
+      lead: { count: jest.fn() },
+    };
+    const svc = new LeadsService(prisma, { log: jest.fn() } as any, {} as any);
+
+    await expect(svc.approveDomainReview(manager, 'job-other-org', {
+      companyName: 'Example Foods',
+      sourceUrl: 'https://www.wikidata.org/entity/Q12345',
+      approvedDomain: 'example.test',
+      websiteUrl: 'https://example.test',
+      crossReferenceUrl: 'https://registry.example.org/example-foods',
+      note: 'Verified externally',
+    })).rejects.toThrow('Domain review job not found');
+    expect(jobFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'job-other-org', orgId: 'org-1' } }));
+
+    jobFindFirst.mockResolvedValue({
+      id: 'job-org-1',
+      stageResults: {
+        identity_resolve: {
+          domain_review_queue: [{
+            company_name: 'Example Foods',
+            source_url: 'https://www.wikidata.org/entity/Q12345',
+            candidate_scores: [{ candidate_domain: 'official.example.test' }],
+          }],
+        },
+      },
+    });
+    await expect(svc.approveDomainReview(manager, 'job-org-1', {
+      companyName: 'Example Foods',
+      sourceUrl: 'https://www.wikidata.org/entity/Q12345',
+      approvedDomain: 'imposter.test',
+      websiteUrl: 'https://imposter.test',
+      crossReferenceUrl: 'https://registry.example.org/example-foods',
+      note: 'This must not be accepted',
+    })).rejects.toThrow('not one of the source candidate domains');
+    expect(prisma.company.findMany).not.toHaveBeenCalled();
+  });
 });

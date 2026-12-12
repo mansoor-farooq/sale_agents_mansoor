@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-12",
+  "policy": "karachi-fmcg-v3",
+  "scope": "first_party_text_attribution_audit",
+  "audits": [
+    {
+      "company": "Millac Foods",
+      "urls": ["https://millacfoods.com/", "https://millacfoods.com/about-us/"],
+      "fit_status": "NEEDS_EVIDENCE",
+      "observed_excerpts": [
+        {"text": "Pakistan’s premium dairy family since 1967, Millac Foods has never compromised on its commitment towards providing its valued consumers with that extra special bit of care, responsibility and quality.", "use": "first-party company/industry context; no current operation verb"},
+        {"text": "1967 Horlicks, of England established Pakistan Milkfood Manufactures Ltd (PMML).", "use": "historical timeline; not current operation evidence"},
+        {"text": "Currently serving Millac Foods in the capacity of Chief Administrator at Production plant (Manga) Lahore.", "use": "current operating location is Lahore, not Karachi; role text does not establish Karachi company city"},
+        {"text": "We are an ISO 9001, ISO 14001, BUREAU VERITAS Halal CB 003, FSSC-22000, HACCP and FDA Certified Company.", "use": "company classification only; certification does not prove current manufacturing operation"}
+      ],
+      "rule_decision": {"E1": "UNKNOWN", "E3": "PASS/observed city evidence but no complete current fit", "E4": "UNKNOWN", "E6": "UNKNOWN"},
+      "reason_to_keep_unknown": "No exact current first-party sentence says Millac Foods manufactures/produces/distributes/exports in Karachi; historical Manufactures text and a Lahore plant are not substituted."
+    },
+    {
+      "company": "Cherish Foods",
+      "urls": ["https://www.cherishfoods.pk/", "https://www.cherishfoods.pk/about-cherish-foods"],
+      "fit_status": "REJECTED",
+      "observed_excerpts": [
+        {"text": "About Cherish Foods | Frozen Food Manufacturer Pakistan", "use": "first-party page title; supports food/manufacturer context"},
+        {"text": "We combine carefully selected ingredients, modern processing techniques, and strict quality standards to deliver products that are delicious, convenient, and consistently reliable.", "use": "first-party operation/industry context; no Karachi company-city claim"},
+        {"text": "We’ve been using Cherish Foods for our restaurant for over a year now... — Usman Tariq, Owner – Lahori Darbar Restaurant, Lahore", "use": "third-party testimonial; never a Cherish Foods city fact"},
+        {"text": "... — Sana Malik, Karachi", "use": "third-party testimonial location; never a Cherish Foods city fact"}
+      ],
+      "rule_decision": {"E1": "UNKNOWN", "E3": "FAIL", "E4": "PASS", "E6": "UNKNOWN"},
+      "reason_to_keep_rejected": "Industry and processing evidence exists, but no first-party Karachi company-city evidence was accepted; testimonial cities are correctly excluded."
+    }
+  ],
+  "paid_provider_calls": 0,
+  "gemini_calls": 0,
+  "db_writes": 0
+}

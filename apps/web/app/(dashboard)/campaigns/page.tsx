@@ -199,6 +199,8 @@ export default function CampaignsPage() {
   const [selectedServiceCodes, setSelectedServiceCodes] = useState<string[]>([]);
   const [companySize, setCompanySize] = useState('');
   const [selectedBusinessTypes, setSelectedBusinessTypes] = useState<string[]>([]);
+  const [enableOsm, setEnableOsm] = useState(false);
+  const [enableWikidata, setEnableWikidata] = useState(false);
   const [selectedIcpId, setSelectedIcpId] = useState<string | undefined>(undefined);
   const [saveAsTemplate, setSaveAsTemplate] = useState(true);
   const [maxCompanies, setMaxCompanies] = useState('50');
@@ -455,7 +457,13 @@ export default function CampaignsPage() {
           technologies: [],
           buyingSignals: STANDARD_SALES_BUYING_SIGNALS,
           maxCompanies: Number(maxCompanies) || 50,
-          sourceLayers: ['A', 'B', 'C', 'E', 'F', 'G'],
+          enableOsm,
+          enableWikidata,
+          sourceLayers: [
+            'A', 'B', 'C', 'E', 'F', 'G',
+            ...(enableOsm ? ['J'] : []),
+            ...(enableWikidata ? ['L'] : []),
+          ],
         },
       },
       {
@@ -740,6 +748,29 @@ export default function CampaignsPage() {
                   onChange={setSelectedBusinessTypes}
                 />
               </div>
+              <fieldset className="space-y-2 rounded-md border border-input p-3 md:col-span-2">
+                <legend className="px-1 text-sm font-medium">Free public discovery sources</legend>
+                <label className="flex items-start gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={enableOsm}
+                    onChange={(event) => setEnableOsm(event.target.checked)}
+                  />
+                  <span>
+                    <strong>OpenStreetMap</strong> — local business records with map/source links; ODbL attribution applies.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={enableWikidata}
+                    onChange={(event) => setEnableWikidata(event.target.checked)}
+                  />
+                  <span>
+                    <strong>Wikidata</strong> — structured company candidates and official website references under CC0.
+                  </span>
+                </label>
+              </fieldset>
               <div className="md:col-span-4 flex flex-wrap items-center gap-2 pt-1">
                 <Button type="submit" disabled={createMutation.isPending || servicesQuery.isLoading || selectedServices.length === 0 || selectedModes.length === 0}>
                   <Plus className="mr-1.5 h-4 w-4" /> Launch Campaign

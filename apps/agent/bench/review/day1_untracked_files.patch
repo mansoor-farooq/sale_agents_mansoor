@@ -1,0 +1,502 @@
+===== FILE: apps/agent/sources/layer_k_places.py =====
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from config import settings
+from models.company import EnrichedCompany, RawCompany
+from models.evidence import BusinessSignal
+from sources.base import BaseSource
+from tools.identity_matcher import extract_domain, normalize_name, normalize_phone
+from tools.lead_quality import is_sales_company_candidate
+from tools.run_context import ProviderStatus, current_org_id, record_call, status_from_exception
+from tools.provider_policy import guard
+
+PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
+_FIELD_MASK = (
+    "places.id,places.displayName,places.formattedAddress,"
+    "places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.types"
+)
+
+
+class GooglePlacesSource(BaseSource):
+    """Layer K: Google Places API (New) local business discovery."""
+
+    code = "LAYER_K_PLACES"
+    name = "Google Places Local Business Discovery"
+    layer = 5
+    reliability = 0.88
+
+    async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
+        api_key = settings.GOOGLE_PLACES_API_KEY.strip()
+        if not api_key:
+            record_call("google_places", "discovery", ProviderStatus.NOT_CONFIGURED)
+            return []
+        if not guard("google_places", "discovery"):
+            return []
+
+        country = str(query_params.get("country") or "Pakistan").strip()
+        cities = list(query_params.get("cities") or [])
+        if not cities and query_params.get("city"):
+            cities = [str(query_params["city"]).strip()]
+        if not cities:
+            cities = ["Karachi"] if country.lower() == "pakistan" else [country]
+
+        industry = str(query_params.get("industry") or "business").strip()
+        limit = int(query_params.get("limit") or 20)
+        sales_only = bool(query_params.get("sales_only", True))
+        rejected = query_params.setdefault("_rejected_candidates", [])
+
+        discovered: list[RawCompany] = []
+        seen: set[str] = set()
+
+        for city in cities:
+            if len(discovered) >= limit:
+                break
+            text_query = f"{industry} in {city}, {country}".strip(", ")
+            cache_key = f"{current_org_id()}:{text_query.lower()}:{limit}"
+            places = self.cache.get("places_discovery", cache_key)
+            if places is None:
+                await self.rate_limiter.acquire("google_places", 20)
+                try:
+                    async with httpx.AsyncClient(timeout=20.0) as client:
+                        if not guard("google_places", "discovery"):
+                            return []
+                        resp = await client.post(
+                            PLACES_TEXT_SEARCH_URL,
+                            headers={
+                                "X-Goog-Api-Key": api_key,
+                                "X-Goog-FieldMask": _FIELD_MASK,
+                                "Content-Type": "application/json",
+                            },
+                            json={"textQuery": text_query, "maxResultCount": min(20, limit)},
+                        )
+                        resp.raise_for_status()
+                        places = (resp.json() or {}).get("places") or []
+                except Exception as exc:
+                    record_call("google_places", "discovery", status_from_exception(exc))
+                    raise
+                self.cache.set("places_discovery", cache_key, places, ttl_seconds=86400 * 3)
+                record_call("google_places", "discovery", ProviderStatus.OK if places else ProviderStatus.EMPTY)
+
+            for place in places:
+                if len(discovered) >= limit:
+                    break
+                place_id = str(place.get("id") or "").strip()
+                name = str((place.get("displayName") or {}).get("text") or "").strip()
+                if not name or not place_id:
+                    continue
+                source_url = f"https://www.google.com/maps/place/?q=place_id:{place_id}"
+                website = str(place.get("websiteUri") or "").strip() or None
+                phone = normalize_phone(
+                    str(place.get("internationalPhoneNumber") or place.get("nationalPhoneNumber") or "")
+                )
+                domain = extract_domain(website)
+                dedupe_key = domain or f"{normalize_name(name)}:{city.lower()}"
+                if dedupe_key in seen:
+                    continue
+
+                types = [str(t) for t in (place.get("types") or []) if t]
+                candidate_dict = {
+                    "name": name,
+                    "website": website,
+                    "domain": domain,
+                    "source_url": source_url,
+                    "primary_source": self.code,
+                    "description": " ".join(types),
+                }
+                accepted, reason = is_sales_company_candidate(candidate_dict, sales_only=sales_only)
+                if not accepted:
+                    rejected.append({"name": name, "source_url": source_url, "reason": reason or "rejected"})
+                    continue
+
+                seen.add(dedupe_key)
+                discovered.append(
+                    RawCompany(
+                        name=name,
+                        normalized_name=normalize_name(name),
+                        domain=domain,
+                        website=website,
+                        industry=industry or (types[0] if types else None),
+                        city=city,
+                        country=country,
+                        main_phone=phone,
+                        full_address=str(place.get("formattedAddress") or "").strip() or None,
+                        primary_source=self.code,
+                        source_url=source_url,
+                        source_urls=[source_url],
+                        source_reliability=self.reliability,
+                        raw_data={"google_place_id": place_id, "google_place_types": types},
+                    )
+                )
+
+        return discovered[:limit]
+
+    async def enrich(self, company: EnrichedCompany) -> tuple[EnrichedCompany, list[BusinessSignal]]:
+        return company, []
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/tools/provider_policy.py =====
+
+"""Provider policy enforced immediately at each external-call boundary."""
+
+from __future__ import annotations
+
+from config import settings
+from tools.run_context import ProviderStatus, record_call
+
+KNOWN_PROVIDER_NAMES = frozenset(
+    {
+        "serper",
+        "tavily",
+        "brave",
+        "google_places",
+        "apollo",
+        "prospeo",
+        "cufinder",
+        "hunter",
+        "zerobounce",
+        "anthropic",
+        "openai",
+        "fallback_openai_compat",
+    }
+)
+
+
+def is_allowed(provider: str) -> bool:
+    normalized = provider.strip().lower()
+    if normalized not in KNOWN_PROVIDER_NAMES:
+        return False
+    allowlist = {str(name).strip().lower() for name in settings.PAID_PROVIDER_ALLOWLIST}
+    return normalized in allowlist
+
+
+def guard(provider: str, capability: str) -> bool:
+    """Return whether this call is allowed; denied calls remain visible in ledger."""
+    normalized = provider.strip().lower()
+    if normalized == "gemini":
+        record_call(
+            normalized,
+            capability,
+            ProviderStatus.BLOCKED,
+            "final_validator_only_and_daily_cap_zero",
+        )
+        return False
+
+    if is_allowed(normalized):
+        return True
+
+    record_call(
+        normalized,
+        capability,
+        ProviderStatus.BLOCKED,
+        "disabled_by_free_only_policy",
+    )
+    return False
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/tests/test_provider_policy.py =====
+
+from __future__ import annotations
+
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
+
+from config import settings
+from sources.layer_e_search import SearchEngineSource
+from sources.layer_i_b2b import B2BProviderSource
+from sources.layer_k_places import GooglePlacesSource
+from tools.email_verify import verify_email
+from tools.llm import LLMClient
+from tools.provider_policy import guard
+from tools.run_context import ProviderStatus, run_scope
+
+
+def _set_empty_allowlist(monkeypatch):
+    monkeypatch.setattr(settings, "PAID_PROVIDER_ALLOWLIST", set())
+
+
+def test_search_providers_are_blocked_before_cache_or_http(monkeypatch):
+    _set_empty_allowlist(monkeypatch)
+    for name in ("SERPER_API_KEY", "TAVILY_API_KEY", "BRAVE_SEARCH_API_KEY"):
+        monkeypatch.setattr(settings, name, "dummy-test-key")
+    monkeypatch.setattr(settings, "BRAVE_STORAGE_PERMITTED", True)
+    cache = MagicMock()
+    source = SearchEngineSource(cache=cache)
+    http = MagicMock()
+    monkeypatch.setattr("sources.layer_e_search.httpx.AsyncClient", http)
+
+    with run_scope("org-test") as calls:
+        assert asyncio.run(source.search("buyer company")) == []
+
+    http.assert_not_called()
+    cache.get.assert_not_called()
+    for provider in ("serper", "tavily", "brave"):
+        assert calls[provider]["lastFailure"] == ProviderStatus.BLOCKED.value
+        assert calls[provider]["lastFailureReason"] == "disabled_by_free_only_policy"
+
+
+def test_b2b_providers_are_blocked_before_cached_contacts_or_http(monkeypatch):
+    _set_empty_allowlist(monkeypatch)
+    for name in ("APOLLO_API_KEY", "PROSPEO_API_KEY", "CUFINDER_API_KEY", "HUNTER_API_KEY"):
+        monkeypatch.setattr(settings, name, "dummy-test-key")
+    cache = MagicMock()
+    cache.get.return_value = [{"provider": "apollo", "business_email": "test@example.org"}]
+    source = B2BProviderSource(cache=cache)
+    http = MagicMock()
+    monkeypatch.setattr("sources.layer_i_b2b.httpx.AsyncClient", http)
+
+    with run_scope("org-test") as calls:
+        assert asyncio.run(source.search_domain_contacts("example.org")) == []
+
+    http.assert_not_called()
+    cache.get.assert_not_called()
+    for provider in ("apollo", "prospeo", "cufinder", "hunter"):
+        assert calls[provider]["lastFailure"] == ProviderStatus.BLOCKED.value
+
+
+def test_google_places_is_blocked_before_cache_or_http(monkeypatch):
+    _set_empty_allowlist(monkeypatch)
+    monkeypatch.setattr(settings, "GOOGLE_PLACES_API_KEY", "dummy-test-key")
+    cache = MagicMock()
+    source = GooglePlacesSource(cache=cache)
+    http = MagicMock()
+    monkeypatch.setattr("sources.layer_k_places.httpx.AsyncClient", http)
+
+    with run_scope("org-test") as calls:
+        assert asyncio.run(source.discover({"city": "Karachi", "industry": "FMCG"})) == []
+
+    http.assert_not_called()
+    cache.get.assert_not_called()
+    assert calls["google_places"]["lastFailure"] == ProviderStatus.BLOCKED.value
+    assert calls["google_places"]["lastFailureReason"] == "disabled_by_free_only_policy"
+
+
+def test_zerobounce_is_blocked_and_dns_mx_is_not_mailbox_verification(monkeypatch):
+    _set_empty_allowlist(monkeypatch)
+    monkeypatch.setattr(settings, "ZEROBOUNCE_API_KEY", "dummy-test-key")
+    monkeypatch.setattr("tools.email_verify._check_mx_sync", lambda domain: (True, "mx_found"))
+    cache = MagicMock()
+    http = MagicMock()
+    monkeypatch.setattr("tools.email_verify.httpx.AsyncClient", http)
+
+    with run_scope("org-test") as calls:
+        result = asyncio.run(verify_email("sales@example.org", cache=cache, allow_paid=True))
+
+    http.assert_not_called()
+    assert result["status"] == "LIKELY_VALID"
+    assert result["provider"] == "dns_mx_fallback"
+    assert calls["zerobounce"]["lastFailure"] == ProviderStatus.BLOCKED.value
+    assert calls["zerobounce"]["lastFailureReason"] == "disabled_by_free_only_policy"
+
+
+def test_non_gemini_and_generic_gemini_llm_calls_are_blocked(monkeypatch):
+    _set_empty_allowlist(monkeypatch)
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "dummy-test-key")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "dummy-test-key")
+    monkeypatch.setattr(settings, "FALLBACK_LLM_API_KEY", "")
+
+    anthro_model = MagicMock()
+    anthro_model.ainvoke = AsyncMock()
+    gemini_model = MagicMock()
+    gemini_model.ainvoke = AsyncMock()
+    anthropic = LLMClient(provider="anthropic")
+    gemini = LLMClient(provider="gemini")
+    monkeypatch.setattr(anthropic, "_build_chat_model", lambda: anthro_model)
+    monkeypatch.setattr(anthropic, "_build_fallback_chat_model", lambda: None)
+    monkeypatch.setattr(gemini, "_build_chat_model", lambda: gemini_model)
+    monkeypatch.setattr(gemini, "_build_fallback_chat_model", lambda: None)
+
+    with run_scope("org-test") as calls:
+        assert asyncio.run(anthropic.agenerate("system", "user")) is None
+        assert asyncio.run(gemini.agenerate("system", "user")) is None
+
+    anthro_model.ainvoke.assert_not_awaited()
+    gemini_model.ainvoke.assert_not_awaited()
+    assert calls["anthropic"]["lastFailure"] == ProviderStatus.BLOCKED.value
+    assert calls["anthropic"]["lastFailureReason"] == "disabled_by_free_only_policy"
+    assert calls["gemini"]["lastFailure"] == ProviderStatus.BLOCKED.value
+    assert calls["gemini"]["lastFailureReason"] == "final_validator_only_and_daily_cap_zero"
+
+
+def test_provider_allowlist_defaults_empty_and_gemini_caps_are_zero():
+    fields = type(settings).model_fields
+    assert fields["PAID_PROVIDER_ALLOWLIST"].default == set()
+    assert fields["GEMINI_DAILY_CALL_CAP"].default == 0
+    assert fields["GEMINI_RPM"].default == 0
+
+
+def test_unknown_provider_stays_blocked_even_if_listed(monkeypatch):
+    monkeypatch.setattr(settings, "PAID_PROVIDER_ALLOWLIST", {"unreviewed-provider"})
+    with run_scope("org-test") as calls:
+        assert not guard("unreviewed-provider", "unknown_capability")
+    assert calls["unreviewed-provider"]["lastFailure"] == ProviderStatus.BLOCKED.value
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/bench/__init__.py =====
+
+"""Offline, source-backed lead quality benchmark utilities."""
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/bench/seeds.csv =====
+
+company_name,source_url,expected_domain,city,industry
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/bench/gold.csv =====
+
+company_name,expected_domain,official_domain_confirmed,label_source,labeler
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/bench/report.py =====
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def build_baseline_report(seed_count: int, gold_count: int, variant: str) -> dict[str, Any]:
+    """Describe available labels without treating missing labels as a score."""
+    return {
+        "variant": variant,
+        "seed_count": seed_count,
+        "gold_count": gold_count,
+        "precision": None,
+        "precision_status": "UNVERIFIED" if gold_count == 0 else "NOT_COMPUTED",
+        "coverage": None,
+        "contact_yield": None,
+        "freshness": None,
+        "turnaround": None,
+        "paid_provider_calls": 0,
+        "note": "No campaign was run by the Day 1 offline baseline harness.",
+    }
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    precision = report["precision_status"]
+    return "\n".join(
+        [
+            f"# Baseline: {report['variant']}",
+            "",
+            f"- Seed rows: {report['seed_count']}",
+            f"- Human-labeled gold rows: {report['gold_count']}",
+            f"- Precision: {precision}",
+            "- Coverage, contact yield, freshness, and turnaround: NOT MEASURED",
+            f"- Paid provider calls: {report['paid_provider_calls']}",
+            "",
+            report["note"],
+            "",
+        ]
+    )
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/bench/run_bench.py =====
+
+from __future__ import annotations
+
+import argparse
+import csv
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+
+from bench.report import build_baseline_report, render_markdown
+
+BENCH_DIR = Path(__file__).resolve().parent
+
+
+def _read_rows(path: Path) -> list[dict[str, str]]:
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def run(variant: str, seeds_path: Path, gold_path: Path) -> tuple[Path, Path]:
+    seed_rows = _read_rows(seeds_path)
+    gold_rows = _read_rows(gold_path)
+    report = build_baseline_report(len(seed_rows), len(gold_rows), variant)
+    timestamp = datetime.now(timezone.utc)
+    prefix = f"{timestamp:%Y-%m-%d}_{re.sub(r'[^A-Za-z0-9_-]+', '-', variant).strip('-')}"
+    report["run_at"] = timestamp.isoformat()
+    runs_dir = BENCH_DIR / "runs"
+    reports_dir = BENCH_DIR / "reports"
+    runs_dir.mkdir(exist_ok=True)
+    reports_dir.mkdir(exist_ok=True)
+    json_path = runs_dir / f"{prefix}.json"
+    markdown_path = reports_dir / f"{prefix}.md"
+    json_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    markdown_path.write_text(render_markdown(report), encoding="utf-8")
+    return json_path, markdown_path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Create an offline sales data baseline report.")
+    parser.add_argument("--variant", default="day1")
+    parser.add_argument("--seeds", type=Path, default=BENCH_DIR / "seeds.csv")
+    parser.add_argument("--gold", type=Path, default=BENCH_DIR / "gold.csv")
+    args = parser.parse_args()
+    json_path, markdown_path = run(args.variant, args.seeds, args.gold)
+    print(f"JSON report: {json_path}")
+    print(f"Markdown report: {markdown_path}")
+    print("Precision: UNVERIFIED (no human-labeled gold rows)")
+    print("Campaign run: NOT RUN")
+
+
+if __name__ == "__main__":
+    main()
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/bench/runs/2026-12-11_day1.json =====
+
+{
+  "variant": "day1",
+  "seed_count": 0,
+  "gold_count": 0,
+  "precision": null,
+  "precision_status": "UNVERIFIED",
+  "coverage": null,
+  "contact_yield": null,
+  "freshness": null,
+  "turnaround": null,
+  "paid_provider_calls": 0,
+  "note": "No campaign was run by the Day 1 offline baseline harness.",
+  "run_at": "2026-12-11T07:06:36.572601+00:00"
+}
+
+
+===== END FILE =====
+
+===== FILE: apps/agent/bench/reports/2026-12-11_day1.md =====
+
+# Baseline: day1
+
+- Seed rows: 0
+- Human-labeled gold rows: 0
+- Precision: UNVERIFIED
+- Coverage, contact yield, freshness, and turnaround: NOT MEASURED
+- Paid provider calls: 0
+
+No campaign was run by the Day 1 offline baseline harness.
+
+
+===== END FILE =====
+

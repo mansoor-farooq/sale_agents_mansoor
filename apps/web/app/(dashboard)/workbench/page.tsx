@@ -39,8 +39,9 @@ export default function SalesWorkbenchPage() {
 
   // Deal form
   const [dealLeadId, setDealLeadId] = useState('');
+  const [dealTaskId, setDealTaskId] = useState<string | null>(null);
   const [dealTitle, setDealTitle] = useState('');
-  const [dealValue, setDealValue] = useState('250000');
+  const [dealValue, setDealValue] = useState('');
 
   // Suppression form
   const [supType, setSupType] = useState<'EMAIL' | 'DOMAIN' | 'PHONE' | 'COMPANY'>('DOMAIN');
@@ -94,15 +95,22 @@ export default function SalesWorkbenchPage() {
   });
 
   const createDealMutation = useMutation({
-    mutationFn: () =>
-      api.createDeal({
+    mutationFn: () => dealTaskId
+      ? api.convertCompletedTaskToDeal(dealTaskId, {
+        title: dealTitle.trim(),
+        ...(dealValue.trim() ? { valuePkr: Number(dealValue) } : {}),
+      })
+      : api.createDeal({
         leadId: dealLeadId,
         title: dealTitle.trim(),
-        valuePkr: Number(dealValue) || 0,
+        ...(dealValue.trim() ? { valuePkr: Number(dealValue) } : {}),
       }),
     onSuccess: () => {
+      setDealTaskId(null);
+      setDealLeadId('');
       setDealTitle('');
-      setFeedback('Deal created and linked to lead/company.');
+      setDealValue('');
+      setFeedback(dealTaskId ? 'Deal created from the completed follow-up.' : 'Deal created and linked to lead/company.');
       invalidate();
     },
     onError: (e: Error) => setFeedback(e.message),
@@ -144,6 +152,38 @@ export default function SalesWorkbenchPage() {
   }
 
   const data = workbenchQuery.data;
+
+  function startDealConversion(task: SalesTaskItem) {
+    if (!task.lead) return;
+    setDealTaskId(task.id);
+    setDealLeadId(task.leadId);
+    setDealTitle(task.title);
+    setDealValue('');
+    setTab('deals');
+    setFeedback('Review the deal title and enter a value only if it is known.');
+  }
+
+  function renderCompletedTask(task: SalesTaskItem) {
+    return (
+      <div key={task.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-xs">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">{task.taskType}</Badge>
+            <span className="font-semibold text-sm">{task.title}</span>
+            <Badge variant={task.status === 'CONVERTED' ? 'secondary' : 'outline'}>{task.status}</Badge>
+          </div>
+          <p className="text-muted-foreground">
+            {task.lead?.company.name || 'Lead'} · Completed {task.completedAt ? new Date(task.completedAt).toLocaleString() : ''}
+          </p>
+        </div>
+        {task.status === 'COMPLETED' && task.lead && (
+          <Button size="sm" variant="outline" onClick={() => startDealConversion(task)}>
+            Convert to Deal
+          </Button>
+        )}
+      </div>
+    );
+  }
 
   function renderTaskRow(t: SalesTaskItem, isOverdue = false) {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -197,7 +237,7 @@ export default function SalesWorkbenchPage() {
 
   function handleDealSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!dealLeadId || !dealTitle.trim()) return;
+    if ((!dealTaskId && !dealLeadId) || !dealTitle.trim()) return;
     createDealMutation.mutate();
   }
 
@@ -371,6 +411,15 @@ export default function SalesWorkbenchPage() {
               )}
             </div>
 
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold">Recent Completed Follow-Ups</h3>
+              {(data?.completedTasks ?? []).length === 0 ? (
+                <p className="text-xs text-muted-foreground">No recent completed follow-ups.</p>
+              ) : (
+                <div className="space-y-2">{data?.completedTasks.map(renderCompletedTask)}</div>
+              )}
+            </div>
+
             {(data?.upcomingTasks ?? []).length > 0 && (
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold">Upcoming</h3>
@@ -447,40 +496,63 @@ export default function SalesWorkbenchPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Create Deal from Lead</CardTitle>
+              <CardTitle className="text-base">{dealTaskId ? 'Review Deal from Completed Follow-Up' : 'Create Deal from Lead'}</CardTitle>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleDealSubmit} className="grid gap-2 md:grid-cols-4 text-xs">
-                <select
-                  className="h-9 rounded border border-input bg-background px-2"
-                  value={dealLeadId}
-                  onChange={(e) => setDealLeadId(e.target.value)}
-                  required
-                >
-                  <option value="">Select lead...</option>
-                  {(data?.assignedLeads ?? []).map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.company.name}
-                    </option>
-                  ))}
-                </select>
+                {dealTaskId ? (
+                  <div className="h-9 rounded border border-input bg-muted px-2 py-2 text-muted-foreground md:col-span-1">
+                    From completed follow-up
+                  </div>
+                ) : (
+                  <select
+                    className="h-9 rounded border border-input bg-background px-2"
+                    value={dealLeadId}
+                    onChange={(e) => setDealLeadId(e.target.value)}
+                    required
+                  >
+                    <option value="">Select lead...</option>
+                    {(data?.assignedLeads ?? []).map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.company.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <Input
                   className="h-9 md:col-span-2"
-                  placeholder="Deal title (e.g. FBR Digital Invoicing Rollout)"
+                  placeholder="Deal title"
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
                   required
                 />
                 <Input
                   type="number"
+                  min="0"
+                  step="any"
                   className="h-9"
-                  placeholder="Value (PKR)"
+                  placeholder="Value (PKR, optional)"
                   value={dealValue}
                   onChange={(e) => setDealValue(e.target.value)}
                 />
-                <Button type="submit" size="sm" disabled={createDealMutation.isPending}>
-                  Create Deal
+                <Button type="submit" size="sm" disabled={createDealMutation.isPending || (!dealTaskId && !dealLeadId)}>
+                  {dealTaskId ? 'Confirm & Create Deal' : 'Create Deal'}
                 </Button>
+                {dealTaskId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setDealTaskId(null);
+                      setDealLeadId('');
+                      setDealTitle('');
+                      setDealValue('');
+                    }}
+                  >
+                    Cancel conversion
+                  </Button>
+                )}
               </form>
             </CardContent>
           </Card>
@@ -493,7 +565,7 @@ export default function SalesWorkbenchPage() {
                     <div>
                       <p className="font-semibold text-sm">{d.title}</p>
                       <p className="text-muted-foreground">
-                        {d.company?.name} • PKR {d.valuePkr.toLocaleString()}
+                        {d.company?.name} • {d.valuePkr > 0 ? `PKR ${d.valuePkr.toLocaleString()}` : 'Value unestimated'}
                       </p>
                     </div>
                     <select

@@ -16,6 +16,7 @@ from tools.run_context import (
     record_call,
     status_from_exception,
 )
+from tools.provider_policy import guard, is_allowed
 
 APOLLO_SEARCH_URL = "https://api.apollo.io/api/v1/mixed_people/api_search"
 APOLLO_MATCH_URL = "https://api.apollo.io/api/v1/people/match"
@@ -71,6 +72,8 @@ class B2BProviderSource(BaseSource):
             await self.rate_limiter.acquire("b2b_apollo", 10)
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
+                    if not guard("apollo", "contacts"):
+                        return []
                     resp = await client.post(
                         APOLLO_SEARCH_URL,
                         headers=headers,
@@ -85,6 +88,8 @@ class B2BProviderSource(BaseSource):
                     contacts: list[dict[str, Any]] = []
                     for hit in chosen:
                         await self.rate_limiter.acquire("b2b_apollo", 10)
+                        if not guard("apollo", "contacts"):
+                            return contacts
                         match = await client.post(APOLLO_MATCH_URL, headers=headers, json={"id": hit["id"]})
                         match.raise_for_status()
                         person = match.json().get("person") or {}
@@ -123,6 +128,8 @@ class B2BProviderSource(BaseSource):
         await self.rate_limiter.acquire("b2b_prospeo", 10)
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
+                if not guard("prospeo", "contacts"):
+                    return []
                 resp = await client.post(
                     "https://api.prospeo.io/domain-search",
                     headers={"X-KEY": prospeo_key, "Content-Type": "application/json"},
@@ -166,6 +173,8 @@ class B2BProviderSource(BaseSource):
         await self.rate_limiter.acquire("b2b_cufinder", 10)
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
+                if not guard("cufinder", "contacts"):
+                    return []
                 resp = await client.post(
                     "https://api.cufinder.io/v3/companies/email-finder",
                     headers={"x-api-key": cufinder_key, "Content-Type": "application/json"},
@@ -201,8 +210,23 @@ class B2BProviderSource(BaseSource):
     async def search_domain_contacts(self, domain: str) -> list[dict[str, Any]]:
         if not domain:
             return []
+        configured = (
+            ("apollo", bool(settings.APOLLO_API_KEY.strip() or settings.APOLLO_API_KEY_FALLBACK.strip())),
+            ("prospeo", bool(settings.PROSPEO_API_KEY.strip())),
+            ("cufinder", bool(settings.CUFINDER_API_KEY.strip())),
+            ("hunter", bool(settings.HUNTER_API_KEY.strip())),
+        )
+        for provider, has_key in configured:
+            if has_key and not is_allowed(provider):
+                guard(provider, "contacts")
+        if not any(has_key and is_allowed(provider) for provider, has_key in configured):
+            return []
         cache_key = f"{current_org_id()}:{domain.lower()}"
-        cached = self.cache.get("b2b_provider", cache_key)
+        all_configured_allowed = all(
+            not has_key or is_allowed(provider)
+            for provider, has_key in configured
+        )
+        cached = self.cache.get("b2b_provider", cache_key) if all_configured_allowed else None
         if cached is not None:
             for item in cached:
                 url = str(item.get("source_url") or "")
@@ -229,6 +253,8 @@ class B2BProviderSource(BaseSource):
             await self.rate_limiter.acquire("b2b", 10)
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
+                    if not guard("hunter", "contacts"):
+                        return []
                     resp = await client.get(
                         "https://api.hunter.io/v2/domain-search",
                         headers={"X-API-KEY": hunter_key},

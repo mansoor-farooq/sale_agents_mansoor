@@ -217,7 +217,7 @@ export interface LeadRecord {
   serviceOpportunities: ServiceOpportunity[];
   leadScore: number;
   leadCategory: 'HOT' | 'STRONG' | 'POTENTIAL' | 'LOW_PRIORITY' | null;
-  scoringBreakdown: Record<string, number>;
+  scoringBreakdown: Record<string, unknown>;
   salesIntelligenceSummary: string | null;
   whyThisCompany: string | null;
   whatToSell: string | null;
@@ -251,6 +251,23 @@ export interface LeadRecord {
   };
 }
 
+export interface LeadEnrichmentJob {
+  taskId?: string;
+  leadId: string;
+  orgId: string;
+  status: 'NOT_STARTED' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED';
+  freeOnly: true;
+  paidApiCalls: 0;
+  decisionMakersFound?: number;
+  emailsFound?: number;
+  crawlNotReadCount?: number;
+  websiteAccess?: string;
+  emailSourceUrl?: string | null;
+  phoneSourceUrl?: string | null;
+  deduplicated?: boolean;
+  error?: string | null;
+}
+
 export interface CampaignRecord {
   id: string;
   name: string;
@@ -279,6 +296,18 @@ export interface DashboardKPIs {
   verifiedContacts: number;
   awaitingReview: number;
   jobsRunning: number;
+}
+
+export interface PilotReconciliationResponse {
+  items: Array<{
+    campaignId: string;
+    campaignName: string;
+    campaignStatus: string;
+    recordedQualified: number;
+    linkedLeadCount: number;
+    variance: number;
+    reconciliationStatus: 'MATCH' | 'REVIEW';
+  }>;
 }
 
 export interface ServiceConfigItem {
@@ -566,6 +595,43 @@ export interface ReviewQueueResponse {
       _count: { leads: number; decisionMakers: number };
     };
   }>;
+  domainReviews: Array<{
+    jobId: string;
+    campaignId: string | null;
+    companyName: string;
+    source: string;
+    sourceUrl: string | null;
+    status: string;
+    approvalStatus: string;
+    candidateScores: Array<Record<string, unknown>>;
+    reasons: string[];
+  }>;
+}
+
+export interface EvidenceShadowReview {
+  mode: 'SHADOW';
+  decision: {
+    outcome: string;
+    icp_id: string;
+    icp_version: number;
+    rules: Array<{
+      rule_id: string;
+      result: 'PASS' | 'FAIL' | 'UNKNOWN';
+      reason: string;
+      claim_ids: string[];
+    }>;
+  };
+  claims: Array<{
+    id: string;
+    field: string;
+    value: string;
+    source_url: string;
+    excerpt: string;
+    status: string;
+    retrieved_at: string;
+    observed_at?: string | null;
+  }>;
+  issues: string[];
 }
 
 export interface SalesTaskItem {
@@ -625,6 +691,7 @@ export interface WorkbenchResponse {
   overdueTasks: SalesTaskItem[];
   dueTodayTasks: SalesTaskItem[];
   upcomingTasks: SalesTaskItem[];
+  completedTasks: SalesTaskItem[];
   assignedLeads: Array<LeadRecord & { isSuppressed: boolean; suppressionReasons: string[] }>;
   deals: DealItem[];
   recentActivities: Array<LeadNoteItem & { lead?: { id: string; company: { name: string } } }>;
