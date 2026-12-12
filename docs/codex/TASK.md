@@ -2450,3 +2450,24 @@ preservation of non-`NEEDS_REVIEW` statuses by the update predicate. No schema
 migration, seed/gold edit, paid/Gemini call, dependency change, existing-test
 edit, file deletion, or rename is allowed. Run focused and full API Jest,
 agent `pytest -q`, web `pnpm typecheck`, web `pnpm build`, and `git diff --check`.
+
+### Slice 87 — Deduplicate already-exported review packets
+
+The identity dedupe added to candidate export must also apply when the CLI
+receives an existing `PENDING_HUMAN_REVIEW` JSON envelope. Loading and re-saving
+such a packet must not preserve duplicate normalized company names or explicit
+domains. Validate every row first, keep the first valid row, and leave all
+labels blank; do not merge facts or write benchmark seed/gold files.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/bench/review_cohort.py`
+- `apps/agent/tests/test_review_cohort_identity.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/87_review_packet_loader_dedup.md`
+
+Add an offline test for a duplicate already-exported packet. Run the focused
+test, full agent `pytest -q`, API `npx jest --runInBand`, and `git diff --check`.
+No paid/Gemini calls, migrations, seeds/gold edits, dependencies,
+existing-test edits, file deletion, or rename are allowed.

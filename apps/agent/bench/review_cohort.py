@@ -134,22 +134,12 @@ def _review_row(row: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def build_review_rows(candidates: list[dict[str, Any]], *, limit: int = 150) -> list[dict[str, str]]:
-    """Validate, identity-deduplicate, and mark candidates without labels.
-
-    A company can arrive from more than one approved source URL.  Keeping both
-    rows would consume the finite human-review cohort with duplicate companies
-    and later fail the unique-company gold-input contract.  The first explicit
-    source row wins; no facts are merged or inferred across sources.
-    """
-    if not isinstance(candidates, list):
-        raise ValueError("candidates must be a list")
+def _dedupe_rows(rows: list[dict[str, str]], limit: int) -> list[dict[str, str]]:
     bounded_limit = max(0, min(int(limit), 150))
-    rows: list[dict[str, str]] = []
+    result_rows: list[dict[str, str]] = []
     seen_names: set[str] = set()
     seen_domains: set[str] = set()
-    for candidate in candidates:
-        item = _review_row(candidate)
+    for item in rows:
         name_key = re.sub(r"\s+", " ", item["company_name"].strip().casefold())
         domain_key = item["domain"].strip().casefold()
         if name_key in seen_names or (domain_key and domain_key in seen_domains):
@@ -157,10 +147,24 @@ def build_review_rows(candidates: list[dict[str, Any]], *, limit: int = 150) -> 
         seen_names.add(name_key)
         if domain_key:
             seen_domains.add(domain_key)
-        rows.append(item)
-        if len(rows) >= bounded_limit:
+        result_rows.append(item)
+        if len(result_rows) >= bounded_limit:
             break
-    return rows
+    return result_rows
+
+
+def build_review_rows(candidates: list[dict[str, Any]], *, limit: int = 150) -> list[dict[str, str]]:
+    """Validate, identity-deduplicate, and mark candidates without labels.
+
+    A company can arrive from more than one approved source URL. Keeping both
+    rows would consume the finite human-review cohort with duplicate companies
+    and later fail the unique-company gold-input contract. The first explicit
+    source row wins; no facts are merged or inferred across sources.
+    """
+    if not isinstance(candidates, list):
+        raise ValueError("candidates must be a list")
+    validated = [_review_row(candidate) for candidate in candidates]
+    return _dedupe_rows(validated, limit)
 
 
 def _validate_review_row(row: dict[str, Any]) -> dict[str, str]:
@@ -214,7 +218,7 @@ def load_review_packet(path: Path) -> list[dict[str, str]]:
     rows = payload.get("rows")
     if not isinstance(rows, list):
         raise ValueError("review packet rows must be a list")
-    return [_validate_review_row(row) for row in rows]
+    return _dedupe_rows([_validate_review_row(row) for row in rows], 150)
 
 
 def write_review_rows(rows: list[dict[str, str]], output: Path) -> None:

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from bench.review_cohort import build_review_rows
+import json
+
+from bench.review_cohort import build_review_rows, load_review_packet
 
 
 def _candidate(*, name: str, source_url: str, website: str) -> dict:
@@ -59,3 +61,25 @@ def test_different_names_on_same_explicit_domain_are_kept_once():
     ])
 
     assert len(rows) == 1
+
+
+def test_existing_pending_packet_is_deduped_when_loaded():
+    row = build_review_rows([_candidate(
+        name="Alpha Foods",
+        source_url="https://www.wikidata.org/entity/Q1",
+        website="https://alpha.example/",
+    )])[0]
+    duplicate = {**row, "source_url": "https://www.wikidata.org/entity/Q2"}
+    class MemoryPath:
+        def read_text(self, **_kwargs):
+            return self.payload
+
+    packet = MemoryPath()
+    packet.payload = json.dumps({
+        "review_status": "PENDING_HUMAN_REVIEW",
+        "rows": [row, duplicate],
+    })
+
+    loaded = load_review_packet(packet)
+
+    assert len(loaded) == 1
