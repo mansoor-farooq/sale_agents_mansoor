@@ -2040,6 +2040,75 @@ No live campaign rerun, DB write, migration, seed/gold edit, dependency change,
 or existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
 API `npx jest --runInBand`, and `git diff --check`.
 
+### Slice 74 — Direct transport for free public sources
+
+Make free public-source HTTP calls independent of a dead machine-wide proxy by
+using `trust_env=False` for the website scraper, OSM/Nominatim/Overpass, and
+Wikidata clients. This must not bypass crawl policy, robots, rate limits,
+redirect/SSRF checks, or the global paid-provider lock. Do not alter paid
+provider clients or keys. Add offline tests that assert the direct transport
+flag without making live requests.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/tools/scraper.py`
+- `apps/agent/sources/layer_j_osm.py`
+- `apps/agent/sources/layer_l_wikidata.py`
+- `apps/agent/tests/test_direct_free_transport.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/74_direct_free_transport.md`
+
+No paid API, Gemini call, migration, seed/gold edit, file deletion/rename, or
+existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
+API `npx jest --runInBand`, web typecheck/build, and `git diff --check`.
+
+### Slice 76 — Legacy-schema evidence persistence fallback
+
+Support the current local database when the optional `SourceDocument`/`Claim`
+tables have not been migrated, without running a migration and without
+silently losing the condition. Wrap only those evidence inserts in a savepoint;
+on PostgreSQL `42P01` for the evidence tables, retain the real company/lead/
+contact persistence, keep validated evidence in lead metadata, and surface an
+`evidencePersistenceWarnings` entry in the run summary. Any unrelated database
+error must still fail the save. Raw page text must never be persisted.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/tools/db.py`
+- `apps/agent/orchestrator/nodes.py`
+- `apps/agent/tests/test_legacy_schema_evidence_fallback.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/76_legacy_schema_evidence_fallback.md`
+
+No migration, seed/gold edit, paid API, Gemini call, file deletion/rename, or
+existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
+API `npx jest --runInBand`, web typecheck/build, and `git diff --check`.
+
+### Slice 75 — Confirmed-ICP first-party website evidence stage
+
+When a campaign has a confirmed ICP policy and an official domain has passed
+the resolver, always include `LAYER_G_WEBSITE` in the A3 company-fit and
+post-gate contact active-source set. The API may provision only OSM/Wikidata;
+website crawling is the required free evidence stage and must not be skipped
+because its optional tenant registry row is absent. Keep unconfirmed/legacy
+behavior unchanged, and preserve crawl policy, robots, rate limits, provenance,
+and the paid-provider lock. Add offline regression coverage for both research
+and contact stages.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/agents/a3_research.py`
+- `apps/agent/tests/test_campaign_icp_policy_propagation.py` (append-only tests)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/75_confirmed_icp_website_stage.md`
+
+No paid API, Gemini call, migration, seed/gold edit, file deletion/rename, or
+existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
+API `npx jest --runInBand`, web typecheck/build, and `git diff --check`.
+
 ### Slice 71 — Second-campaign preflight packet (no execution)
 
 Prepare an owner-reviewable preflight for the next single bounded Karachi FMCG

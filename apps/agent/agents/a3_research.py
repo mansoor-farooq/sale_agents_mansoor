@@ -49,6 +49,20 @@ class CompanyResearchAgent(BaseAgent):
         # its evidence is not enough: sales-only research must not run it at all.
         include_job_signals = include_job_signals and not sales_only
         icp_policy = confirmed_icp_policy(state)
+        # A confirmed ICP campaign must inspect the already-resolved official
+        # domain for first-party company-fit/contact evidence. The API only
+        # provisions the two free discovery sources; website crawling is the
+        # mandatory post-discovery evidence stage and must not be silently
+        # skipped because no separate tenant row exists for LAYER_G_WEBSITE.
+        if icp_policy is not None:
+            source_configs = [*source_configs]
+            if not any(str(row.get("code") or "") == "LAYER_G_WEBSITE" for row in source_configs):
+                # In-memory only: the official-domain evidence stage is
+                # required by a confirmed policy, but no tenant DB row is
+                # created or changed by the campaign.
+                source_configs.append({"code": "LAYER_G_WEBSITE", "isActive": True})
+            active_codes = set(active_codes or ())
+            active_codes.add("LAYER_G_WEBSITE")
 
         enriched_list: list[dict[str, Any]] = []
         transient_sources_by_company: dict[str, list[Any]] = {}
@@ -203,6 +217,11 @@ class CompanyContactResearchAgent(BaseAgent):
         companies = list(state.get("enriched_companies") or [])
         source_configs = state.get("source_configs") or []
         active_codes = set(build_source_registry(source_configs)) or None
+        active_codes = set(active_codes or ())
+        active_codes.add("LAYER_G_WEBSITE")
+        source_configs = [*source_configs]
+        if not any(str(row.get("code") or "") == "LAYER_G_WEBSITE" for row in source_configs):
+            source_configs.append({"code": "LAYER_G_WEBSITE", "isActive": True})
         org_id = str(state.get("org_id") or "")
         updated_by_key: dict[str, dict[str, Any]] = {}
         transient_sources_by_company = {

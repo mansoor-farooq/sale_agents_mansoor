@@ -152,6 +152,7 @@ class WikidataCandidateSource(BaseSource):
             async with httpx.AsyncClient(
                 timeout=30.0,
                 headers={"User-Agent": _USER_AGENT, "Accept": "application/sparql-results+json"},
+                trust_env=False,
             ) as client:
                 response = await client.get(
                     WIKIDATA_SPARQL_URL,

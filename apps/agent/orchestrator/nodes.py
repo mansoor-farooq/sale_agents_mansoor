@@ -370,6 +370,7 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
     persisted_company_ids: dict[str, str] = {}
     persisted_lead_ids: list[str] = []
     save_failures = 0
+    evidence_persistence_warnings: list[str] = []
 
     def note_save_failure(what: str, exc: DatabaseError) -> None:
         nonlocal save_failures
@@ -396,6 +397,9 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
                 continue
             if cid:
                 persisted_company_ids[key] = cid
+                for warning in comp.get("_persistence_warnings") or []:
+                    if warning not in evidence_persistence_warnings:
+                        evidence_persistence_warnings.append(str(warning))
 
         for lead in scored_leads:
             key = (lead.get("metadata") or {}).get("_company_key") or lead.get("company_id", "")
@@ -432,6 +436,7 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
         "discovered": len(state.get("raw_companies") or []),
         "savedLeads": len(persisted_lead_ids),
         "saveFailures": save_failures,
+        "evidencePersistenceWarnings": evidence_persistence_warnings,
         "providerProblems": {
             name: entry["lastFailure"] for name, entry in providers.items() if entry["failed"]
         },

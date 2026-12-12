@@ -110,7 +110,7 @@ class OSMOverpassSource(BaseSource):
 
         await self.rate_limiter.acquire("nominatim", 4)
         q = f"{city}, {country}".strip(", ")
-        async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": _USER_AGENT}) as client:
+        async with httpx.AsyncClient(timeout=15.0, headers={"User-Agent": _USER_AGENT}, trust_env=False) as client:
             resp = await client.get(NOMINATIM_SEARCH_URL, params={"q": q, "format": "json", "limit": 1})
             resp.raise_for_status()
             rows = resp.json() or []
@@ -181,7 +181,7 @@ class OSMOverpassSource(BaseSource):
                         request_source_url = endpoint
                         try:
                             await self.rate_limiter.acquire("overpass", 4)
-                            async with httpx.AsyncClient(timeout=30.0, headers={"User-Agent": _USER_AGENT}) as client:
+                            async with httpx.AsyncClient(timeout=30.0, headers={"User-Agent": _USER_AGENT}, trust_env=False) as client:
                                 resp = await client.post(endpoint, data={"data": ov_query})
                                 resp.raise_for_status()
                                 elements = (resp.json() or {}).get("elements") or []

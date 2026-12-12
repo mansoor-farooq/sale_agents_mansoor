@@ -58,6 +58,15 @@ class DatabaseError(RuntimeError):
     """The database could not be reached or rejected a statement."""
 
 
+def _is_missing_evidence_table(exc: Exception) -> bool:
+    """Recognize an old local schema without hiding unrelated DB failures."""
+    sqlstate = getattr(exc, "sqlstate", None)
+    if sqlstate == "42P01":
+        return True
+    message = str(exc).lower()
+    return 'relation "sourcedocument" does not exist' in message or 'relation "claim" does not exist' in message
+
+
 # Statuses the pipeline sets itself. Anything else was set by a person and survives reruns.
 MACHINE_LEAD_STATUSES = ("DISCOVERED", "RESEARCHING", "QUALIFIED", "NEEDS_REVIEW")
 
@@ -519,50 +528,66 @@ class DatabaseClient:
                 source_rows = raw_data.get("evidence_sources") if isinstance(raw_data, dict) else []
                 claim_rows = raw_data.get("evidence_claims") if isinstance(raw_data, dict) else []
                 source_ids: set[str] = set()
-                if isinstance(source_rows, list):
-                    for source in source_rows:
-                        if not isinstance(source, dict) or source.get("org_id") != org_id:
-                            continue
-                        required = ("id", "url", "content_hash", "retrieved_at")
-                        if any(not source.get(key) for key in required):
-                            continue
-                        source_ids.add(str(source["id"]))
-                        cur.execute(
-                            'INSERT INTO "SourceDocument" ("id", "orgId", "companyId", "url", "contentHash", "retrievedAt", "observedAt", "createdAt") '
-                            'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, NOW()) '
-                            'ON CONFLICT ("id") DO UPDATE SET "orgId" = EXCLUDED."orgId", "companyId" = EXCLUDED."companyId", '
-                            '"url" = EXCLUDED."url", "contentHash" = EXCLUDED."contentHash", "retrievedAt" = EXCLUDED."retrievedAt", '
-                            '"observedAt" = EXCLUDED."observedAt"',
-                            (str(source["id"]), org_id, cid, source["url"], source["content_hash"],
-                             source["retrieved_at"], source.get("observed_at")),
-                        )
+                if isinstance(source_rows, list) or isinstance(claim_rows, list):
+                    try:
+                        cur.execute("SAVEPOINT evidence_persistence")
+                        if isinstance(source_rows, list):
+                            for source in source_rows:
+                                if not isinstance(source, dict) or source.get("org_id") != org_id:
+                                    continue
+                                required = ("id", "url", "content_hash", "retrieved_at")
+                                if any(not source.get(key) for key in required):
+                                    continue
+                                source_ids.add(str(source["id"]))
+                                cur.execute(
+                                    'INSERT INTO "SourceDocument" ("id", "orgId", "companyId", "url", "contentHash", "retrievedAt", "observedAt", "createdAt") '
+                                    'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, NOW()) '
+                                    'ON CONFLICT ("id") DO UPDATE SET "orgId" = EXCLUDED."orgId", "companyId" = EXCLUDED."companyId", '
+                                    '"url" = EXCLUDED."url", "contentHash" = EXCLUDED."contentHash", "retrievedAt" = EXCLUDED."retrievedAt", '
+                                    '"observedAt" = EXCLUDED."observedAt"',
+                                    (str(source["id"]), org_id, cid, source["url"], source["content_hash"],
+                                     source["retrieved_at"], source.get("observed_at")),
+                                )
 
-                if isinstance(claim_rows, list):
-                    for claim in claim_rows:
-                        if not isinstance(claim, dict) or claim.get("org_id") != org_id:
-                            continue
-                        required = ("id", "source_document_id", "field", "value", "excerpt", "basis",
-                                    "source_url", "source_content_hash", "retrieved_at", "status",
-                                    "verification_method", "reason")
-                        if any(not claim.get(key) for key in required) or claim["source_document_id"] not in source_ids:
-                            continue
-                        cur.execute(
-                            'INSERT INTO "Claim" ("id", "orgId", "companyId", "subjectId", "subjectType", "field", "value", '
-                            '"sourceDocumentId", "excerpt", "basis", "sourceUrl", "sourceContentHash", "retrievedAt", "observedAt", '
-                            '"validUntil", "status", "verificationMethod", "reason", "createdAt") '
-                            'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()) '
-                            'ON CONFLICT ("id") DO UPDATE SET "orgId" = EXCLUDED."orgId", "companyId" = EXCLUDED."companyId", '
-                            '"subjectId" = EXCLUDED."subjectId", "subjectType" = EXCLUDED."subjectType", "field" = EXCLUDED."field", '
-                            '"value" = EXCLUDED."value", "sourceDocumentId" = EXCLUDED."sourceDocumentId", "excerpt" = EXCLUDED."excerpt", '
-                            '"basis" = EXCLUDED."basis", "sourceUrl" = EXCLUDED."sourceUrl", "sourceContentHash" = EXCLUDED."sourceContentHash", '
-                            '"retrievedAt" = EXCLUDED."retrievedAt", "observedAt" = EXCLUDED."observedAt", "validUntil" = EXCLUDED."validUntil", '
-                            '"status" = EXCLUDED."status", "verificationMethod" = EXCLUDED."verificationMethod", "reason" = EXCLUDED."reason"',
-                            (str(claim["id"]), org_id, cid, str(claim.get("subject_id") or cid),
-                             claim.get("subject_type") or "COMPANY", claim["field"], str(claim["value"]),
-                             claim["source_document_id"], claim["excerpt"], claim["basis"], claim["source_url"],
-                             claim["source_content_hash"], claim["retrieved_at"], claim.get("observed_at"),
-                             claim.get("valid_until"), claim["status"], claim["verification_method"], claim["reason"]),
+                        if isinstance(claim_rows, list):
+                            for claim in claim_rows:
+                                if not isinstance(claim, dict) or claim.get("org_id") != org_id:
+                                    continue
+                                required = ("id", "source_document_id", "field", "value", "excerpt", "basis",
+                                            "source_url", "source_content_hash", "retrieved_at", "status",
+                                            "verification_method", "reason")
+                                if any(not claim.get(key) for key in required) or claim["source_document_id"] not in source_ids:
+                                    continue
+                                cur.execute(
+                                    'INSERT INTO "Claim" ("id", "orgId", "companyId", "subjectId", "subjectType", "field", "value", '
+                                    '"sourceDocumentId", "excerpt", "basis", "sourceUrl", "sourceContentHash", "retrievedAt", "observedAt", '
+                                    '"validUntil", "status", "verificationMethod", "reason", "createdAt") '
+                                    'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()) '
+                                    'ON CONFLICT ("id") DO UPDATE SET "orgId" = EXCLUDED."orgId", "companyId" = EXCLUDED."companyId", '
+                                    '"subjectId" = EXCLUDED."subjectId", "subjectType" = EXCLUDED."subjectType", "field" = EXCLUDED."field", '
+                                    '"value" = EXCLUDED."value", "sourceDocumentId" = EXCLUDED."sourceDocumentId", "excerpt" = EXCLUDED."excerpt", '
+                                    '"basis" = EXCLUDED."basis", "sourceUrl" = EXCLUDED."sourceUrl", "sourceContentHash" = EXCLUDED."sourceContentHash", '
+                                    '"retrievedAt" = EXCLUDED."retrievedAt", "observedAt" = EXCLUDED."observedAt", "validUntil" = EXCLUDED."validUntil", '
+                                    '"status" = EXCLUDED."status", "verificationMethod" = EXCLUDED."verificationMethod", "reason" = EXCLUDED."reason"',
+                                    (str(claim["id"]), org_id, cid, str(claim.get("subject_id") or cid),
+                                     claim.get("subject_type") or "COMPANY", claim["field"], str(claim["value"]),
+                                     claim["source_document_id"], claim["excerpt"], claim["basis"], claim["source_url"],
+                                     claim["source_content_hash"], claim["retrieved_at"], claim.get("observed_at"),
+                                     claim.get("valid_until"), claim["status"], claim["verification_method"], claim["reason"]),
+                                )
+                        cur.execute("RELEASE SAVEPOINT evidence_persistence")
+                    except Exception as exc:
+                        if not _is_missing_evidence_table(exc):
+                            raise
+                        try:
+                            cur.execute("ROLLBACK TO SAVEPOINT evidence_persistence")
+                            cur.execute("RELEASE SAVEPOINT evidence_persistence")
+                        except Exception:
+                            pass
+                        company.setdefault("_persistence_warnings", []).append(
+                            "Evidence tables unavailable; validated claims retained only in lead metadata"
                         )
+                        logger.warning("evidence_tables_unavailable", company_id=cid)
                 return cid
 
     def persist_lead_bundle(

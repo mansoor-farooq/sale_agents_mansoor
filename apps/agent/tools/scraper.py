@@ -375,7 +375,10 @@ _SOURCE_CIRCUITS = SourceCircuitBreaker()
 
 
 def _http_client(timeout: float, follow_redirects: bool = False) -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=timeout, follow_redirects=follow_redirects)
+    # Public first-party pages must not inherit a dead machine-wide proxy. The
+    # caller still enforces crawl policy, robots, rate limits, and host bounds;
+    # this only makes the free HTTP transport direct and deterministic.
+    return httpx.AsyncClient(timeout=timeout, follow_redirects=follow_redirects, trust_env=False)
 
 
 def _drop_hidden(soup: BeautifulSoup) -> None:

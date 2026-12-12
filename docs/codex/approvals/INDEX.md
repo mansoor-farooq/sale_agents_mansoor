@@ -79,6 +79,9 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 71 | Owner-approved bounded free-only Karachi FMCG campaign | PENDING_REVIEW (1 API campaign; 5 Wikidata companies/5 review leads; 4 domain candidates PASS-but-review-pending, 1 robots UNKNOWN; 0 contacts/DMs; 0 paid/Gemini calls; only two approved SourceConfigs upserted) | [71_second_campaign_preflight.md](71_second_campaign_preflight.md) |
 | 72 | Owner-confirmed campaign ICP policy wiring | PENDING_REVIEW (SUPER_ADMIN-only validated policy passthrough; campaign 8dc6ff49 saved 5 real Wikidata companies; initial run exposed dropped policy; post-fix same-id rerun hit visible OSM/Wikidata connection errors; 0 paid/Gemini calls) | [72_campaign_icp_policy_wiring.md](72_campaign_icp_policy_wiring.md) |
 | 73 | Campaign ICP policy propagation through LangGraph state | PENDING_REVIEW (state schema fix + 2 offline regressions; 431 agent tests, 20 API suites/119 tests; post-fix live PASS pending free-source connectivity) | [73_campaign_icp_policy_propagation.md](73_campaign_icp_policy_propagation.md) |
+| 74 | Direct transport for free public sources | PENDING_REVIEW (proxy-independent OSM/Wikidata/website HTTP; 434 agent tests, 20 API suites/119 tests; no paid/Gemini calls) | [74_direct_free_transport.md](74_direct_free_transport.md) |
+| 75 | Confirmed-ICP first-party website evidence stage | PENDING_REVIEW (LAYER_G required in-memory for confirmed policy; grounded claims reached lead metadata; 435 agent tests) | [75_confirmed_icp_website_stage.md](75_confirmed_icp_website_stage.md) |
+| 76 | Legacy-schema evidence persistence fallback | PENDING_REVIEW (SourceDocument/Claim 42P01 isolated; 5 real companies/5 leads persisted with visible warning; 436 agent tests, 0 paid/Gemini) | [76_legacy_schema_evidence_fallback.md](76_legacy_schema_evidence_fallback.md) |
 
 ## Open dependencies and owner inputs
 

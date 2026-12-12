@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import get_type_hints
 
 from agents.a3_research import confirmed_icp_policy
+from agents.a3_research import CompanyContactResearchAgent, CompanyResearchAgent
 from orchestrator.nodes import CompanyFitGateAgent
 from orchestrator.state import AgentState
 from tools.claims import ClaimProposal, SourceDocument, validate_claim
@@ -87,3 +88,49 @@ def test_company_fit_gate_consumes_the_propagated_policy():
     assert result["company_fit_enforced"] is True
     assert result["company_fit_by_company"]["buyer.example.test"]["icp_id"] == "karachi-fmcg-v3"
     assert result["contact_eligible_company_keys"] == ["buyer.example.test"]
+
+
+def test_confirmed_campaign_always_runs_first_party_website_stage():
+    class Cache:
+        def should_refresh_company(self, _company):
+            return True
+
+    class Waterfall:
+        def __init__(self):
+            self.research_codes = None
+            self.contact_codes = None
+
+        async def enrich_company(self, company, **kwargs):
+            if kwargs.get("contact_only"):
+                self.contact_codes = kwargs.get("active_source_codes")
+            else:
+                self.research_codes = kwargs.get("active_source_codes")
+            return company, []
+
+    company = {
+        "id": "buyer-2",
+        "name": "Buyer Example",
+        "domain": "buyer.example.test",
+        "website": "https://buyer.example.test",
+        "source_url": "https://buyer.example.test",
+        "source_urls": ["https://buyer.example.test"],
+        "primary_source": "LAYER_L_WIKIDATA",
+        "raw_data": {"org_id": "org-1"},
+    }
+    waterfall = Waterfall()
+    asyncio.run(CompanyResearchAgent(waterfall=waterfall, cache=Cache())._aexecute({
+        "org_id": "org-1",
+        "icp_policy": _policy(),
+        "source_configs": [{"code": "LAYER_L_WIKIDATA", "isActive": True}],
+        "deduplicated_companies": [company],
+    }))
+    assert waterfall.research_codes == {"LAYER_L_WIKIDATA", "LAYER_G_WEBSITE"}
+
+    gated = {"contact_eligible_company_keys": ["buyer.example.test"], "enriched_companies": [company]}
+    asyncio.run(CompanyContactResearchAgent(waterfall=waterfall, cache=Cache())._aexecute({
+        "org_id": "org-1",
+        "icp_policy": _policy(),
+        "source_configs": [{"code": "LAYER_L_WIKIDATA", "isActive": True}],
+        **gated,
+    }))
+    assert waterfall.contact_codes == {"LAYER_L_WIKIDATA", "LAYER_G_WEBSITE"}
