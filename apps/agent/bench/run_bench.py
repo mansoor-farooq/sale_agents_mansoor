@@ -10,6 +10,7 @@ import re
 from bench.report import build_baseline_report, render_markdown
 
 BENCH_DIR = Path(__file__).resolve().parent
+MIN_HUMAN_GOLD_ROWS = 150
 
 
 def _read_rows(path: Path) -> list[dict[str, str]]:
@@ -34,6 +35,49 @@ def _normalize_gold_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             )
         normalized.append(item)
     return normalized
+
+
+def _explicit_bool(value: object) -> bool | None:
+    if value is True or str(value or "").strip().casefold() in {"true", "1", "yes"}:
+        return True
+    if value is False or str(value or "").strip().casefold() in {"false", "0", "no"}:
+        return False
+    return None
+
+
+def _validate_human_gold_rows(rows: list[dict[str, str]]) -> tuple[bool, str]:
+    """Validate the human-review packet without inferring or repairing labels."""
+    if len(rows) < MIN_HUMAN_GOLD_ROWS:
+        return False, (
+            "Human gold input is UNVERIFIED: provide a human-labeled "
+            f"150-company Karachi FMCG gold set; {MIN_HUMAN_GOLD_ROWS} unique labeled "
+            f"companies are required, received {len(rows)}."
+        )
+
+    names: set[str] = set()
+    for index, row in enumerate(rows, start=2):
+        name = re.sub(r"\s+", " ", str(row.get("company_name") or "").strip().casefold())
+        if not name:
+            return False, f"Human gold input is UNVERIFIED: row {index} has no company_name."
+        if name in names:
+            return False, f"Human gold input is UNVERIFIED: duplicate company_name at row {index}."
+        names.add(name)
+        confirmed = _explicit_bool(row.get("official_domain_confirmed"))
+        if confirmed is None:
+            return False, (
+                f"Human gold input is UNVERIFIED: row {index} has an invalid "
+                "official_domain_confirmed label."
+            )
+        if not str(row.get("label_source") or "").strip() or not str(row.get("labeler") or "").strip():
+            return False, (
+                f"Human gold input is UNVERIFIED: row {index} needs non-empty "
+                "label_source and labeler metadata."
+            )
+        if confirmed and not str(row.get("expected_domain") or "").strip():
+            return False, (
+                f"Human gold input is UNVERIFIED: confirmed row {index} needs expected_domain."
+            )
+    return True, ""
 
 
 def _json_cell(row: dict[str, str], field: str) -> list[dict]:
@@ -94,6 +138,8 @@ def run(variant: str, seeds_path: Path, gold_path: Path, *,
         baseline_path: Path | None = None) -> tuple[Path, Path]:
     seed_rows = _read_rows(seeds_path)
     gold_rows = _normalize_gold_rows(_read_rows(gold_path))
+    gold_valid, gold_reason = _validate_human_gold_rows(gold_rows)
+    metric_gold_rows = gold_rows if gold_valid else []
     result_rows, run_metrics = _read_results(results_path)
     baseline = None
     if baseline_path is not None and baseline_path.exists():
@@ -102,8 +148,10 @@ def run(variant: str, seeds_path: Path, gold_path: Path, *,
             raise ValueError("baseline JSON must be an object")
     report = build_baseline_report(
         len(seed_rows), len(gold_rows), variant,
-        gold_rows=gold_rows, result_rows=result_rows,
+        gold_rows=metric_gold_rows, result_rows=result_rows,
         run_metrics=run_metrics, baseline=baseline,
+        gold_input_status="VALID" if gold_valid else "UNVERIFIED",
+        gold_input_reason=gold_reason,
     )
     timestamp = datetime.now(timezone.utc)
     prefix = f"{timestamp:%Y-%m-%d}_{re.sub(r'[^A-Za-z0-9_-]+', '-', variant).strip('-')}"

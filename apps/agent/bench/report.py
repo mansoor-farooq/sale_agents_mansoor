@@ -235,6 +235,8 @@ def build_baseline_report(seed_count: int, gold_count: int, variant: str, *,
                           result_rows: list[dict[str, Any]] | None = None,
                           run_metrics: dict[str, Any] | None = None,
                           baseline: dict[str, Any] | None = None,
+                          gold_input_status: str | None = None,
+                          gold_input_reason: str | None = None,
                           now: datetime | None = None) -> dict[str, Any]:
     """Calculate metrics only from supplied frozen rows; absent evidence stays null."""
     gold_rows = gold_rows or []
@@ -248,6 +250,14 @@ def build_baseline_report(seed_count: int, gold_count: int, variant: str, *,
     gate, regressions = _release_gate(metrics, baseline, paid_provider_calls)
     kpi_comparison = _kpi_comparison(metrics, run_metrics, baseline)
     has_campaign_data = bool(result_rows)
+    if gold_input_status and gold_input_status != "VALID":
+        human_input_needed = gold_input_reason or (
+            "Provide a human-labeled 150-company Karachi FMCG gold set and frozen campaign result rows."
+        )
+    elif gold_count == 0 or not result_rows:
+        human_input_needed = "Provide a human-labeled 150-company Karachi FMCG gold set and frozen campaign result rows."
+    else:
+        human_input_needed = ""
     return {
         "variant": variant,
         "seed_count": seed_count,
@@ -270,9 +280,9 @@ def build_baseline_report(seed_count: int, gold_count: int, variant: str, *,
         "release_gate": gate,
         "regressions": regressions,
         "kpi_comparison": kpi_comparison,
-        "human_input_needed": ("Provide a human-labeled 150-company Karachi FMCG gold set and frozen campaign result rows."
-                               if gold_count == 0 or not result_rows
-                               else ""),
+        "gold_input_status": gold_input_status or "NOT_APPLICABLE",
+        "gold_input_reason": gold_input_reason or "",
+        "human_input_needed": human_input_needed,
         "note": ("No campaign result rows were supplied; operational KPIs are UNVERIFIED."
                  if not result_rows else "Metrics are calculated from supplied frozen rows only."),
     }
@@ -288,6 +298,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"- Seed rows: {report['seed_count']}",
         f"- Human-labeled gold rows: {report['gold_count']}",
+        f"- Gold input contract: {report.get('gold_input_status', 'NOT_APPLICABLE')}",
         f"- Discovery recall / coverage: {value('discovery_recall_pct', '%')}",
         f"- Non-abstained official-domain precision: {value('official_domain_precision_pct', '%')}",
         f"- Official-domain abstention rate: {value('abstention_rate_pct', '%')}",

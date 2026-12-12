@@ -2323,3 +2323,30 @@ Allowed files:
 No paid API, Gemini call, migration, seed/gold edit, file deletion/rename, or
 existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
 API `npx jest --runInBand`, and `git diff --check`.
+
+### Slice 82 — Enforce human-gold benchmark input contract
+
+Make the file-backed benchmark fail closed to `UNVERIFIED` unless the supplied
+gold CSV contains at least 150 unique company rows with explicit human label
+metadata. Each row must include a company name, parseable
+`official_domain_confirmed`, non-empty `label_source`, and non-empty `labeler`;
+confirmed rows must also include an expected domain. Duplicate company names or
+invalid/missing labels must remain unverified. Do not alter the in-memory
+synthetic fixture behavior of `build_baseline_report`, which existing offline
+tests use only to exercise metric arithmetic. Never create or edit
+`seeds.csv`/`gold.csv` data in this slice.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/bench/run_bench.py`
+- `apps/agent/bench/report.py`
+- `apps/agent/tests/test_bench_input_validation.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/82_human_gold_input_contract.md`
+
+Add offline tests for fewer than 150 rows, duplicate/malformed rows, and a
+valid 150-row in-memory packet. Run the full agent `pytest -q`, API
+`npx jest --runInBand`, web typecheck/build, and `git diff --check`. No paid or
+Gemini calls, migrations, seeds, dependency changes, file deletion/rename, or
+existing-test edits are allowed.
