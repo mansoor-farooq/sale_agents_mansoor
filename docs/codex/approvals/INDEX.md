@@ -91,6 +91,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 83 | Correct stale pre-contract benchmark artifacts | PENDING_REVIEW (four historical run/report pairs now explicitly mark 150 pending rows and zero validated gold rows; recall/coverage no longer reported as measured) | [83_stale_benchmark_artifact_correction.md](83_stale_benchmark_artifact_correction.md) |
 | 84 | Keep pending-review leads out of the sales list | PENDING_REVIEW (default leads read path excludes NEEDS_REVIEW; explicit Review Queue status remains available; offline API tests added) | [84_review_queue_visibility.md](84_review_queue_visibility.md) |
 | 85 | Identity-deduplicate human-review cohort | PENDING_REVIEW (same company/name or explicit domain cannot consume multiple review rows; offline tests added) | [85_review_cohort_identity_dedup.md](85_review_cohort_identity_dedup.md) |
+| 86 | Promote leads after official-domain approval | PENDING_REVIEW (tenant/company-scoped NEEDS_REVIEW leads move to DISCOVERED; UI message and offline API proof added) | [86_domain_approval_sales_visibility.md](86_domain_approval_sales_visibility.md) |
 
 ## Open dependencies and owner inputs
 

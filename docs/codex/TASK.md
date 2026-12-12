@@ -2422,3 +2422,31 @@ different names sharing one explicit domain. Run the focused test, full agent
 `pytest -q`, API `npx jest --runInBand`, and `git diff --check`. No paid/Gemini
 calls, migrations, seeds/gold edits, dependencies, existing-test edits, or file
 deletion/rename are allowed.
+
+### Slice 86 — Promote company leads after official-domain approval
+
+The owner decision is that approving an official domain with company-site and
+cross-reference evidence puts all of that company's leads into the sales list.
+The current approval path updates only the Company row, leaving `NEEDS_REVIEW`
+leads hidden by the default sales-list read guard. After a successful,
+tenant-scoped domain approval, promote only that company's
+`NEEDS_REVIEW` leads to honest `DISCOVERED` status. Preserve every other lead
+lifecycle status, assignment, evidence, and tenant boundary. Record the number
+promoted in the existing `DOMAIN_REVIEW_APPROVED` audit payload and response.
+Update the Review Queue success message so it reflects that existing leads are
+now sales-visible and enrichment is only a refresh step.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/api/src/leads/leads.service.ts`
+- `apps/api/src/leads/leads.domain-approval.sales.spec.ts` (new offline tests only)
+- `apps/web/app/(dashboard)/review-queue/page.tsx`
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/86_domain_approval_sales_visibility.md`
+
+Add offline tests proving tenant/company/status scoping, promotion count, and
+preservation of non-`NEEDS_REVIEW` statuses by the update predicate. No schema
+migration, seed/gold edit, paid/Gemini call, dependency change, existing-test
+edit, file deletion, or rename is allowed. Run focused and full API Jest,
+agent `pytest -q`, web `pnpm typecheck`, web `pnpm build`, and `git diff --check`.

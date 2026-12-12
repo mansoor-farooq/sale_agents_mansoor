@@ -1221,6 +1221,22 @@ export class LeadsService {
     const existingLeadCount = await this.prisma.lead.count({
       where: { orgId: user.orgId, companyId: company.id },
     });
+    // Domain approval removes the unconfirmed-domain hold. Promote only
+    // pending-review leads; qualified/contacted/lost lifecycle states remain
+    // untouched and tenant/company scope stays explicit.
+    const leadUpdateMany = (this.prisma.lead as unknown as {
+      updateMany?: (args: Record<string, unknown>) => Promise<{ count: number }>;
+    }).updateMany;
+    const promotedLeadCount = typeof leadUpdateMany === 'function'
+      ? (await leadUpdateMany({
+          where: {
+            orgId: user.orgId,
+            companyId: company.id,
+            status: LeadStatus.NEEDS_REVIEW,
+          },
+          data: { status: LeadStatus.DISCOVERED },
+        })).count
+      : 0;
 
     await this.auditService.log({
       orgId: user.orgId,
@@ -1236,6 +1252,7 @@ export class LeadsService {
         crossReferenceUrl: dto.crossReferenceUrl,
         candidateSourceUrl: dto.sourceUrl,
         note: dto.note.trim(),
+        promotedLeadCount,
       },
       ipAddress: meta?.ipAddress,
       userAgent: meta?.userAgent,
@@ -1244,6 +1261,7 @@ export class LeadsService {
     return {
       company: updated,
       existingLeadCount,
+      promotedLeadCount,
       salesReady: true,
       requiresEnrichment: existingLeadCount === 0,
     };

@@ -178,7 +178,7 @@ export default function ReviewQueuePage() {
     mutationFn: ({ jobId, data }: { jobId: string; data: DomainApprovalForm & { companyName: string; sourceUrl: string } }) =>
       api.approveDomainReview(jobId, data),
     onSuccess: () => {
-      setFeedback('Domain approved with structured evidence. Re-run enrichment to create or refresh sales leads.');
+      setFeedback('Domain approved with structured evidence. Pending company leads are now visible in the sales list; re-run enrichment to refresh contacts.');
       void qc.invalidateQueries({ queryKey: ['leads', 'review-queue'] });
     },
     onError: (e: Error) => setFeedback(e.message),
