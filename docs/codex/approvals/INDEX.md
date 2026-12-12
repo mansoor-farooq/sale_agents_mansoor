@@ -87,7 +87,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 79 | Invalidate website cache after evidence extractor change | PENDING_REVIEW (Layer G cache namespace v8; 443 agent tests, 119 API tests, web gates green; live source failure visible; no paid/Gemini calls) | [79_website_cache_version.md](79_website_cache_version.md) |
 | 80 | Bounded official-domain transient retry | PENDING_REVIEW (resolver retries one visible transient failure; 445 agent tests, 119 API tests, web gates green; no paid/Gemini calls) | [80_domain_resolver_retry.md](80_domain_resolver_retry.md) |
 | 81 | Final bounded campaign and persistence evidence | PENDING_REVIEW (same campaign completed: 5 discovered, 2 qualified, Shan phone + Chairman persisted; 0 paid/Gemini; UI browser tool unavailable) | [81_final_campaign_verification.md](81_final_campaign_verification.md) |
-| 82 | Human-gold benchmark input contract | PENDING_REVIEW (file-backed benchmark now requires 150 unique human-labelled rows with explicit metadata; existing in-memory fixtures unchanged) | [82_human_gold_input_contract.md](82_human_gold_input_contract.md) |
+| 82 | Human-gold benchmark input contract | PENDING_REVIEW (contract enforced; existing 150-row pending packet rejected honestly: 148 unique names, blank city evidence, 4 FMCG-term matches, no labels) | [82_human_gold_input_contract.md](82_human_gold_input_contract.md) |
 
 ## Open dependencies and owner inputs
 

@@ -37,6 +37,14 @@ Status: `PENDING_REVIEW`
   contract=UNVERIFIED`; no labels were created.
 - Local health after verification: API `200`, Agent `200`, Web `/login` `200`.
 
+## Existing pending packet audit
+
+`apps/agent/bench/review/2026-12-12_karachi_review_cohort.json` was checked as
+possible input but was not promoted to gold data: it has 150 pending rows but
+only 148 unique company names, blank city evidence, and only 4 rows whose
+source-provided industry text contains an owner-approved FMCG term. All 150
+rows remain `PENDING_HUMAN_REVIEW`; no labels were copied into `gold.csv`.
+
 ## Limitations
 
 - This slice does not create, edit, or infer any `seeds.csv`/`gold.csv` rows.
