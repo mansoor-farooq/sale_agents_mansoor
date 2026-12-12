@@ -2161,6 +2161,29 @@ agent `pytest -q`, API `npx jest --runInBand`, web typecheck/build, and
 `git diff --check`. A real pilot rerun is optional and must remain bounded,
 free-only, and read-only with respect to protected rows.
 
+### Slice 79 — Invalidate website cache after evidence extractor change
+
+Invalidate older website-analysis payloads after the Slice 78 contact extractor
+change so a long-lived worker cannot serve a pre-extractor `v7` payload and
+silently omit newly grounded inline decision-makers. Bump only the Layer G
+cache namespace to `v8`; preserve org, crawl-mode, company, domain, robots,
+rate-limit, and paid-provider boundaries. Add one offline regression proving
+the contact cache lookup uses the new namespace. Do not edit existing tests.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/sources/layer_g_website.py`
+- `apps/agent/tests/test_website_cache_version.py` (new offline test only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/79_website_cache_version.md`
+
+No paid API, Gemini call, migration, seed/gold edit, dependency change,
+file deletion/rename, or existing-test edit is allowed. Run focused tests, full
+agent `pytest -q`, API `npx jest --runInBand`, web typecheck/build, and
+`git diff --check`. A real pilot rerun is optional and must remain bounded,
+free-only, and read-only with respect to protected rows.
+
 ### Slice 71 — Second-campaign preflight packet (no execution)
 
 Prepare an owner-reviewable preflight for the next single bounded Karachi FMCG

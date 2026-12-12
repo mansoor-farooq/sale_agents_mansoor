@@ -60,6 +60,7 @@ class WebsiteAnalyzerSource(BaseSource):
     name = "Direct Company Website & Tech Stack Crawler"
     layer = 7
     reliability = 0.90
+    CACHE_VERSION = "v8"
 
     KEY_SUBPATHS = (
         "/about", "/about-us", "/contact", "/contact-us", "/team", "/leadership",
@@ -100,7 +101,7 @@ class WebsiteAnalyzerSource(BaseSource):
         org = str(company.raw_data.get("org_id") or "-")
         company_key = company.id or (company.domain or company.normalized_name or company.name).lower()
         crawl_mode = "contacts" if contact_extraction else "company_fit"
-        cache_key = f"v7:{crawl_mode}:{org}:{company_key}:{extract_domain(website) or website.lower()}"
+        cache_key = f"{self.CACHE_VERSION}:{crawl_mode}:{org}:{company_key}:{extract_domain(website) or website.lower()}"
         cached = None if allow_llm else self.cache.get("website_analysis", cache_key)
         if cached:
             for field in _CACHED_FIELDS:
