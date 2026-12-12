@@ -2134,6 +2134,33 @@ the offline gate is green, file deletion/rename, dependency change, or
 existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
 API `npx jest --runInBand`, web typecheck/build, and `git diff --check`.
 
+### Slice 78 — First-party inline decision-maker evidence
+
+Close the remaining free-only pilot gap where an official company page names a
+senior person inline (for example, `Mr. Sikander Sultan, Chairman, Shan Foods`)
+but the contact extractor only recognizes heading/card pairs. Extract a person
+and title only when both occur in the same fetched DOM block, the complete
+verbatim block is present in fetched page text/HTML, and the source URL and
+observed timestamp are present. Do not pair names or titles across sibling or
+parent blocks, do not infer an owner when no name is shown, and preserve all
+existing hidden-tag, relation-word, and source provenance guards. Feed the
+result through the existing `website_contacts` -> A5 path so persistence stays
+unchanged. Add only offline regressions; do not edit existing tests.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/tools/page_facts.py`
+- `apps/agent/tests/test_first_party_decision_makers.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/78_first_party_decision_makers.md`
+
+No paid API, Gemini call, migration, seed/gold edit, dependency change,
+file deletion/rename, or existing-test edit is allowed. Run focused tests, full
+agent `pytest -q`, API `npx jest --runInBand`, web typecheck/build, and
+`git diff --check`. A real pilot rerun is optional and must remain bounded,
+free-only, and read-only with respect to protected rows.
+
 ### Slice 71 — Second-campaign preflight packet (no execution)
 
 Prepare an owner-reviewable preflight for the next single bounded Karachi FMCG

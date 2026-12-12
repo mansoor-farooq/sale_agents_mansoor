@@ -462,7 +462,17 @@ _PERSON_TITLE_RE = re.compile(
     r"Director|Founder|Co-Founder|Owner|Partner|Manager)\b",
     re.I,
 )
-_PERSON_BLOCK_TAGS = ("article", "li", "tr", "div", "section")
+_INLINE_PERSON_TITLE_RE = re.compile(
+    r"\b(?:Mr|Mrs|Ms|Miss|Dr|Prof|Engr)\.?\s+"
+    r"(?P<name>[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+){1,3})\s*,\s*"
+    r"(?P<title>Chief Executive Officer|Managing Director|Deputy Managing Director|"
+    r"Chief Operating Officer|Chief Financial Officer|Chief Commercial Officer|"
+    r"Chief Technology Officer|General Manager|Operations Manager|Sales Manager|"
+    r"Marketing Manager|Procurement Manager|Supply Chain Manager|Human Resources Manager|"
+    r"Head of [A-Za-z &/-]{2,40}|CEO|COO|CFO|CTO|CMO|Chairman|Chairperson|President|"
+    r"Director|Founder|Co-Founder|Owner|Partner|Manager)\b"
+)
+_PERSON_BLOCK_TAGS = ("article", "li", "tr", "div", "section", "p")
 
 
 def _is_person_name(value: str) -> bool:
@@ -597,6 +607,12 @@ def extract_contact_evidence(
         if not block_text or (has_child_block and len(block_text) > 180) or block_text not in text:
             continue
         titles = list(dict.fromkeys(match.group(0).strip() for match in _PERSON_TITLE_RE.finditer(block_text)))
+        inline_match = _INLINE_PERSON_TITLE_RE.search(block_text)
+        if inline_match and not _RELATION_DISCONFIRMERS.search(block_text):
+            inline_name = inline_match.group("name").strip()
+            inline_title = inline_match.group("title").strip()
+            if _is_person_name(inline_name):
+                add("person", inline_name, block_text, "same_dom_block", inline_title)
         if len(titles) != 1:
             continue
         headings = block.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "strong", "b"], recursive=True)

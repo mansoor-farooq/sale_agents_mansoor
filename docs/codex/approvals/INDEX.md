@@ -83,6 +83,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 75 | Confirmed-ICP first-party website evidence stage | PENDING_REVIEW (LAYER_G required in-memory for confirmed policy; grounded claims reached lead metadata; 435 agent tests) | [75_confirmed_icp_website_stage.md](75_confirmed_icp_website_stage.md) |
 | 76 | Legacy-schema evidence persistence fallback | PENDING_REVIEW (SourceDocument/Claim 42P01 isolated; 5 real companies/5 leads persisted with visible warning; 436 agent tests, 0 paid/Gemini) | [76_legacy_schema_evidence_fallback.md](76_legacy_schema_evidence_fallback.md) |
 | 77 | Wikidata organization/company buyer recall | PENDING_REVIEW (explicit company/organization classes; service/food-delivery labels filtered; live query returned Shan and excluded Eatara; offline/full gates pending) | [77_wikidata_buyer_query.md](77_wikidata_buyer_query.md) |
+| 78 | First-party inline decision-maker evidence | PENDING_REVIEW (same-DOM inline name/title extraction; 442 agent tests, 119 API tests, web gates green; live Shan Chairman evidence verified; no paid/Gemini calls) | [78_first_party_decision_makers.md](78_first_party_decision_makers.md) |
 
 ## Open dependencies and owner inputs
 
