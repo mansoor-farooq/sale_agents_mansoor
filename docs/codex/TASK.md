@@ -2161,6 +2161,26 @@ agent `pytest -q`, API `npx jest --runInBand`, web typecheck/build, and
 `git diff --check`. A real pilot rerun is optional and must remain bounded,
 free-only, and read-only with respect to protected rows.
 
+### Slice 81 — Final bounded campaign and persistence evidence
+
+Record the final same-campaign free-only verification after Slices 78–80. Use
+only the existing campaign ID, never create a second campaign, and report DB
+rows for discovered companies, review/qualified outcomes, official-domain
+review metadata, source-backed contacts, named DecisionMakers, and visible
+provider failures. Record protected-row counts before/after and keep paid and
+Gemini calls at zero. This is an evidence log only; do not edit code, tests,
+schema, seeds, or gold labels.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/81_final_campaign_verification.md`
+
+No new campaign, migration, seed, cleanup, user/login mutation, paid API,
+Gemini call, or existing-test edit is allowed. Run read-only DB queries and
+health/build checks only.
+
 ### Slice 80 — Bounded official-domain transient retry
 
 Make the source-provided official-domain resolver resilient to one transient
