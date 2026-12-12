@@ -2161,6 +2161,30 @@ agent `pytest -q`, API `npx jest --runInBand`, web typecheck/build, and
 `git diff --check`. A real pilot rerun is optional and must remain bounded,
 free-only, and read-only with respect to protected rows.
 
+### Slice 80 — Bounded official-domain transient retry
+
+Make the source-provided official-domain resolver resilient to one transient
+network/5xx/rate-limit failure without changing its evidence threshold or
+abstention semantics. Retry at most once, honor a bounded `Retry-After` delay,
+and acquire the existing website rate limiter for every attempt. Never retry
+robots, policy, CAPTCHA, login, unsupported-content, circuit-open, or other
+hard blocks; the final failure must remain visible as `UNKNOWN` with its source
+outcome. Add offline tests for transient recovery and hard-block no-retry.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/tools/domain_resolver.py`
+- `apps/agent/tests/test_domain_resolver_retry.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/80_domain_resolver_retry.md`
+
+No paid API, Gemini call, migration, seed/gold edit, dependency change,
+file deletion/rename, or existing-test edit is allowed. Run focused tests, full
+agent `pytest -q`, API `npx jest --runInBand`, web typecheck/build, and
+`git diff --check`. A real pilot rerun is optional and must remain bounded,
+free-only, and read-only with respect to protected rows.
+
 ### Slice 79 — Invalidate website cache after evidence extractor change
 
 Invalidate older website-analysis payloads after the Slice 78 contact extractor

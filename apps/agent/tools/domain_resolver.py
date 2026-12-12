@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any
@@ -41,6 +42,7 @@ _NON_COMPANY_DOMAINS = NON_COMPANY_DOMAINS | frozenset(
 )
 _DEFAULT_CACHE = CacheManager()
 _DEFAULT_RATE_LIMITER = RateLimiter()
+_TRANSIENT_FETCH_OUTCOMES = frozenset({"NETWORK_ERROR", "HTTP_ERROR", "RATE_LIMITED"})
 
 
 def _matches_host(host: str, domains: frozenset[str]) -> bool:
@@ -298,12 +300,19 @@ async def resolve_official_domain(
         cache.set("official_domain_resolution", cache_key, result)
         return result
 
-    await rate_limiter.acquire("website", 25)
     if fetch is None:
         from tools.scraper import scrape_url
 
         fetch = scrape_url
-    page = await fetch(candidate_url)
+    page: ScrapedPage | None = None
+    for attempt in range(2):
+        await rate_limiter.acquire("website", 25)
+        page = await fetch(candidate_url)
+        if page.outcome not in _TRANSIENT_FETCH_OUTCOMES or attempt == 1:
+            break
+        retry_after = page.retry_after_sec or 0.25
+        await asyncio.sleep(min(max(float(retry_after), 0.1), 2.0))
+    assert page is not None
     candidate = score_domain_candidate(company, candidate_url, page)
     result = {
         "status": candidate["status"],
