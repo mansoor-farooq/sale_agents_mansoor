@@ -2398,3 +2398,27 @@ Add offline tests for the default exclusion and explicit Review Queue inclusion.
 Run full agent `pytest -q`, API `npx jest --runInBand`, web typecheck/build,
 and `git diff --check`. No existing-test edits, migrations, seeds, paid/Gemini
 calls, dependency changes, or file deletion/rename are allowed.
+
+### Slice 85 — Identity-deduplicate the human-review cohort
+
+The source-backed review exporter currently deduplicates only by source URL and
+domain. The same company can therefore consume multiple rows when it appears in
+Wikidata, OSM, a chamber, or a registry under different source URLs. Refine the
+exporter so the finite review packet contains one row per normalized company
+name and one row per explicit domain. The first valid source row wins; do not
+merge facts, infer identity beyond normalized name/domain equality, assign human
+labels, or modify `bench/seeds.csv` / `bench/gold.csv`.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/bench/review_cohort.py`
+- `apps/agent/tests/test_review_cohort_identity.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/85_review_cohort_identity_dedup.md`
+
+Add offline tests for the same company arriving from different source URLs and
+different names sharing one explicit domain. Run the focused test, full agent
+`pytest -q`, API `npx jest --runInBand`, and `git diff --check`. No paid/Gemini
+calls, migrations, seeds/gold edits, dependencies, existing-test edits, or file
+deletion/rename are allowed.

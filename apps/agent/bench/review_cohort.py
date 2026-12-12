@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -134,18 +135,28 @@ def _review_row(row: dict[str, Any]) -> dict[str, str]:
 
 
 def build_review_rows(candidates: list[dict[str, Any]], *, limit: int = 150) -> list[dict[str, str]]:
-    """Validate, deduplicate, and mark candidates without assigning labels."""
+    """Validate, identity-deduplicate, and mark candidates without labels.
+
+    A company can arrive from more than one approved source URL.  Keeping both
+    rows would consume the finite human-review cohort with duplicate companies
+    and later fail the unique-company gold-input contract.  The first explicit
+    source row wins; no facts are merged or inferred across sources.
+    """
     if not isinstance(candidates, list):
         raise ValueError("candidates must be a list")
     bounded_limit = max(0, min(int(limit), 150))
     rows: list[dict[str, str]] = []
-    seen: set[tuple[str, str]] = set()
+    seen_names: set[str] = set()
+    seen_domains: set[str] = set()
     for candidate in candidates:
         item = _review_row(candidate)
-        key = (item["source_url"].casefold(), item["domain"])
-        if key in seen:
+        name_key = re.sub(r"\s+", " ", item["company_name"].strip().casefold())
+        domain_key = item["domain"].strip().casefold()
+        if name_key in seen_names or (domain_key and domain_key in seen_domains):
             continue
-        seen.add(key)
+        seen_names.add(name_key)
+        if domain_key:
+            seen_domains.add(domain_key)
         rows.append(item)
         if len(rows) >= bounded_limit:
             break
