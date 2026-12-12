@@ -83,3 +83,16 @@ def test_existing_pending_packet_is_deduped_when_loaded():
     loaded = load_review_packet(packet)
 
     assert len(loaded) == 1
+
+
+def test_bounded_export_does_not_validate_candidates_after_limit():
+    valid = _candidate(
+        name="Alpha Foods",
+        source_url="https://www.wikidata.org/entity/Q1",
+        website="https://alpha.example/",
+    )
+    malformed = {**valid, "name": "", "company_name": ""}
+
+    rows = build_review_rows([valid, malformed], limit=1)
+
+    assert len(rows) == 1

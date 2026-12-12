@@ -2471,3 +2471,24 @@ Add an offline test for a duplicate already-exported packet. Run the focused
 test, full agent `pytest -q`, API `npx jest --runInBand`, and `git diff --check`.
 No paid/Gemini calls, migrations, seeds/gold edits, dependencies,
 existing-test edits, file deletion, or rename are allowed.
+
+### Slice 88 — Preserve bounded review-export validation
+
+Keep the review exporter bounded: once the requested number of unique valid
+rows is reached, later input rows must not be validated or able to fail that
+bounded export. This preserves the original limit contract while retaining the
+identity dedupe for names/domains and the strict validation of rows actually
+selected. Add an offline regression with a valid first row and malformed later
+row at `limit=1`.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/bench/review_cohort.py`
+- `apps/agent/tests/test_review_cohort_identity.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/88_bounded_review_export.md`
+
+Run the focused test, full agent `pytest -q`, API `npx jest --runInBand`, and
+`git diff --check`. No paid/Gemini calls, migrations, seeds/gold edits,
+dependencies, existing-test edits, file deletion, or rename are allowed.

@@ -93,6 +93,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 85 | Identity-deduplicate human-review cohort | PENDING_REVIEW (same company/name or explicit domain cannot consume multiple review rows; offline tests added) | [85_review_cohort_identity_dedup.md](85_review_cohort_identity_dedup.md) |
 | 86 | Promote leads after official-domain approval | PENDING_REVIEW (tenant/company-scoped NEEDS_REVIEW leads move to DISCOVERED; UI message and offline API proof added) | [86_domain_approval_sales_visibility.md](86_domain_approval_sales_visibility.md) |
 | 87 | Deduplicate already-exported review packets | PENDING_REVIEW (loader now applies identity dedupe before re-export; offline regression added) | [87_review_packet_loader_dedup.md](87_review_packet_loader_dedup.md) |
+| 88 | Preserve bounded review-export validation | PENDING_REVIEW (limit stops before later malformed rows; offline regression added) | [88_bounded_review_export.md](88_bounded_review_export.md) |
 
 ## Open dependencies and owner inputs
 

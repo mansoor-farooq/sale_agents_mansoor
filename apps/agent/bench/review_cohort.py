@@ -163,7 +163,12 @@ def build_review_rows(candidates: list[dict[str, Any]], *, limit: int = 150) -> 
     """
     if not isinstance(candidates, list):
         raise ValueError("candidates must be a list")
-    validated = [_review_row(candidate) for candidate in candidates]
+    bounded_limit = max(0, min(int(limit), 150))
+    validated: list[dict[str, str]] = []
+    for candidate in candidates:
+        validated.append(_review_row(candidate))
+        if len(_dedupe_rows(validated, bounded_limit)) >= bounded_limit:
+            break
     return _dedupe_rows(validated, limit)
 
 
