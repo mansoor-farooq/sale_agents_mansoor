@@ -1,8 +1,11 @@
 {
   "variant": "real_free_fmcg_pilot_v2",
   "seed_count": 0,
-  "gold_count": 150,
-  "discovery_recall_pct": 0.0,
+  "gold_count": 0,
+  "gold_input_rows": 150,
+  "gold_input_status": "UNVERIFIED",
+  "gold_input_reason": "Pre-contract 150-row packet was not validated as human-labelled; current gold.csv has 0 rows.",
+  "discovery_recall_pct": null,
   "official_domain_precision_pct": null,
   "abstention_rate_pct": 100.0,
   "source_backed_contact_yield_pct": 0.0,
@@ -14,7 +17,7 @@
   "batch_seconds": 112.795,
   "precision": null,
   "precision_status": "UNVERIFIED",
-  "coverage": 0.0,
+  "coverage": null,
   "contact_yield": 0.0,
   "freshness": null,
   "turnaround": 112.795,
@@ -33,7 +36,7 @@
     {
       "metric": "discovery_recall_pct",
       "baseline": null,
-      "current": 0.0,
+      "current": null,
       "delta": null,
       "status": "UNVERIFIED"
     },

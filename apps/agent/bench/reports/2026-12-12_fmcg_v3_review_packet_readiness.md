@@ -1,8 +1,13 @@
 # Day 7 Benchmark: fmcg_v3_review_packet_readiness
 
+> Correction: this pre-contract artifact contained 150 pending input rows, not
+> 150 validated human labels. Current `gold.csv` has zero validated rows, so
+> gold-dependent KPIs below are `UNVERIFIED`.
+
 - Seed rows: 0
-- Human-labeled gold rows: 150
-- Discovery recall / coverage: 0.0%
+- Human-labeled gold rows: 0
+- Gold input rows (unverified): 150
+- Discovery recall / coverage: UNVERIFIED
 - Non-abstained official-domain precision: UNVERIFIED
 - Official-domain abstention rate: 100.0%
 - Source-backed contact yield: 20.0%
@@ -24,7 +29,7 @@ Metrics are calculated from supplied frozen rows only.
 
 | KPI | Baseline | Current | Delta | Gate |
 |---|---:|---:|---:|---|
-| discovery_recall_pct | UNVERIFIED | 0.0 | UNVERIFIED | UNVERIFIED |
+| discovery_recall_pct | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
 | official_domain_precision_pct | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
 | abstention_rate_pct | UNVERIFIED | 100.0 | UNVERIFIED | UNVERIFIED |
 | source_backed_contact_yield_pct | UNVERIFIED | 20.0 | UNVERIFIED | UNVERIFIED |

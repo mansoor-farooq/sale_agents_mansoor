@@ -1,7 +1,10 @@
 {
   "variant": "reviewed_packet_smoke",
   "seed_count": 0,
-  "gold_count": 150,
+  "gold_count": 0,
+  "gold_input_rows": 150,
+  "gold_input_status": "UNVERIFIED",
+  "gold_input_reason": "Pre-contract 150-row packet was not validated as human-labelled; current gold.csv has 0 rows.",
   "discovery_recall_pct": null,
   "official_domain_precision_pct": null,
   "abstention_rate_pct": null,

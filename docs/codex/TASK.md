@@ -2350,3 +2350,29 @@ valid 150-row in-memory packet. Run the full agent `pytest -q`, API
 `npx jest --runInBand`, web typecheck/build, and `git diff --check`. No paid or
 Gemini calls, migrations, seeds, dependency changes, file deletion/rename, or
 existing-test edits are allowed.
+
+### Slice 83 — Correct stale pre-contract benchmark artifacts
+
+Correct the four tracked Day 7 benchmark run/report pairs that predate the
+human-gold input contract and currently say `Human-labeled gold rows: 150`.
+Keep the original files and operational observations, but mark the 150 input
+rows as `UNVERIFIED` (not human-labelled), set gold-dependent recall/coverage
+values to `UNVERIFIED`, and record the current truth that `gold.csv` has zero
+validated rows. Do not delete or rewrite unrelated benchmark artifacts.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/bench/runs/2026-12-12_fmcg_v3_review_packet_readiness.json`
+- `apps/agent/bench/runs/2026-12-12_real_free_fmcg_pilot_v2.json`
+- `apps/agent/bench/runs/2026-12-12_real_free_fmcg_pilot.json`
+- `apps/agent/bench/runs/2026-12-12_reviewed_packet_smoke.json`
+- `apps/agent/bench/reports/2026-12-12_fmcg_v3_review_packet_readiness.md`
+- `apps/agent/bench/reports/2026-12-12_real_free_fmcg_pilot_v2.md`
+- `apps/agent/bench/reports/2026-12-12_real_free_fmcg_pilot.md`
+- `apps/agent/bench/reports/2026-12-12_reviewed_packet_smoke.md`
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/83_stale_benchmark_artifact_correction.md`
+
+Run `git diff --check`; no code, tests, seeds/gold rows, dependencies,
+migrations, paid/Gemini calls, or file deletion/rename are allowed.

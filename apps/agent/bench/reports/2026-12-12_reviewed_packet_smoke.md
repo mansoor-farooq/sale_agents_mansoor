@@ -1,7 +1,12 @@
 # Day 7 Benchmark: reviewed_packet_smoke
 
+> Correction: this pre-contract artifact contained 150 pending input rows, not
+> 150 validated human labels. Current `gold.csv` has zero validated rows, so
+> gold-dependent KPIs below are `UNVERIFIED`.
+
 - Seed rows: 0
-- Human-labeled gold rows: 150
+- Human-labeled gold rows: 0
+- Gold input rows (unverified): 150
 - Discovery recall / coverage: UNVERIFIED
 - Non-abstained official-domain precision: UNVERIFIED
 - Official-domain abstention rate: UNVERIFIED

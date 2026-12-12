@@ -88,6 +88,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 80 | Bounded official-domain transient retry | PENDING_REVIEW (resolver retries one visible transient failure; 445 agent tests, 119 API tests, web gates green; no paid/Gemini calls) | [80_domain_resolver_retry.md](80_domain_resolver_retry.md) |
 | 81 | Final bounded campaign and persistence evidence | PENDING_REVIEW (same campaign completed: 5 discovered, 2 qualified, Shan phone + Chairman persisted; 0 paid/Gemini; UI browser tool unavailable) | [81_final_campaign_verification.md](81_final_campaign_verification.md) |
 | 82 | Human-gold benchmark input contract | PENDING_REVIEW (contract enforced; existing 150-row pending packet rejected honestly: 148 unique names, blank city evidence, 4 FMCG-term matches, no labels) | [82_human_gold_input_contract.md](82_human_gold_input_contract.md) |
+| 83 | Correct stale pre-contract benchmark artifacts | PENDING_REVIEW (four historical run/report pairs now explicitly mark 150 pending rows and zero validated gold rows; recall/coverage no longer reported as measured) | [83_stale_benchmark_artifact_correction.md](83_stale_benchmark_artifact_correction.md) |
 
 ## Open dependencies and owner inputs
 
