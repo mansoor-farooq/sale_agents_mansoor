@@ -17,6 +17,7 @@ WIKIDATA_SPARQL_URL = "https://query.wikidata.org/sparql"
 _USER_AGENT = "sale-agents-wikidata-discovery/1.0 (+https://infotech.com.pk)"
 _LICENSE_NOTE = "Wikidata structured data is available under CC0 1.0 Universal."
 _PARSER_VERSION = "wikidata-sparql-v1"
+_QUERY_VERSION = "v2"
 _ENTITY_ID_RE = re.compile(r"^Q[1-9]\d*$")
 _OWNER_CONFIRMED_FMCG_TERMS = (
     "tea",
@@ -27,6 +28,10 @@ _OWNER_CONFIRMED_FMCG_TERMS = (
     "confectionery",
     "consumer goods",
     "fmcg",
+)
+_EXCLUDED_SERVICE_INDUSTRY_RE = (
+    "online food ordering|food delivery|restaurant|catering|retail|grocery|"
+    "supermarket|hospitality|hotel|cafe|food ordering"
 )
 
 
@@ -82,7 +87,8 @@ def _industry_clause(industry_terms: tuple[str, ...]) -> str:
     )
     return (
         "?company wdt:P452 ?industry . ?industry rdfs:label ?industryLabel . "
-        f"FILTER(LANG(?industryLabel) = \"en\" && ({literals}))"
+        f"FILTER(LANG(?industryLabel) = \"en\" && ({literals}) "
+        f"&& !REGEX(LCASE(STR(?industryLabel)), \"{_EXCLUDED_SERVICE_INDUSTRY_RE}\"))"
     )
 
 
@@ -98,7 +104,12 @@ PREFIX schema: <http://schema.org/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX bd: <http://www.bigdata.com/rdf#>
 SELECT DISTINCT ?company ?companyLabel ?website ?countryLabel ?industryLabel ?sourceRecordDate WHERE {{
-  ?company wdt:P17 wd:{qid} ; wdt:P31 wd:Q4830453 ; wdt:P856 ?website .
+  ?company wdt:P17 wd:{qid} ; wdt:P856 ?website .
+  {{ ?company wdt:P31 wd:Q4830453 . }}
+  UNION
+  {{ ?company wdt:P31 wd:Q783794 . }}
+  UNION
+  {{ ?company wdt:P31 wd:Q43229 . }}
   BIND({country_literal} AS ?countryLabel)
   {industry_clause}
   OPTIONAL {{ ?company schema:dateModified ?sourceRecordDate . }}
@@ -141,7 +152,7 @@ class WikidataCandidateSource(BaseSource):
             if isinstance(icp_policy, dict):
                 raw_terms = icp_policy.get("industries")
         industry_terms = _normalize_industry_terms(raw_terms)
-        cache_key = f"{current_org_id()}:{country.casefold()}:{limit}:{'|'.join(industry_terms)}"
+        cache_key = f"{_QUERY_VERSION}:{current_org_id()}:{country.casefold()}:{limit}:{'|'.join(industry_terms)}"
         cached = self.cache.get("wikidata_candidates", cache_key)
         if cached is not None:
             return [RawCompany(**item) for item in cached]

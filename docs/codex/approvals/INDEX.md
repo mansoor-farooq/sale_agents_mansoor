@@ -82,6 +82,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 74 | Direct transport for free public sources | PENDING_REVIEW (proxy-independent OSM/Wikidata/website HTTP; 434 agent tests, 20 API suites/119 tests; no paid/Gemini calls) | [74_direct_free_transport.md](74_direct_free_transport.md) |
 | 75 | Confirmed-ICP first-party website evidence stage | PENDING_REVIEW (LAYER_G required in-memory for confirmed policy; grounded claims reached lead metadata; 435 agent tests) | [75_confirmed_icp_website_stage.md](75_confirmed_icp_website_stage.md) |
 | 76 | Legacy-schema evidence persistence fallback | PENDING_REVIEW (SourceDocument/Claim 42P01 isolated; 5 real companies/5 leads persisted with visible warning; 436 agent tests, 0 paid/Gemini) | [76_legacy_schema_evidence_fallback.md](76_legacy_schema_evidence_fallback.md) |
+| 77 | Wikidata organization/company buyer recall | PENDING_REVIEW (explicit company/organization classes; service/food-delivery labels filtered; live query returned Shan and excluded Eatara; offline/full gates pending) | [77_wikidata_buyer_query.md](77_wikidata_buyer_query.md) |
 
 ## Open dependencies and owner inputs
 

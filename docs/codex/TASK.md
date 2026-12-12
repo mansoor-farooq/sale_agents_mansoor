@@ -2109,6 +2109,31 @@ No paid API, Gemini call, migration, seed/gold edit, file deletion/rename, or
 existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
 API `npx jest --runInBand`, web typecheck/build, and `git diff --check`.
 
+### Slice 77 — Wikidata organization/company buyer recall
+
+Keep the existing country/company query shape for compatibility, but also
+allow explicit Wikidata `company` and `organization` types so real FMCG
+companies that are not typed exactly as `business enterprise` are not dropped.
+For owner-confirmed
+FMCG terms, exclude explicit service/food-delivery/restaurant/retail industry
+labels from discovery. These are query filters only: no search term becomes a
+company fact, and first-party domain resolution, crawl evidence, and the ICP
+gate remain authoritative. Add offline query regressions without changing
+existing tests.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/sources/layer_l_wikidata.py`
+- `apps/agent/tests/test_wikidata_buyer_query.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/77_wikidata_buyer_query.md`
+
+No paid API, Gemini call, migration, seed/gold edit, live campaign rerun until
+the offline gate is green, file deletion/rename, dependency change, or
+existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
+API `npx jest --runInBand`, web typecheck/build, and `git diff --check`.
+
 ### Slice 71 — Second-campaign preflight packet (no execution)
 
 Prepare an owner-reviewable preflight for the next single bounded Karachi FMCG
