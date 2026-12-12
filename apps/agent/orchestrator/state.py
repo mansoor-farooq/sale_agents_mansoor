@@ -10,6 +10,10 @@ class AgentState(TypedDict, total=False):
     job_id: str | None
     mode: str
     config: dict[str, Any]
+    # Confirmed campaign ICP snapshot forwarded from the API. Keeping this in
+    # the graph schema prevents LangGraph from dropping the policy between
+    # discovery/research and the company-fit/contact gates.
+    icp_policy: dict[str, Any] | None
     current_stage: str
     status: str
 

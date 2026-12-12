@@ -2087,3 +2087,51 @@ Allowed files:
 No live campaign rerun, DB write, migration, seed/gold edit, dependency change,
 or existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
 API `npx jest --runInBand`, and `git diff --check`.
+
+### Slice 72 — Owner-confirmed campaign ICP policy wiring
+
+Allow a campaign creator to pass an explicit, owner-confirmed `icp_policy` in
+the campaign config so the existing company-fit gate and service-fit pipeline
+can enforce observed buyer criteria during a real campaign. The API must copy
+only the validated policy fields into the campaign snapshot and agent dispatch;
+unconfirmed or malformed policies must be ignored or rejected fail-closed and
+must never become observed company facts. Existing `icpId`/SavedIcp behavior
+and legacy campaigns remain unchanged. No SavedIcp row is created, updated, or
+deleted by this slice.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/api/src/campaigns/campaigns.service.ts`
+- `apps/api/src/campaigns/campaigns.policy.spec.ts` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/72_campaign_icp_policy_wiring.md`
+
+The normalized policy is accepted only for `SUPER_ADMIN`, requires
+`confirmed=true`, a non-empty `id`, an integer `version >= 1`, and string-list
+criteria (`cities`, `industries`, `business_types`, `target_services`,
+`operational_terms`) plus optional bounded employee/role fields. No paid API,
+Gemini call, schema migration, seed/gold edit, file deletion/rename, or
+existing-test edit is allowed. Run the new focused Jest test, full agent
+`pytest -q`, API `npx jest --runInBand`, and `git diff --check`.
+
+### Slice 73 — Preserve confirmed ICP policy through the agent graph
+
+Keep the API-dispatched, owner-confirmed `icp_policy` in the LangGraph state
+schema so discovery, company-fit, contact, and scoring stages receive the same
+validated snapshot. This is state propagation only: do not infer facts, weaken
+eligibility, or alter legacy/unconfirmed behavior. Add an offline regression
+test proving a confirmed policy survives graph state validation and is consumed
+by the company-fit gate. No database schema or row changes are allowed.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/orchestrator/state.py`
+- `apps/agent/tests/test_campaign_icp_policy_propagation.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/73_campaign_icp_policy_propagation.md`
+
+No paid API, Gemini call, migration, seed/gold edit, file deletion/rename, or
+existing-test edit is allowed. Run the focused test, full agent `pytest -q`,
+API `npx jest --runInBand`, and `git diff --check`.

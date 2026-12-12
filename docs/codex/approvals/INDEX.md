@@ -77,6 +77,8 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 69 | Bounded verified-only OSM query payload | PENDING_REVIEW (compact query; read-only probe 0 rows with visible 502/invalid/empty outcomes; 427 agent, 116 API tests) | [69_osm_verified_query_budget.md](69_osm_verified_query_budget.md) |
 | 70 | Owner-confirmed FMCG Wikidata term expansion | PENDING_REVIEW (FMCG shorthand expands to explicit labels; read-only probe returned 5 candidates; 429 agent, 116 API tests) | [70_wikidata_fmcg_term_expansion.md](70_wikidata_fmcg_term_expansion.md) |
 | 71 | Owner-approved bounded free-only Karachi FMCG campaign | PENDING_REVIEW (1 API campaign; 5 Wikidata companies/5 review leads; 4 domain candidates PASS-but-review-pending, 1 robots UNKNOWN; 0 contacts/DMs; 0 paid/Gemini calls; only two approved SourceConfigs upserted) | [71_second_campaign_preflight.md](71_second_campaign_preflight.md) |
+| 72 | Owner-confirmed campaign ICP policy wiring | PENDING_REVIEW (SUPER_ADMIN-only validated policy passthrough; campaign 8dc6ff49 saved 5 real Wikidata companies; initial run exposed dropped policy; post-fix same-id rerun hit visible OSM/Wikidata connection errors; 0 paid/Gemini calls) | [72_campaign_icp_policy_wiring.md](72_campaign_icp_policy_wiring.md) |
+| 73 | Campaign ICP policy propagation through LangGraph state | PENDING_REVIEW (state schema fix + 2 offline regressions; 431 agent tests, 20 API suites/119 tests; post-fix live PASS pending free-source connectivity) | [73_campaign_icp_policy_propagation.md](73_campaign_icp_policy_propagation.md) |
 
 ## Open dependencies and owner inputs
 

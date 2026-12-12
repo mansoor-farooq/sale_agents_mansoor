@@ -61,6 +61,76 @@ const CLIENT_CONFIG_KEYS = [
   'own_website_url',
 ] as const;
 
+const OWNER_ICP_LIST_FIELDS = [
+  'cities',
+  'industries',
+  'business_types',
+  'target_services',
+  'operational_terms',
+  'target_roles',
+] as const;
+
+function normalizeOwnerConfirmedIcpPolicy(
+  raw: unknown,
+  user: AuthUser,
+): Record<string, unknown> | null {
+  if (raw === undefined || raw === null) return null;
+  if (user.role !== UserRole.SUPER_ADMIN) {
+    throw new ForbiddenException('Only a SUPER_ADMIN can submit an owner-confirmed ICP policy');
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new BadRequestException('icp_policy must be an object');
+  }
+
+  const input = raw as Record<string, unknown>;
+  if (input.confirmed !== true) {
+    throw new BadRequestException('icp_policy.confirmed must be true');
+  }
+  const id = typeof input.id === 'string' ? input.id.trim() : '';
+  const version = input.version;
+  if (!id || !Number.isInteger(version) || Number(version) < 1) {
+    throw new BadRequestException('icp_policy requires a non-empty id and integer version >= 1');
+  }
+
+  const normalized: Record<string, unknown> = {
+    id,
+    version: Number(version),
+    confirmed: true,
+  };
+  for (const field of OWNER_ICP_LIST_FIELDS) {
+    const value = input[field];
+    if (value === undefined) continue;
+    if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !item.trim())) {
+      throw new BadRequestException(`icp_policy.${field} must be a list of non-empty strings`);
+    }
+    normalized[field] = Array.from(new Set(value.map((item) => item.trim())));
+  }
+
+  for (const field of ['min_employees', 'max_employees'] as const) {
+    const value = input[field];
+    if (value === undefined || value === null) continue;
+    if (!Number.isInteger(value) || Number(value) < 0) {
+      throw new BadRequestException(`icp_policy.${field} must be a non-negative integer`);
+    }
+    normalized[field] = Number(value);
+  }
+  if (
+    normalized.min_employees !== undefined &&
+    normalized.max_employees !== undefined &&
+    Number(normalized.min_employees) > Number(normalized.max_employees)
+  ) {
+    throw new BadRequestException('icp_policy.min_employees exceeds max_employees');
+  }
+
+  if (input.named_person_required !== undefined) {
+    if (typeof input.named_person_required !== 'boolean') {
+      throw new BadRequestException('icp_policy.named_person_required must be boolean');
+    }
+    normalized.named_person_required = input.named_person_required;
+  }
+  return normalized;
+}
+
 @Injectable()
 export class CampaignsService {
   private readonly logger = new Logger(CampaignsService.name);
@@ -251,6 +321,7 @@ export class CampaignsService {
     this.ensureNotReadOnly(user);
 
     const rawConfig = (dto.config ?? {}) as Record<string, unknown>;
+    const ownerConfirmedIcpPolicy = normalizeOwnerConfirmedIcpPolicy(rawConfig.icp_policy, user);
     const enableOsm = rawConfig.enableOsm === true || rawConfig.enable_osm === true;
     const enableWikidata = rawConfig.enableWikidata === true || rawConfig.enable_wikidata === true;
     const requestedSourceLayers = Array.isArray(rawConfig.sourceLayers)
@@ -294,7 +365,7 @@ export class CampaignsService {
     }
 
     let icpId: string | null = null;
-    let icpPolicy: Record<string, unknown> | null = null;
+    let icpPolicy: Record<string, unknown> | null = ownerConfirmedIcpPolicy;
     if (dto.icpId) {
       const icp = await this.prisma.savedIcp.findFirst({
         where: { id: dto.icpId, orgId: user.orgId },
