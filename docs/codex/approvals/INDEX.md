@@ -102,6 +102,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 94 | Record evidence-schema deployment readiness | PENDING_REVIEW (read-only DB status: migration 0012 pending; Evidence present, Claim/SourceDocument absent; no DB mutation) | [94_evidence_schema_readiness.md](94_evidence_schema_readiness.md) |
 | 95 | Make legacy evidence fallback actionable | PENDING_REVIEW (migration identifier now visible in persistence warning; 469 agent tests, 122 API tests; no DB mutation) | [95_legacy_evidence_warning.md](95_legacy_evidence_warning.md) |
 | 96 | Expose evidence persistence readiness in API health | PENDING_REVIEW (health now distinguishes ready/legacy_fallback/unknown; 469 agent tests, 125 API tests; no migration) | [96_health_evidence_readiness.md](96_health_evidence_readiness.md) |
+| 97 | Correct audit finding classifications | PENDING_REVIEW (C-1 to C-4 confirmed, C-5 partial; C-3 cache masking wording corrected; docs-only) | [97_audit_finding_classifications.md](97_audit_finding_classifications.md) |
 
 ## Open dependencies and owner inputs
 

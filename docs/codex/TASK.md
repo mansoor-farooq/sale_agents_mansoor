@@ -2644,6 +2644,25 @@ Run focused tests, full agent `pytest -q`, API `npx jest --runInBand`, and
 `git diff --check`. Do not edit existing tests, touch web/API/schema rows,
 keys, migrations, seeds, dependencies, or make live provider calls.
 
+### Slice 97 — Correct audit finding classifications
+
+Record the owner-reviewed corrections in the audit report without changing
+application code or test behavior. C-1 to C-4 remain confirmed findings;
+C-5 must be listed under partial findings. C-1 must state that the behavior
+is code-confirmed but only a bug if paid providers are intended in production.
+C-3 must describe the 75-day DNS fallback cache masking risk and the current
+lockdown cache-read guard, without claiming ZeroBounce is permanently skipped.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/97_audit_finding_classifications.md`
+- `docs/bugs/2026-12-14-all-findings.md`
+
+No application code, tests, schema, database, keys, providers, or dependencies
+may change. Verify the report diff and preserve unrelated working-tree files.
+
 ### Slice 93 — Persist and show named manager fallback status
 
 The manager fallback decision is currently present in the transient A5 payload,
