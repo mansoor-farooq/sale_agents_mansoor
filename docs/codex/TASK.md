@@ -2563,6 +2563,28 @@ bounded URL selection, raw-text non-persistence, and zero paid/Gemini calls.
 Run focused tests, full agent `pytest -q`, API `npx jest --runInBand`, and
 `git diff --check`.
 
+### Slice 96 — Expose evidence persistence readiness in API health
+
+The API health endpoint currently reports database connectivity as healthy even
+when migration `0012_claims_evidence` is unapplied. Add a non-breaking,
+read-only readiness field that distinguishes normalized evidence persistence
+(`ready`) from the legacy metadata fallback (`legacy_fallback`) and names the
+required migration when degraded. Keep HTTP status and existing health fields
+unchanged; do not block traffic or auto-apply anything.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/api/src/health/health.controller.ts`
+- `apps/api/src/health/health.controller.spec.ts` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/96_health_evidence_readiness.md`
+
+Add offline tests for ready, legacy fallback, and unknown schema-check states.
+Run focused and full API Jest, full agent `pytest -q`, and `git diff --check`.
+No migration, seed, DB mutation, schema change, dependency, key, paid call,
+Gemini call, or existing-test edit is allowed.
+
 ### Slice 95 — Make legacy evidence fallback actionable
 
 Keep the legacy no-migration fallback unchanged, but replace its generic
