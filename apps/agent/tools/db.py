@@ -585,7 +585,8 @@ class DatabaseClient:
                         except Exception:
                             pass
                         company.setdefault("_persistence_warnings", []).append(
-                            "Evidence tables unavailable; validated claims retained only in lead metadata"
+                            "Evidence claim tables unavailable (apply migration 0012_claims_evidence); "
+                            "validated claims retained only in lead metadata"
                         )
                         logger.warning("evidence_tables_unavailable", company_id=cid)
                 return cid

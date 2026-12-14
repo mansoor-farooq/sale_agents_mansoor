@@ -2563,6 +2563,27 @@ bounded URL selection, raw-text non-persistence, and zero paid/Gemini calls.
 Run focused tests, full agent `pytest -q`, API `npx jest --runInBand`, and
 `git diff --check`.
 
+### Slice 95 — Make legacy evidence fallback actionable
+
+Keep the legacy no-migration fallback unchanged, but replace its generic
+warning with a structured, visible message naming the unapplied
+`0012_claims_evidence` migration and stating that validated claims remain in
+lead metadata. This is observability only: no migration, schema change, DB
+mutation, provider call, or change to claim/lead decisions.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/tools/db.py`
+- `apps/agent/tests/test_legacy_schema_evidence_fallback.py` (append offline assertion only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/95_legacy_evidence_warning.md`
+
+Add an offline assertion for the migration identifier and retained-metadata
+wording. Run the focused fallback test, full agent `pytest -q`, API
+`npx jest --runInBand`, and `git diff --check`. No existing test edit,
+migration, seed, dependency, key, or paid/Gemini call is allowed.
+
 ### Slice 92 — Manager fallback for hidden leadership
 
 Some private companies do not publish directors, owners, CEOs, or board

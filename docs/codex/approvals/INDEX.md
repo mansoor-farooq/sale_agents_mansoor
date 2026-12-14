@@ -100,6 +100,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 92 | Manager fallback for hidden leadership | PENDING_REVIEW (same-block manager channels, executive precedence, manager fallback; 469 agent tests, 122 API tests; no paid/Gemini calls) | [92_manager_fallback_decision_makers.md](92_manager_fallback_decision_makers.md) |
 | 93 | Persist and show named manager fallback status | PENDING_REVIEW (website fallback marker + UI badge; 469 agent tests, 122 API tests, web build 25/25; no paid/Gemini calls) | [93_manager_fallback_visibility.md](93_manager_fallback_visibility.md) |
 | 94 | Record evidence-schema deployment readiness | PENDING_REVIEW (read-only DB status: migration 0012 pending; Evidence present, Claim/SourceDocument absent; no DB mutation) | [94_evidence_schema_readiness.md](94_evidence_schema_readiness.md) |
+| 95 | Make legacy evidence fallback actionable | PENDING_REVIEW (migration identifier now visible in persistence warning; 469 agent tests, 122 API tests; no DB mutation) | [95_legacy_evidence_warning.md](95_legacy_evidence_warning.md) |
 
 ## Open dependencies and owner inputs
 

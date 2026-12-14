@@ -62,6 +62,9 @@ def test_missing_evidence_tables_do_not_rollback_real_company_persistence(monkey
 
     assert result == COMPANY
     assert company["_persistence_warnings"]
+    warning = company["_persistence_warnings"][0]
+    assert "0012_claims_evidence" in warning
+    assert "retained only in lead metadata" in warning
     assert any('INSERT INTO "Company"' in sql for sql in statements)
     assert "RAW PAGE MUST NOT BE PERSISTED" not in str(statements)
     assert "ROLLBACK TO SAVEPOINT evidence_persistence" in statements
