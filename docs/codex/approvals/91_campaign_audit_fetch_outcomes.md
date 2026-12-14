@@ -44,6 +44,8 @@ Wikidata, confirmed ICP v3) completed with a visible `PARTIAL` outcome:
 - `git diff --check`: exit `0` (only LF/CRLF normalization warnings)
 - Local stack health after code reload: Web `200` (`/login`), API `200`
   (`/api/health`), Agent `200` (`/health`).
+- Commit/push: `717a100 feat: audit persisted campaign evidence outcomes`
+  pushed normally to `origin/claude/project-thread-60fzyz`.
 
 ## What is next / limitations
 
