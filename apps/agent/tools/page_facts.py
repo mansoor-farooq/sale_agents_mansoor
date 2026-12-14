@@ -456,8 +456,10 @@ _NON_PERSON_NAME_RE = re.compile(
 _PERSON_TITLE_RE = re.compile(
     r"\b(?:Chief Executive Officer|Managing Director|Deputy Managing Director|"
     r"Chief Operating Officer|Chief Financial Officer|Chief Commercial Officer|"
-    r"Chief Technology Officer|General Manager|Operations Manager|Sales Manager|"
-    r"Marketing Manager|Procurement Manager|Supply Chain Manager|Human Resources Manager|"
+    r"Chief Technology Officer|General Manager|Operations Manager|Production Manager|"
+    r"Plant Manager|Factory Manager|Warehouse Manager|Distribution Manager|Sales Manager|"
+    r"Commercial Manager|Marketing Manager|Procurement Manager|Supply Chain Manager|"
+    r"Human Resources Manager|HR Manager|"
     r"Head of [A-Za-z &/-]{2,40}|CEO|COO|CFO|CTO|CMO|Chairman|Chairperson|President|"
     r"Director|Founder|Co-Founder|Owner|Partner|Manager)\b",
     re.I,
@@ -467,8 +469,10 @@ _INLINE_PERSON_TITLE_RE = re.compile(
     r"(?P<name>[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+){1,3})\s*,\s*"
     r"(?P<title>Chief Executive Officer|Managing Director|Deputy Managing Director|"
     r"Chief Operating Officer|Chief Financial Officer|Chief Commercial Officer|"
-    r"Chief Technology Officer|General Manager|Operations Manager|Sales Manager|"
-    r"Marketing Manager|Procurement Manager|Supply Chain Manager|Human Resources Manager|"
+    r"Chief Technology Officer|General Manager|Operations Manager|Production Manager|"
+    r"Plant Manager|Factory Manager|Warehouse Manager|Distribution Manager|Sales Manager|"
+    r"Commercial Manager|Marketing Manager|Procurement Manager|Supply Chain Manager|"
+    r"Human Resources Manager|HR Manager|"
     r"Head of [A-Za-z &/-]{2,40}|CEO|COO|CFO|CTO|CMO|Chairman|Chairperson|President|"
     r"Director|Founder|Co-Founder|Owner|Partner|Manager)\b"
 )
@@ -490,7 +494,7 @@ def extract_contact_evidence(
     """Extract public contact observations only when source excerpts are verbatim."""
     if not url or not observed_at:
         return []
-    observations: list[dict[str, str]] = []
+    observations: list[dict[str, Any]] = []
 
     def add(field: str, value: str, excerpt: str, method: str, job_title: str | None = None) -> None:
         value = value.strip()
@@ -509,6 +513,26 @@ def extract_contact_evidence(
         if job_title:
             item["job_title"] = job_title
         observations.append(item)
+
+    def attach_person_channels(full_name: str, block_excerpt: str) -> None:
+        """Attach channels only when they occur in the same grounded person block."""
+        person = next(
+            (
+                item
+                for item in reversed(observations)
+                if item.get("field") == "person" and item.get("value") == full_name
+            ),
+            None,
+        )
+        if person is None:
+            return
+        for email in EMAIL_REGEX.findall(block_excerpt):
+            if is_allowed_company_email(email):
+                person["business_email"] = email
+                break
+        for match in PHONE_REGEX.finditer(block_excerpt):
+            person["work_phone"] = match.group(0).strip()
+            break
 
     visible_links = BeautifulSoup(raw_html or "", "html.parser")
     for tag in visible_links(["script", "style", "noscript", "template"]):
@@ -570,6 +594,7 @@ def extract_contact_evidence(
             title = value.get("jobTitle") or value.get("job_title")
             if "person" in kind_names and isinstance(name, str) and isinstance(title, str) and _is_person_name(name):
                 add("person", name, source, "jsonld_person", title.strip())
+                attach_person_channels(name, source)
                 email = value.get("email")
                 phone = value.get("telephone")
                 if isinstance(email, str):
@@ -613,6 +638,7 @@ def extract_contact_evidence(
             inline_title = inline_match.group("title").strip()
             if _is_person_name(inline_name):
                 add("person", inline_name, block_text, "same_dom_block", inline_title)
+                attach_person_channels(inline_name, block_text)
         if len(titles) != 1:
             continue
         headings = block.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "strong", "b"], recursive=True)
@@ -626,6 +652,7 @@ def extract_contact_evidence(
         )
         if len(names) == 1:
             add("person", names[0], block_text, "same_dom_block", titles[0])
+            attach_person_channels(names[0], block_text)
     return observations
 
 
@@ -660,6 +687,10 @@ def merge_contact_evidence(observations: list[dict[str, str]]) -> list[dict[str,
         if field == "person":
             contact["full_name"] = value
             contact["job_title"] = title
+            if observation.get("business_email"):
+                contact["business_email"] = observation["business_email"]
+            if observation.get("work_phone"):
+                contact["work_phone"] = observation["work_phone"]
         source_url = observation["source_url"]
         if source_url not in contact["source_urls"]:
             contact["source_urls"].append(source_url)

@@ -97,6 +97,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 89 | Campaign output evidence audit | PENDING_REVIEW (read-only fresh-source cross-check helper; 458 agent tests, 122 API tests; no provider calls) | [89_campaign_output_evidence_audit.md](89_campaign_output_evidence_audit.md) |
 | 90 | Wire campaign output audit into persisted runs | PENDING_REVIEW (pre-save bounded re-fetch/audit stage; 464 agent tests, 122 API tests; no paid/Gemini calls) | [90_campaign_output_audit_integration.md](90_campaign_output_audit_integration.md) |
 | 91 | Make persisted campaign audit fetch outcomes honest | PENDING_REVIEW (OK fetches separated from failures; 465 agent tests, 122 API tests; live campaign evidence logged; no paid/Gemini calls) | [91_campaign_audit_fetch_outcomes.md](91_campaign_audit_fetch_outcomes.md) |
+| 92 | Manager fallback for hidden leadership | PENDING_REVIEW (same-block manager channels, executive precedence, manager fallback; 469 agent tests, 122 API tests; no paid/Gemini calls) | [92_manager_fallback_decision_makers.md](92_manager_fallback_decision_makers.md) |
 
 ## Open dependencies and owner inputs
 

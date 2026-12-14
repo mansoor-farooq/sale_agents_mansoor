@@ -15,7 +15,21 @@ from tools.query_builder import QueryBuilder
 _DEFAULT_ROLES = (
     "CEO|Chief Executive Officer|Managing Director|CFO|Chief Financial Officer|CTO|COO|"
     "Head of IT|IT Manager|Finance Director|Supply Chain Director|Operations Manager|"
-    "Director|Founder|Owner|General Manager|Head of Sales|Sales Director"
+    "Production Manager|Plant Manager|Factory Manager|Warehouse Manager|Distribution Manager|"
+    "Procurement Manager|Supply Chain Manager|Commercial Manager|Marketing Manager|"
+    "Sales Manager|HR Manager|Human Resources Manager|Director|Founder|Owner|"
+    "General Manager|Head of Sales|Sales Director"
+)
+_EXECUTIVE_TITLE_PATTERN = re.compile(
+    r"\b(?:ceo|chief executive officer|managing director|director|chairman|chairperson|"
+    r"president|founder|co-founder|owner|cfo|chief financial officer|coo|chief operating officer|"
+    r"cto|chief technology officer)\b",
+    re.I,
+)
+_MANAGER_TITLE_PATTERN = re.compile(
+    r"\b(?:manager|head of|supervisor|plant|factory|warehouse|distribution|procurement|"
+    r"operations|production|commercial|marketing|sales|finance|hr|human resources)\b",
+    re.I,
 )
 _NAME_GROUP = r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})"
 
@@ -236,12 +250,17 @@ class DecisionMakerFinderAgent(BaseAgent):
                 if not full_name or not src_url or not excerpt:
                     continue
                 title = str(contact.get("job_title") or "").strip() or None
+                business_email = str(contact.get("business_email") or "").strip() or None
+                work_phone = str(contact.get("work_phone") or "").strip() or None
                 candidates.append(
                     RawDecisionMaker(
                         company_id=comp_id,
                         full_name=full_name,
                         normalized_name=normalize_name(full_name),
                         job_title=title,
+                        business_email=business_email,
+                        work_phone=work_phone,
+                        phone_source=PhoneSource.PUBLICLY_LISTED if work_phone else PhoneSource.UNVERIFIED,
                         person_status=PersonStatus.PROBABLE_MATCH,
                         source_url=src_url,
                         source_type="LAYER_G_WEBSITE",
@@ -309,6 +328,19 @@ class DecisionMakerFinderAgent(BaseAgent):
                 candidates.extend(
                     await self._active_dm_search(comp, comp_id, preferred_roles=preferred_roles)
                 )
+
+            # Named managers are a safe fallback only when no named executive,
+            # owner, director, or CEO/MD candidate was observed for this company.
+            named_candidates = [candidate for candidate in candidates if candidate.full_name]
+            has_named_executive = any(
+                _EXECUTIVE_TITLE_PATTERN.search(candidate.job_title or "")
+                for candidate in named_candidates
+            )
+            if not has_named_executive:
+                for candidate in named_candidates:
+                    if _MANAGER_TITLE_PATTERN.search(candidate.job_title or ""):
+                        candidate.is_fallback_route = True
+                        candidate.fallback_channel = "manager_contact"
 
             # 4. Keep an official company route in state for outreach fallback, but do not
             # treat it as a DecisionMaker. Persistence filters unnamed routes as well.

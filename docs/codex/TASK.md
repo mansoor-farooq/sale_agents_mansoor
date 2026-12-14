@@ -2563,6 +2563,44 @@ bounded URL selection, raw-text non-persistence, and zero paid/Gemini calls.
 Run focused tests, full agent `pytest -q`, API `npx jest --runInBand`, and
 `git diff --check`.
 
+### Slice 92 — Manager fallback for hidden leadership
+
+Some private companies do not publish directors, owners, CEOs, or board
+members. When a named manager is explicitly shown on the company's own public
+page, use that manager as a clearly-labelled fallback decision maker rather
+than inventing senior contacts or using an unrelated person. Preserve the
+existing source/evidence rules: same-DOM-block name/title pairing only,
+verbatim source excerpts, source URL and observed timestamp required, and no
+search-provider or paid-provider calls.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/tools/page_facts.py`
+- `apps/agent/agents/a5_dm_finder.py`
+- `apps/agent/tests/test_manager_fallback_decision_makers.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/92_manager_fallback_decision_makers.md`
+
+The slice must:
+
+- retain same-block manager email/phone evidence on the person observation
+  only when that channel appears in the same DOM/JSON-LD person block;
+- expand deterministic manager-role matching for operations, production,
+  supply-chain, procurement, sales, plant, warehouse, factory, distribution,
+  commercial, marketing, finance, and HR managers without broad name/title
+  pairing;
+- mark named managers as `is_fallback_route=true` with
+  `fallback_channel=manager_contact` only when no named executive/owner/
+  director/CEO/MD candidate exists for that company;
+- keep generic company routes separate from named DecisionMaker persistence;
+- add offline tests for manager fallback, same-block contact channels,
+  separate-block rejection, executive precedence, and zero provider calls.
+
+Run focused tests, full agent `pytest -q`, API `npx jest --runInBand`, and
+`git diff --check`. Do not edit existing tests, touch web/API/schema rows,
+keys, migrations, seeds, dependencies, or make live provider calls.
+
 ### Slice 91 — Make persisted campaign audit fetch outcomes honest
 
 The first bounded real Karachi FMCG run showed that the Slice 90 audit stage
