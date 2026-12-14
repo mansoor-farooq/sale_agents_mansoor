@@ -7,7 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { JobStatus, LeadStatus, NoteType, Prisma, UserRole } from '@prisma/client';
+import { CampaignStatus, LeadStatus, NoteType, Prisma, UserRole } from '@prisma/client';
 import { AgentsGateway } from '../agents/agents.gateway';
 import { AuditService } from '../audit/audit.service';
 import { ExportableLead, ExportService } from '../export/export.service';
@@ -961,24 +961,19 @@ export class LeadsService {
   async getReviewQueue(user: AuthUser) {
     this.ensureCanAccessLeads(user);
 
-    const agentJobClient = (this.prisma as unknown as {
-      agentJob?: { findMany?: (args: Record<string, unknown>) => Promise<unknown[]> };
-    }).agentJob;
-    const domainJobPromise = agentJobClient?.findMany
-      ? agentJobClient.findMany({
-          where: {
-            orgId: user.orgId,
-            status: { in: [JobStatus.COMPLETED, JobStatus.FAILED] },
-          },
-          orderBy: { updatedAt: 'desc' },
-          take: 100,
-          select: {
-            id: true,
-            stageResults: true,
-            batch: { select: { campaignId: true } },
-          },
-        })
-      : Promise.resolve([]);
+    const domainJobPromise = this.prisma.campaign.findMany({
+      where: {
+        orgId: user.orgId,
+        status: { in: [CampaignStatus.COMPLETED, CampaignStatus.FAILED] },
+        deletedAt: null,
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+      select: {
+        id: true,
+        stageResults: true,
+      },
+    });
 
     const [reviewLeads, companies, domainJobs] = await Promise.all([
       this.prisma.lead.findMany({
@@ -1083,7 +1078,6 @@ export class LeadsService {
       const typedJob = job as {
         id?: unknown;
         stageResults?: unknown;
-        batch?: { campaignId?: unknown } | null;
       };
       if (typeof typedJob.id !== 'string') continue;
       const stageResults = typedJob.stageResults;
@@ -1112,7 +1106,7 @@ export class LeadsService {
           : [];
         domainReviews.push({
           jobId: typedJob.id,
-          campaignId: typeof typedJob.batch?.campaignId === 'string' ? typedJob.batch.campaignId : null,
+          campaignId: typeof typedJob.id === 'string' ? typedJob.id : null,
           companyName: raw.company_name,
           source: raw.source,
           sourceUrl,
@@ -1133,7 +1127,7 @@ export class LeadsService {
 
   async approveDomainReview(
     user: AuthUser,
-    jobId: string,
+    campaignId: string,
     dto: ApproveDomainReviewDto,
     meta?: RequestMeta,
   ) {
@@ -1142,13 +1136,13 @@ export class LeadsService {
       throw new ForbiddenException('Only reviewers can approve official domains');
     }
 
-    const job = await this.prisma.agentJob.findFirst({
-      where: { id: jobId, orgId: user.orgId },
+    const campaign = await this.prisma.campaign.findFirst({
+      where: { id: campaignId, orgId: user.orgId, deletedAt: null },
       select: { id: true, stageResults: true },
     });
-    if (!job) throw new NotFoundException('Domain review job not found');
+    if (!campaign) throw new NotFoundException('Domain review campaign not found');
 
-    const stageResults = job.stageResults;
+    const stageResults = campaign.stageResults;
     const identityStage = stageResults && typeof stageResults === 'object' && !Array.isArray(stageResults)
       ? (stageResults as Record<string, unknown>).identity_resolve
       : null;
@@ -1245,7 +1239,7 @@ export class LeadsService {
       entityType: 'Company',
       entityId: company.id,
       newValue: {
-        jobId,
+        campaignId,
         companyName: dto.companyName,
         approvedDomain: approvedHost,
         companySiteUrl: dto.websiteUrl,

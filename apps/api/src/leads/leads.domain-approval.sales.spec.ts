@@ -16,9 +16,9 @@ describe('LeadsService domain approval sales visibility', () => {
     const companyUpdate = jest.fn().mockResolvedValue({ id: 'company-1', name: 'Example Foods' });
     const audit = { log: jest.fn().mockResolvedValue(undefined) };
     const prisma: any = {
-      agentJob: {
+      campaign: {
         findFirst: jest.fn().mockResolvedValue({
-          id: 'job-org-1',
+          id: 'campaign-org-1',
           stageResults: {
             identity_resolve: {
               domain_review_queue: [{
@@ -45,7 +45,7 @@ describe('LeadsService domain approval sales visibility', () => {
     };
 
     const service = new LeadsService(prisma, audit as any, {} as any);
-    const result = await service.approveDomainReview(manager, 'job-org-1', {
+    const result = await service.approveDomainReview(manager, 'campaign-org-1', {
       companyName: 'Example Foods',
       sourceUrl: 'https://www.wikidata.org/entity/Q12345',
       approvedDomain: 'example.test',

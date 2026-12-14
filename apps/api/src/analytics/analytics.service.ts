@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { EmailStatus, JobStatus, LeadCategory, LeadStatus } from '@prisma/client';
+import { CampaignStatus, EmailStatus, LeadCategory, LeadStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -98,8 +98,8 @@ export class AnalyticsService {
       this.prisma.lead.count({
         where: { orgId, status: LeadStatus.NEEDS_REVIEW },
       }),
-      this.prisma.agentJob.count({
-        where: { orgId, status: JobStatus.RUNNING },
+      this.prisma.campaign.count({
+        where: { orgId, status: CampaignStatus.RUNNING, deletedAt: null },
       }),
     ]);
 

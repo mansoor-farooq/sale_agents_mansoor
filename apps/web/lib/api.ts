@@ -549,6 +549,7 @@ export const api = {
           savedLeads: number;
           saveFailures: number;
           providerProblems: Record<string, string>;
+          errorLog?: Array<{ stage: string; error: string; status: string; timestamp: string }>;
         } | null;
       }
     >(`/api/campaigns/${id}`);

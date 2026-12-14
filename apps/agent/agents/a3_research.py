@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import structlog
 from datetime import datetime, timezone
 from typing import Any
 
@@ -11,6 +12,8 @@ from models.evidence import EvidenceRecord
 from pydantic import ValidationError
 from sources.waterfall import SourceWaterfall
 from tools.cache_manager import CacheManager
+
+logger = structlog.get_logger(__name__)
 from tools.eligibility import IcpPolicy
 from tools.lead_quality import job_signals_enabled
 from tools.source_guard import build_source_registry
@@ -183,7 +186,15 @@ def confirmed_icp_policy(state: dict[str, Any]) -> IcpPolicy | None:
         policy = IcpPolicy.model_validate(raw_policy)
     except (ValidationError, TypeError, ValueError):
         return None
-    return policy if policy.confirmed else None
+    if not policy.confirmed:
+        logger.warning(
+            "icp_policy_unconfirmed_legacy_ungated",
+            icp_id=policy.id,
+            icp_version=policy.version,
+            campaign_id=state.get("campaign_id"),
+        )
+        return None
+    return policy
 
 
 class CompanyContactResearchAgent(BaseAgent):

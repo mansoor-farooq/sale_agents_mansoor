@@ -12,8 +12,8 @@ const webDev = pnpmProcess(['--filter', '@infa/web', 'dev']);
 const services = [
   {
     name: 'api',
-    port: 3001,
-    healthUrl: 'http://127.0.0.1:3001/api/health',
+    port: 5001,
+    healthUrl: 'http://127.0.0.1:5001/api/health',
     command: apiDev.command,
     args: apiDev.args,
     cwd: rootDir,
@@ -22,20 +22,20 @@ const services = [
   },
   {
     name: 'web',
-    port: 3000,
-    healthUrl: 'http://127.0.0.1:3000/login',
+    port: 5000,
+    healthUrl: 'http://127.0.0.1:5000/dashboard',
     command: webDev.command,
     args: webDev.args,
     cwd: rootDir,
-    processPatterns: ['next dev -H 0.0.0.0 -p 3000', '--filter @infa/web dev'],
+    processPatterns: ['next dev -H 0.0.0.0 -p 5000', '--filter @infa/web dev'],
     expected: (body) => body.includes('Sales Agent Team'),
   },
   {
     name: 'agent',
-    port: 8001,
-    healthUrl: 'http://127.0.0.1:8001/health',
+    port: 5002,
+    healthUrl: 'http://127.0.0.1:5002/health',
     command: resolve(rootDir, 'apps/agent/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'),
-    args: ['-m', 'uvicorn', 'main:app', '--host', '0.0.0.0', '--port', '8001', '--reload'],
+    args: ['-m', 'uvicorn', 'main:app', '--host', '0.0.0.0', '--port', '5002', '--reload'],
     cwd: resolve(rootDir, 'apps/agent'),
     processPatterns: ['uvicorn main:app'],
     expected: (body) => body.includes('agent_graph_ready'),
@@ -175,8 +175,8 @@ try {
   services.forEach(start);
   await Promise.all(services.map(waitForHealth));
   console.log('\n[dev] all services are ready:');
-  console.log('      Web   http://localhost:3000');
-  console.log('      API   http://localhost:3001/api/health');
+  console.log('      Web   http://localhost:5000');
+  console.log('      API   http://localhost:5001/api/health');
   console.log('      Agent http://localhost:8001/health');
   console.log('[dev] press Ctrl+C once to stop all three services.');
   await new Promise(() => {});

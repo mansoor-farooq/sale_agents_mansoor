@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import hmac
 from typing import Any
 from uuid import uuid4
@@ -358,6 +359,37 @@ async def preview_website(payload: WebsitePreviewRequest) -> dict[str, Any]:
         "sources": list(dict.fromkeys(claim["source_url"] for claim in claims if claim.get("source_url"))),
         "crawl": crawl.summary(),
         "paidApiCalls": 0,
+    }
+
+
+class VerdictEnrichRequest(BaseModel):
+    domain: str = Field(..., min_length=3, max_length=253)
+
+
+@app.post("/internal/verdict/enrich", dependencies=[Depends(require_internal_caller)])
+async def verdict_enrich_domain(payload: VerdictEnrichRequest) -> dict[str, Any]:
+    """Run Verdict's free enrichment pipeline on a single domain."""
+    from models.company import EnrichedCompany
+    from sources.verdict_source import VerdictSource
+
+    source = VerdictSource()
+    company = EnrichedCompany(
+        name=payload.domain,
+        domain=payload.domain,
+        website=f"https://{payload.domain}",
+        source_url=f"https://{payload.domain}",
+        primary_source="LAYER_M_VERDICT",
+    )
+    enriched, signals = await source.enrich(company)
+    return {
+        "domain": payload.domain,
+        "enriched_at": datetime.now(timezone.utc).isoformat(),
+        "signals": [sig.model_dump(mode="json") for sig in signals],
+        "signal_count": len(signals),
+        "warnings": [
+            "SMTP port-25 probing disabled by FREE_ONLY_LOCKDOWN",
+            "Bing search disabled by FREE_ONLY_LOCKDOWN",
+        ],
     }
 
 

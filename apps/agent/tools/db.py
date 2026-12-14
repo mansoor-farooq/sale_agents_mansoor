@@ -286,86 +286,30 @@ class DatabaseClient:
                         (lead_id, dm_id, int(dm.get("priority") or 1), lead_id, org_id, company_id),
                     )
 
-    def ensure_job_batch(self, org_id: str, campaign_id: str, total_jobs: int = 0) -> str | None:
-        if not (_is_valid_uuid(org_id) and _is_valid_uuid(campaign_id)):
-            return None
-        with self.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    'SELECT id FROM "AgentJobBatch" '
-                    'WHERE "campaignId" = %s::uuid AND "orgId" = %s::uuid '
-                    'ORDER BY "createdAt" DESC LIMIT 1',
-                    (campaign_id, org_id),
-                )
-                existing = cur.fetchone()
-                if existing:
-                    cur.execute(
-                        'UPDATE "AgentJobBatch" SET status = %s::"JobStatus", "totalJobs" = GREATEST("totalJobs", %s), "updatedAt" = NOW() '
-                        'WHERE id = %s',
-                        (JobStatus.RUNNING.value, total_jobs, existing["id"]),
-                    )
-                    return str(existing["id"])
-                batch_id = _new_cuid()
-                cur.execute(
-                    'INSERT INTO "AgentJobBatch" (id, "orgId", "campaignId", status, "totalJobs", "startedAt", "createdAt", "updatedAt") '
-                    'VALUES (%s, %s::uuid, %s::uuid, %s::"JobStatus", %s, NOW(), NOW(), NOW())',
-                    (batch_id, org_id, campaign_id, JobStatus.RUNNING.value, total_jobs),
-                )
-                return batch_id
-
-    def upsert_agent_job(
+    def update_campaign_run_data(
         self,
-        org_id: str,
-        batch_id: str,
-        company_id: str | None,
-        current_stage: AgentStage,
-        status: JobStatus,
-        retry_count: int,
+        campaign_id: str,
         stage_results: dict[str, Any],
         error_log: list[dict[str, Any]],
-        job_id: str | None = None,
-    ) -> str | None:
-        if not _is_valid_uuid(org_id):
-            return None
-        safe_company_id = company_id if _is_valid_uuid(company_id) else None
-        jid = job_id or _new_cuid()
-        with self.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    'INSERT INTO "AgentJob" '
-                    '(id, "orgId", "batchId", "companyId", "currentStage", status, "retryCount", "stageResults", "errorLog", "startedAt", "createdAt", "updatedAt") '
-                    'VALUES (%s, %s::uuid, %s, %s::uuid, %s::"AgentStage", %s::"JobStatus", %s, %s::jsonb, %s::jsonb, NOW(), NOW(), NOW()) '
-                    'ON CONFLICT (id) DO UPDATE SET '
-                    '"companyId" = COALESCE(EXCLUDED."companyId", "AgentJob"."companyId"), '
-                    '"currentStage" = EXCLUDED."currentStage", '
-                    'status = EXCLUDED.status, '
-                    '"retryCount" = EXCLUDED."retryCount", '
-                    '"stageResults" = EXCLUDED."stageResults", '
-                    '"errorLog" = EXCLUDED."errorLog", '
-                    '"completedAt" = CASE WHEN EXCLUDED.status IN (\'COMPLETED\', \'FAILED\', \'FAILED_REVIEW_REQUIRED\', \'SKIPPED_DUPLICATE\') THEN NOW() ELSE "AgentJob"."completedAt" END, '
-                    '"updatedAt" = NOW()',
-                    (
-                        jid,
-                        org_id,
-                        batch_id,
-                        safe_company_id,
-                        current_stage.value,
-                        status.value,
-                        retry_count,
-                        json.dumps(stage_results, default=str),
-                        json.dumps(error_log, default=str),
-                    ),
-                )
-                return jid
-
-    def update_job_batch_total(self, batch_id: str | None, total_jobs: int) -> None:
-        if not batch_id:
+        run_summary: dict[str, Any] | None = None,
+    ) -> None:
+        if not _is_valid_uuid(campaign_id):
             return
         with self.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    'UPDATE "AgentJobBatch" SET "totalJobs" = GREATEST("totalJobs", %s), "updatedAt" = NOW() WHERE id = %s',
-                    (max(0, int(total_jobs)), batch_id),
+                    'UPDATE "Campaign" SET '
+                    '"stageResults" = %s::jsonb, '
+                    '"errorLog" = %s::jsonb, '
+                    '"runSummary" = %s::jsonb, '
+                    '"updatedAt" = NOW() '
+                    'WHERE id = %s::uuid',
+                    (
+                        json.dumps(stage_results, default=str),
+                        json.dumps(error_log, default=str),
+                        json.dumps(run_summary, default=str) if run_summary else None,
+                        campaign_id,
+                    ),
                 )
 
     def upsert_company(self, org_id: str, company: dict[str, Any]) -> str | None:
@@ -804,7 +748,6 @@ class DatabaseClient:
         qualified: int = 0,
         failed: int = 0,
         status: str | None = None,
-        batch_id: str | None = None,
     ) -> None:
         if not _is_valid_uuid(campaign_id):
             return
@@ -826,10 +769,4 @@ class DatabaseClient:
                         '"totalDiscovered" = %s, "totalResearched" = %s, "totalQualified" = %s, "totalFailed" = %s, "updatedAt" = NOW() '
                         'WHERE id = %s::uuid',
                         (discovered, researched, qualified, failed, campaign_id),
-                    )
-                if batch_id and status in ("COMPLETED", "FAILED"):
-                    batch_status = JobStatus.COMPLETED.value if status == "COMPLETED" else JobStatus.FAILED.value
-                    cur.execute(
-                        'UPDATE "AgentJobBatch" SET status = %s::"JobStatus", "completedJobs" = %s, "failedJobs" = %s, "completedAt" = NOW(), "updatedAt" = NOW() WHERE id = %s',
-                        (batch_status, researched, failed, batch_id),
                     )

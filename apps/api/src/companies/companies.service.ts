@@ -474,11 +474,6 @@ export class CompaniesService {
         data: { companyId: dto.targetCompanyId },
       });
 
-      await tx.agentJob.updateMany({
-        where: { companyId: sourceId, orgId: user.orgId },
-        data: { companyId: dto.targetCompanyId },
-      });
-
       const createdMerge = await tx.companyMerge.create({
         data: {
           mergedFromId: sourceId,

@@ -139,6 +139,4 @@ async def verify_email(
         "provider": "dns_mx_fallback",
         "checked_at": now_iso,
     }
-    if allow_paid:
-        cache_mgr.set("email_verification", normalized, result)
     return result

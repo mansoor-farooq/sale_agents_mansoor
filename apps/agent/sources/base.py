@@ -75,6 +75,10 @@ class BaseSource(ABC):
     layer: int = 0
     reliability: float = 0.7
 
+    # Decay applied per runtime failure; floor prevents reliability reaching zero.
+    _RELIABILITY_DECAY: float = 0.05
+    _RELIABILITY_FLOOR: float = 0.1
+
     def __init__(
         self,
         cache: CacheManager | None = None,
@@ -83,6 +87,22 @@ class BaseSource(ABC):
         self.cache = cache or CacheManager()
         self.rate_limiter = rate_limiter or RateLimiter()
         self.logger = structlog.get_logger().bind(source=self.code, layer=self.layer)
+        self._runtime_reliability: float = self.reliability
+
+    def record_source_failure(self) -> None:
+        """Degrade runtime reliability on each observed failure."""
+        self._runtime_reliability = max(
+            self._RELIABILITY_FLOOR,
+            self._runtime_reliability - self._RELIABILITY_DECAY,
+        )
+        self.logger.debug(
+            "source_reliability_degraded",
+            runtime_reliability=round(self._runtime_reliability, 3),
+        )
+
+    @property
+    def current_reliability(self) -> float:
+        return self._runtime_reliability
 
     async def discover(self, query_params: dict[str, Any]) -> list[RawCompany]:
         """Discover candidate companies for the given campaign parameters."""

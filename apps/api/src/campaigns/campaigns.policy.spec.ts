@@ -49,7 +49,6 @@ describe('CampaignsService owner-confirmed ICP policy wiring', () => {
         create: jest.fn(({ data }: any) => Promise.resolve({ ...campaign, config: data.config })),
         update: jest.fn().mockResolvedValue({ ...campaign, status: 'RUNNING', startedAt: new Date() }),
       },
-      agentJobBatch: { create: jest.fn().mockResolvedValue({ id: 'batch-1' }) },
     } as any;
   }
 

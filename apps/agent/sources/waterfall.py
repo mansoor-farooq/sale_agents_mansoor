@@ -22,6 +22,7 @@ from sources.layer_i_b2b import B2BProviderSource
 from sources.layer_j_osm import OSMOverpassSource
 from sources.layer_k_places import GooglePlacesSource
 from sources.layer_l_wikidata import WikidataCandidateSource
+from sources.verdict_source import VerdictSource
 from tools.cache_manager import CacheManager
 from tools.rate_limiter import RateLimiter
 from tools.source_guard import (
@@ -62,6 +63,7 @@ class SourceWaterfall:
         self.layer_j = OSMOverpassSource(cache=self.cache, rate_limiter=self.rate_limiter)
         self.layer_k = GooglePlacesSource(cache=self.cache, rate_limiter=self.rate_limiter)
         self.layer_l = WikidataCandidateSource(cache=self.cache, rate_limiter=self.rate_limiter)
+        self.layer_m = VerdictSource(cache_manager=self.cache, rate_limiter=self.rate_limiter)
 
     def layers_for_discovery_mode(self, mode: DiscoveryMode | str) -> list[BaseSource]:
         mode_val = mode.value if isinstance(mode, DiscoveryMode) else str(mode)
@@ -121,8 +123,10 @@ class SourceWaterfall:
             str((cfg or {}).get("code") or "") == self.layer_k.code and (cfg or {}).get("enabled", True)
             for cfg in (source_configs or [])
         )
-        if google_places_requested:
-            provider_policy_guard("google_places", "discovery")
+        if google_places_requested and self.layer_k.code not in seen_source_codes:
+            if provider_policy_guard("google_places", "discovery"):
+                seen_source_codes.add(self.layer_k.code)
+                sources.append(self.layer_k)
         wikidata_flag_provided = "enable_wikidata" in query_params or "enableWikidata" in query_params
         wikidata_requested = query_params.get("enable_wikidata") is True or query_params.get("enableWikidata") is True
         wikidata_tenant_enabled = any(
@@ -191,6 +195,7 @@ class SourceWaterfall:
                     "status": 0,
                     "error": sanitize_incident_text(str(exc)),
                 })
+                source.record_source_failure()
                 logger.warning("waterfall_discovery_layer_failed", source=source.code, error=str(exc))
 
         if not run_all_verified_free_public_sources:
@@ -274,6 +279,7 @@ class SourceWaterfall:
                 self.layer_d,
                 self.layer_f,
                 self.layer_i,
+                self.layer_m,
             ]
             if include_job_signals:
                 enrichment_layers.insert(4, self.layer_h)

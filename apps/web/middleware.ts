@@ -25,17 +25,22 @@ export function middleware(request: NextRequest) {
     return response;
   };
 
-  const isProtected = PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
+  // Auth & login bypass: allow all routes directly without login
+  // const isProtected = PROTECTED_PREFIXES.some(
+  //   (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  // );
+  //
+  // if (isProtected && !hasSession) {
+  //   const loginUrl = new URL('/login', request.url);
+  //   loginUrl.searchParams.set('next', pathname);
+  //   return noStore(NextResponse.redirect(loginUrl));
+  // }
+  //
+  // if (pathname === '/login' && hasSession) {
+  //   return noStore(NextResponse.redirect(new URL('/dashboard', request.url)));
+  // }
 
-  if (isProtected && !hasSession) {
-    const loginUrl = new URL('/login', request.url);
-    loginUrl.searchParams.set('next', pathname);
-    return noStore(NextResponse.redirect(loginUrl));
-  }
-
-  if (pathname === '/login' && hasSession) {
+  if (pathname === '/login') {
     return noStore(NextResponse.redirect(new URL('/dashboard', request.url)));
   }
 

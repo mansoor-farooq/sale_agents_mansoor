@@ -106,12 +106,15 @@ class DecisionMakerFinderAgent(BaseAgent):
                 p_email = str(item.get("personal_email") or "").strip() or None
                 if p_email and p_email.lower() not in lower_text:
                     p_email = None
+                job_title = str(item.get("job_title") or "").strip() or None
+                if job_title and job_title.lower() not in lower_text:
+                    job_title = None
                 found.append(
                     RawDecisionMaker(
                         company_id=company_id,
                         full_name=full_name,
                         normalized_name=norm,
-                        job_title=str(item.get("job_title") or "").strip() or None,
+                        job_title=job_title,
                         linkedin_url=li_url,
                         personal_email=p_email,
                         person_status=PersonStatus.PROBABLE_MATCH,

@@ -1,0 +1,68 @@
+{
+  "http_status": 201,
+  "target_url": "https://www.python.org",
+  "paidApiCalls": 0,
+  "status": "PARTIAL",
+  "website": "https://www.python.org/",
+  "companyName": "Python.org",
+  "contacts_count": 4,
+  "contacts_sample": [
+    {
+      "field": "email",
+      "value": "python-announce@python.org",
+      "source_url": "https://www.python.org/about/help/",
+      "passage": "python-announce@python.org (mailto:python-announce@python.org)",
+      "fetched_at": "2026-12-10T06:08:22.664694+00:00",
+      "method": "mailto_link"
+    },
+    {
+      "field": "email",
+      "value": "psf@python.org",
+      "source_url": "https://www.python.org/about/help/",
+      "passage": "psf@python.org (mailto:psf@python.org)",
+      "fetched_at": "2026-12-10T06:08:22.664694+00:00",
+      "method": "mailto_link"
+    },
+    {
+      "field": "email",
+      "value": "webmaster@python.org",
+      "source_url": "https://www.python.org/about/help/",
+      "passage": "webmaster@python.org (mailto:webmaster@python.org)",
+      "fetched_at": "2026-12-10T06:08:22.664694+00:00",
+      "method": "mailto_link"
+    },
+    {
+      "field": "email",
+      "value": "legal@python.org",
+      "source_url": "https://www.python.org/about/legal/",
+      "passage": "legal@python.org (mailto:legal@python.org)",
+      "fetched_at": "2026-12-10T06:08:22.224702+00:00",
+      "method": "mailto_link"
+    }
+  ],
+  "sources": [
+    "https://www.python.org/",
+    "https://www.python.org/about/",
+    "https://www.python.org/about/apps/",
+    "https://www.python.org/about/quotes/",
+    "https://www.python.org/about/gettingstarted/",
+    "https://www.python.org/about/help/",
+    "https://www.python.org/about/legal/",
+    "https://www.python.org/psf-landing/"
+  ],
+  "crawl_summary": {
+    "pages_read": [
+      "https://www.python.org/",
+      "https://www.python.org/about/",
+      "https://www.python.org/about/apps/",
+      "https://www.python.org/about/quotes/",
+      "https://www.python.org/about/gettingstarted/",
+      "https://www.python.org/about/help/",
+      "https://www.python.org/about/legal/",
+      "https://www.python.org/psf-landing/"
+    ],
+    "not_read": [],
+    "stopped_because": "PAGE_BUDGET",
+    "unvisited_urls": 88
+  }
+}

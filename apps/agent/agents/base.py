@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import random
 import time
 from typing import Any
 
@@ -127,7 +128,7 @@ class BaseAgent:
                     error=error_msg,
                 )
                 if attempt < self.max_retries and self.retry_delay_seconds > 0:
-                    time.sleep(self.retry_delay_seconds * (2 ** (attempt - 1)))
+                    time.sleep(self.retry_delay_seconds * (2 ** (attempt - 1)) * random.uniform(0.75, 1.25))
 
         return self._build_failure_update(state, retry_meta)
 
@@ -166,6 +167,6 @@ class BaseAgent:
                     error=error_msg,
                 )
                 if attempt < self.max_retries and self.retry_delay_seconds > 0:
-                    await asyncio.sleep(self.retry_delay_seconds * (2 ** (attempt - 1)))
+                    await asyncio.sleep(self.retry_delay_seconds * (2 ** (attempt - 1)) * random.uniform(0.75, 1.25))
 
         return self._build_failure_update(state, retry_meta)

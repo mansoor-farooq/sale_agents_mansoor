@@ -1,0 +1,7 @@
+{
+  "status": "ok",
+  "service": "INFA",
+  "redis_configured": true,
+  "redis_reachable": false,
+  "agent_graph_ready": true
+}

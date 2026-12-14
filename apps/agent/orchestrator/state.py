@@ -6,8 +6,6 @@ class AgentState(TypedDict, total=False):
 
     campaign_id: str
     org_id: str
-    batch_id: str | None
-    job_id: str | None
     mode: str
     config: dict[str, Any]
     # Confirmed campaign ICP snapshot forwarded from the API. Keeping this in

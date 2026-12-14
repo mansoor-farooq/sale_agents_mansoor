@@ -1,0 +1,9 @@
+{
+  "status_code": 200,
+  "body": {
+    "status": "ok",
+    "service": "infa-api",
+    "database": "up",
+    "timestamp": "2026-12-10T06:07:45.165Z"
+  }
+}

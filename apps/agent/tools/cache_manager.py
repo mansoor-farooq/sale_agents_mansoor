@@ -35,6 +35,8 @@ SOURCE_TTL_DAYS: dict[str, int] = {
     "public_directory": 7,
 }
 
+REDIS_RETRY_BACKOFF_SECONDS = 30.0
+
 
 class CacheManager:
     """Hybrid Redis + in-memory TTL cache with spec-defined domain TTLs."""
@@ -47,14 +49,17 @@ class CacheManager:
         self._memory: dict[str, tuple[float, Any]] = {}
         self._redis_client: redis.Redis | None = None
         self._redis_available: bool | None = None
+        self._redis_unavailable_until = 0.0
         # The API cache-clear command can invalidate every live graph/agent cache,
         # including the local fallback used when Redis is unavailable.
         self._instances.add(self)
 
     def _get_redis(self) -> redis.Redis | None:
-        if self._redis_available is False:
+        if not self.redis_url:
             return None
-        if self._redis_client is None and self.redis_url:
+        if self._redis_available is False and time.monotonic() < self._redis_unavailable_until:
+            return None
+        if self._redis_client is None:
             try:
                 client = redis.Redis.from_url(
                     self.redis_url,
@@ -65,11 +70,16 @@ class CacheManager:
                 client.ping()
                 self._redis_client = client
                 self._redis_available = True
+                self._redis_unavailable_until = 0.0
             except Exception as exc:
                 logger.debug("cache_redis_unavailable_using_memory", error=str(exc))
-                self._redis_available = False
-                self._redis_client = None
+                self._mark_redis_unavailable()
         return self._redis_client
+
+    def _mark_redis_unavailable(self) -> None:
+        self._redis_available = False
+        self._redis_client = None
+        self._redis_unavailable_until = time.monotonic() + REDIS_RETRY_BACKOFF_SECONDS
 
     def _full_key(self, namespace: str, key: str) -> str:
         return f"{self.prefix}:{namespace}:{key}"
@@ -96,7 +106,7 @@ class CacheManager:
                     return json.loads(raw)
             except Exception as exc:
                 logger.debug("cache_redis_get_failed", key=full_key, error=str(exc))
-                self._redis_available = False
+                self._mark_redis_unavailable()
 
         entry = self._memory.get(full_key)
         if entry is None:
@@ -124,7 +134,7 @@ class CacheManager:
                 client.setex(full_key, ttl, json.dumps(value, default=str))
             except Exception as exc:
                 logger.debug("cache_redis_set_failed", key=full_key, error=str(exc))
-                self._redis_available = False
+                self._mark_redis_unavailable()
 
     def delete(self, namespace: str, key: str) -> None:
         full_key = self._full_key(namespace, key)
@@ -134,7 +144,7 @@ class CacheManager:
             try:
                 client.delete(full_key)
             except Exception:
-                self._redis_available = False
+                self._mark_redis_unavailable()
 
     @classmethod
     def clear_all(cls, namespaces: list[str] | None = None) -> int:
@@ -161,7 +171,7 @@ class CacheManager:
                         client.delete(key)
             except Exception as exc:
                 logger.debug("cache_clear_failed", error=str(exc))
-                instance._redis_available = False
+                instance._mark_redis_unavailable()
         return removed
 
     @staticmethod

@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const nextDir = resolve(appDir, '.next');
-const port = 3000;
+const port = Number(process.env.WEB_PORT ?? 5000);
 const baseUrl = `http://127.0.0.1:${port}`;
 
 async function inspectExistingServer() {

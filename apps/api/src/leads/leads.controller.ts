@@ -63,16 +63,16 @@ export class LeadsController {
     return this.leadsService.getReviewQueue(user);
   }
 
-  @Post('review-queue/domains/:jobId/approve')
+  @Post('review-queue/domains/:campaignId/approve')
   @RequireModule('leads', 'review-queue')
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER)
   approveDomainReview(
     @CurrentUser() user: AuthUser,
-    @Param('jobId') jobId: string,
+    @Param('campaignId') campaignId: string,
     @Body() dto: ApproveDomainReviewDto,
     @Req() req: Request,
   ) {
-    return this.leadsService.approveDomainReview(user, jobId, dto, this.extractMeta(req));
+    return this.leadsService.approveDomainReview(user, campaignId, dto, this.extractMeta(req));
   }
 
   // Static/bulk routes declared BEFORE :id routes so Express/NestJS never matches them as :id

@@ -1,0 +1,13 @@
+{
+  "status_code": 201,
+  "user": {
+    "id": "54a32cc7-e14b-40b9-b31f-ced27ca2a105",
+    "email": "phase1.verify.1796882865@example.com",
+    "name": "Phase1 Verifier",
+    "role": "SALES_REP",
+    "orgId": "c01bed1c-46d9-4da7-8306-de50eed140f3",
+    "isActive": true,
+    "mustChangePassword": false
+  },
+  "note": "Tokens redacted from proof file"
+}

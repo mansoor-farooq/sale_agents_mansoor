@@ -46,7 +46,15 @@ def _make_dual_runnable(
     """Wrap async node so both sync graph.invoke() and async await graph.ainvoke() work."""
 
     def _sync_wrapper(state: AgentState) -> dict[str, Any]:
-        return asyncio.run(async_fn(state))
+        try:
+            asyncio.get_running_loop()
+            # Already inside a running loop (Celery eventlet/gevent, ASGI, etc.) —
+            # run in a fresh thread so asyncio.run() gets its own clean loop.
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                return pool.submit(asyncio.run, async_fn(state)).result()
+        except RuntimeError:
+            return asyncio.run(async_fn(state))
 
     return RunnableLambda(func=_sync_wrapper, afunc=async_fn)
 

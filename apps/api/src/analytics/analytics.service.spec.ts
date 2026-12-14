@@ -70,7 +70,7 @@ describe('AnalyticsService dashboard review KPI', () => {
       company: { count: jest.fn().mockResolvedValue(0) },
       lead: { count: leadCount },
       decisionMaker: { count: jest.fn().mockResolvedValue(0) },
-      agentJob: { count: jest.fn().mockResolvedValue(0) },
+      campaign: { count: jest.fn().mockResolvedValue(0) },
     };
     const service = new AnalyticsService(prisma);
 

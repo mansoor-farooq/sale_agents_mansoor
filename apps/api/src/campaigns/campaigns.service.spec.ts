@@ -65,7 +65,6 @@ describe('CampaignsService tenant boundaries', () => {
         create: jest.fn().mockResolvedValue(created),
         update: jest.fn().mockResolvedValue({ ...created, status: 'RUNNING', startedAt: new Date() }),
       },
-      agentJobBatch: { create: jest.fn().mockResolvedValue({ id: 'batch-1' }) },
     };
     const service = new CampaignsService(prisma, { log: jest.fn() } as any, undefined);
     const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
@@ -133,7 +132,6 @@ describe('CampaignsService tenant boundaries', () => {
         create: jest.fn(({ data }: any) => Promise.resolve({ ...campaign, config: data.config })),
         update: jest.fn().mockResolvedValue({ ...campaign, status: 'RUNNING', startedAt: new Date() }),
       },
-      agentJobBatch: { create: jest.fn().mockResolvedValue({ id: 'batch-1' }) },
     };
     const service = new CampaignsService(prisma, { log: jest.fn() } as any);
     const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
@@ -213,7 +211,6 @@ describe('CampaignsService tenant boundaries', () => {
         create: jest.fn().mockResolvedValue(campaign),
         update: jest.fn().mockResolvedValue({ ...campaign, status: 'RUNNING' }),
       },
-      agentJobBatch: { create: jest.fn().mockResolvedValue({ id: 'batch-e2' }) },
     };
     const service = new CampaignsService(prisma, { log: jest.fn() } as any);
     const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
@@ -249,7 +246,6 @@ describe('CampaignsService tenant boundaries', () => {
         create: jest.fn(({ data }: any) => Promise.resolve({ ...campaign, config: data.config })),
         update: jest.fn().mockResolvedValue({ ...campaign, status: 'RUNNING' }),
       },
-      agentJobBatch: { create: jest.fn().mockResolvedValue({ id: 'batch-public' }) },
     };
     const service = new CampaignsService(prisma, { log: jest.fn() } as any);
     const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
@@ -294,7 +290,6 @@ describe('CampaignsService tenant boundaries', () => {
         create: jest.fn(({ data }: any) => Promise.resolve({ ...campaign, config: data.config })),
         update: jest.fn().mockResolvedValue({ ...campaign, status: 'RUNNING' }),
       },
-      agentJobBatch: { create: jest.fn().mockResolvedValue({ id: 'batch-default' }) },
     };
     const service = new CampaignsService(prisma, { log: jest.fn() } as any);
     const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
@@ -335,7 +330,6 @@ describe('CampaignsService tenant boundaries', () => {
       },
       suppressionEntry: { findMany: jest.fn() },
       campaign: { create: jest.fn(({ data }: any) => Promise.resolve({ ...campaign, config: data.config })) },
-      agentJobBatch: { create: jest.fn() },
     };
     const service = new CampaignsService(prisma, { log: jest.fn() } as any);
     const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
@@ -352,7 +346,7 @@ describe('CampaignsService tenant boundaries', () => {
       }));
       expect(prisma.suppressionEntry.findMany).not.toHaveBeenCalled();
       expect(prisma.campaign.update).toBeUndefined();
-      expect(prisma.agentJobBatch.create).not.toHaveBeenCalled();
+      // batch creation removed — campaigns store run data directly
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
@@ -373,7 +367,6 @@ describe('CampaignsService tenant boundaries', () => {
         create: jest.fn(({ data }: any) => Promise.resolve({ ...campaign, config: data.config })),
         update: jest.fn().mockResolvedValue({ ...campaign, status: 'RUNNING' }),
       },
-      agentJobBatch: { create: jest.fn().mockResolvedValue({ id: 'batch-free-only' }) },
     };
     const service = new CampaignsService(prisma, { log: jest.fn() } as any);
     const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));

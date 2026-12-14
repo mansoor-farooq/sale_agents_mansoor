@@ -1,0 +1,340 @@
+{
+  "timestamp": "2026-12-10T11:38:51Z",
+  "health": {
+    "api": {
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "service": "infa-api",
+        "database": "up",
+        "timestamp": "2026-12-10T11:38:51.513Z"
+      }
+    },
+    "agent": {
+      "status": 200,
+      "body": {
+        "status": "ok",
+        "service": "INFA",
+        "redis_configured": true,
+        "redis_reachable": false,
+        "agent_graph_ready": true
+      }
+    }
+  },
+  "pages": [
+    {
+      "step": "Login Page",
+      "target": "/login",
+      "final_url": "http://localhost:3000/login",
+      "title": "Sales Agent Team",
+      "headings": [],
+      "screenshot": "01_login_page.png",
+      "horizontal_overflow": false,
+      "console_errors": [
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "Dashboard & Pilot Reconciliation",
+      "target": "/dashboard",
+      "final_url": "http://localhost:3000/dashboard",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Dashboard"
+      ],
+      "screenshot": "02_dashboard_kpis_and_pilot_reconciliation.png",
+      "horizontal_overflow": false,
+      "console_errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "page_errors": [],
+      "api_http_errors": [
+        {
+          "url": "http://localhost:3001/api/campaigns?limit=5",
+          "status": 403
+        },
+        {
+          "url": "http://localhost:3001/api/campaigns?limit=5",
+          "status": 403
+        }
+      ]
+    },
+    {
+      "step": "Sales Workbench (Tasks, Deals, Suppressions)",
+      "target": "/workbench",
+      "final_url": "http://localhost:3000/workbench",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Daily Sales Workbench"
+      ],
+      "screenshot": "03_workbench_tasks_and_deals.png",
+      "horizontal_overflow": false,
+      "console_errors": [],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "Leads List (SALES_REP Assigned Scope)",
+      "target": "/leads",
+      "final_url": "http://localhost:3000/leads",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Leads"
+      ],
+      "screenshot": "04_leads_sales_rep_scoped.png",
+      "horizontal_overflow": false,
+      "console_errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "page_errors": [],
+      "api_http_errors": [
+        {
+          "url": "http://localhost:3001/api/settings/services",
+          "status": 403
+        },
+        {
+          "url": "http://localhost:3001/api/settings/services",
+          "status": 403
+        }
+      ]
+    },
+    {
+      "step": "Companies Directory & Coverage Map",
+      "target": "/companies",
+      "final_url": "http://localhost:3000/companies",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Company coverage"
+      ],
+      "screenshot": "05_companies_directory_32_records.png",
+      "horizontal_overflow": false,
+      "console_errors": [],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "Website Preview Policy Block (Loopback)",
+      "target": "/companies (blocked URL)",
+      "final_url": "http://localhost:3000/companies",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Company coverage"
+      ],
+      "screenshot": "06_companies_website_preview_blocked_policy.png",
+      "horizontal_overflow": false,
+      "console_errors": [],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "Website Preview Live Public Crawl (Zero Paid APIs)",
+      "target": "/companies (https://www.python.org)",
+      "final_url": "http://localhost:3000/companies",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Company coverage"
+      ],
+      "screenshot": "07_companies_website_preview_live_public.png",
+      "horizontal_overflow": false,
+      "console_errors": [],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "Company Detail Record (Search Gap Evidence)",
+      "target": "/companies/c5355bcc-c3c4-44bd-a9bf-caa3b64456da",
+      "final_url": "http://localhost:3000/companies/c5355bcc-c3c4-44bd-a9bf-caa3b64456da",
+      "title": "Sales Agent Team",
+      "headings": [
+        "FBR Digital System in Pakistan 2026 \u2013 Easy Integration"
+      ],
+      "screenshot": "08_company_detail_record.png",
+      "horizontal_overflow": false,
+      "console_errors": [],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "Lead Detail Record & Unassigned Rep Enrich Gate",
+      "target": "/leads/5efecb52-8fd3-4d6c-a12e-055514a4e5f3",
+      "final_url": "http://localhost:3000/leads/5efecb52-8fd3-4d6c-a12e-055514a4e5f3",
+      "title": "Sales Agent Team",
+      "headings": [],
+      "screenshot": "09_lead_detail_unassigned_rep_rbac.png",
+      "horizontal_overflow": false,
+      "console_errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "page_errors": [],
+      "api_http_errors": [
+        {
+          "url": "http://localhost:3001/api/leads/5efecb52-8fd3-4d6c-a12e-055514a4e5f3",
+          "status": 403
+        },
+        {
+          "url": "http://localhost:3001/api/leads/5efecb52-8fd3-4d6c-a12e-055514a4e5f3/explanation",
+          "status": 403
+        },
+        {
+          "url": "http://localhost:3001/api/leads/5efecb52-8fd3-4d6c-a12e-055514a4e5f3/explanation",
+          "status": 403
+        },
+        {
+          "url": "http://localhost:3001/api/leads/5efecb52-8fd3-4d6c-a12e-055514a4e5f3",
+          "status": 403
+        }
+      ]
+    },
+    {
+      "step": "Deal Pipeline Kanban",
+      "target": "/pipeline",
+      "final_url": "http://localhost:3000/pipeline",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Pipeline Kanban"
+      ],
+      "screenshot": "10_pipeline_kanban_board.png",
+      "horizontal_overflow": false,
+      "console_errors": [],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "Analytics & Source Coverage",
+      "target": "/analytics",
+      "final_url": "http://localhost:3000/analytics",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Analytics"
+      ],
+      "screenshot": "11_analytics_full_metrics.png",
+      "horizontal_overflow": false,
+      "console_errors": [],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "Security Settings",
+      "target": "/settings/security",
+      "final_url": "http://localhost:3000/settings/security",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Security"
+      ],
+      "screenshot": "12_settings_security_controls.png",
+      "horizontal_overflow": false,
+      "console_errors": [],
+      "page_errors": [],
+      "api_http_errors": []
+    },
+    {
+      "step": "RBAC Guard Check on Campaigns Route (SALES_REP)",
+      "target": "/campaigns",
+      "final_url": "http://localhost:3000/dashboard",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Dashboard"
+      ],
+      "screenshot": "13_rbac_admin_route_guard_campaigns.png",
+      "horizontal_overflow": false,
+      "console_errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "page_errors": [],
+      "api_http_errors": [
+        {
+          "url": "http://localhost:3001/api/campaigns?limit=5",
+          "status": 403
+        },
+        {
+          "url": "http://localhost:3001/api/campaigns?limit=5",
+          "status": 403
+        }
+      ]
+    },
+    {
+      "step": "Mobile Responsive Check (390x844)",
+      "target": "/dashboard (390x844)",
+      "final_url": "http://localhost:3000/dashboard",
+      "title": "Sales Agent Team",
+      "headings": [
+        "Dashboard"
+      ],
+      "screenshot": "14_mobile_responsive_dashboard_390x844.png",
+      "horizontal_overflow": false,
+      "console_errors": [
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+        "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+      ],
+      "page_errors": [],
+      "api_http_errors": [
+        {
+          "url": "http://localhost:3001/api/campaigns?limit=5",
+          "status": 403
+        },
+        {
+          "url": "http://localhost:3001/api/campaigns?limit=5",
+          "status": 403
+        }
+      ]
+    }
+  ],
+  "api_samples": {
+    "pilot_reconciliation": {
+      "status": 200,
+      "body": {
+        "items": [
+          {
+            "campaignId": "1966c890-db90-438b-8a97-8bed144b3aa1",
+            "campaignName": "Karachi Four-Service Lead Verification",
+            "campaignStatus": "COMPLETED",
+            "recordedQualified": 24,
+            "linkedLeadCount": 32,
+            "variance": 8,
+            "reconciliationStatus": "REVIEW"
+          },
+          {
+            "campaignId": "f27f6213-f7de-46cf-854f-31e46133b87f",
+            "campaignName": "FBR &  and cartivo",
+            "campaignStatus": "CANCELLED",
+            "recordedQualified": 0,
+            "linkedLeadCount": 0,
+            "variance": 0,
+            "reconciliationStatus": "MATCH"
+          },
+          {
+            "campaignId": "a12231c7-56e1-43ac-9499-2337ba965c38",
+            "campaignName": "Test for oderbooker and FBR",
+            "campaignStatus": "COMPLETED",
+            "recordedQualified": 3,
+            "linkedLeadCount": 0,
+            "variance": -3,
+            "reconciliationStatus": "REVIEW"
+          }
+        ]
+      }
+    }
+  },
+  "test_actor": {
+    "status_code": 201,
+    "user": {
+      "id": "102e2ccb-a722-4aa9-9581-6145121c1516",
+      "email": "ui.audit.1796902732@example.com",
+      "name": "UI Evidence Auditor",
+      "role": "SALES_REP",
+      "orgId": "c01bed1c-46d9-4da7-8306-de50eed140f3",
+      "isActive": true,
+      "mustChangePassword": false
+    },
+    "credentials_redacted": true
+  },
+  "lead_detail_rep_enrich_button_visible": false
+}

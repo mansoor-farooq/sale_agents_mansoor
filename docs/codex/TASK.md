@@ -2663,6 +2663,27 @@ Allowed files:
 No application code, tests, schema, database, keys, providers, or dependencies
 may change. Verify the report diff and preserve unrelated working-tree files.
 
+### Slice 98 — Recover Redis cache after transient outage
+
+`CacheManager` currently disables Redis for the lifetime of an instance after a
+single connection or operation failure. Add a bounded monotonic cooldown so the
+memory fallback remains available immediately, while a later cache operation
+retries Redis after the cooldown. A successful reconnect must clear the
+backoff; failures must remain visible through the existing structured log.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/tools/cache_manager.py`
+- `apps/agent/tests/test_cache_reconnect.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/98_cache_reconnect.md`
+
+Add offline tests for initial connect failure, cooldown suppression, successful
+reconnect after expiry, and operation failure followed by recovery. Use fake
+Redis clients only; no live Redis, paid provider, Gemini, database, migration,
+seed, key, dependency, or existing-test changes are allowed.
+
 ### Slice 93 — Persist and show named manager fallback status
 
 The manager fallback decision is currently present in the transient A5 payload,

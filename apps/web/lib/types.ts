@@ -284,7 +284,7 @@ export interface CampaignRecord {
   createdAt: string;
   createdBy?: { id: string; name: string; email: string };
     deletedAt?: string | null;
-    _count?: { leads: number; jobBatches: number };
+    _count?: { leads: number };
 }
 
 export interface DashboardKPIs {

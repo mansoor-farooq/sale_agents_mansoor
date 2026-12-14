@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import structlog
 from typing import Any
 from urllib.parse import urlparse
+
+logger = structlog.get_logger(__name__)
 
 
 # These are common directory, listicle, and research sites that produce pages
@@ -134,8 +137,15 @@ def job_signals_enabled(config: dict[str, Any] | None) -> bool:
 
 
 def verified_only_enabled(config: dict[str, Any] | None) -> bool:
-    """Sales campaigns default to a source-quality gate; callers may opt out only for tests."""
+    """Sales campaigns default to a source-quality gate.
+
+    Callers may opt out via ``skip_verified_gate: True`` (explicit) or the
+    legacy ``skip_db_persist: True`` test/smoke shortcut.  Production dispatches
+    never set either flag, so the gate is always active in production.
+    """
     cfg = config or {}
+    if cfg.get("skip_verified_gate") or cfg.get("skip_db_persist"):
+        return False
     return bool(cfg.get("verifiedOnly", cfg.get("verified_only", True)))
 
 
@@ -252,8 +262,9 @@ async def ai_pre_verify_buyer(
     )
     try:
         reply = await llm.generate(prompt, system="You are a strict B2B lead classifier. Reply only BUYER or SELLER.", max_tokens=16)
-    except Exception:
-        return True, None
+    except Exception as exc:
+        logger.warning("ai_pre_verify_llm_failed", error=str(exc))
+        return True, "ai_pre_verify_skipped_llm_error"
     if reply and "SELLER" in str(reply).upper() and "BUYER" not in str(reply).upper():
         return False, "ai_pre_verify_rejected_seller"
     return True, None

@@ -191,10 +191,11 @@ class IdentityResolutionAgent(BaseAgent):
                         {"name": item.get("name"), "looks_like": maybe.get("name"), "reason": why, "score": score}
                     )
 
+            item["_company_key"] = self._company_key(item)
             deduplicated.append(item)
             identity_results.append(
                 IdentityResult(
-                    company_key=self._company_key(item),
+                    company_key=item["_company_key"],
                     company_name=item.get("name", ""),
                     matched_existing_id=item.get("id"),
                     is_duplicate=False,

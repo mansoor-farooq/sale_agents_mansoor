@@ -143,7 +143,8 @@ class SalesIntelligenceAgent(BaseAgent):
             evs = evs_by_comp.get(key, [])
             dms = dm_by_comp.get(key, [])
 
-            if min_score > 0 and float(lead.get("overall_score") or 0.0) < min_score:
+            _score = lead.get("lead_score") if lead.get("lead_score") is not None else lead.get("overall_score")
+            if min_score > 0 and float(_score or 0.0) < min_score:
                 msg = f"Below {int(min_score)}% verification threshold; pitch skipped to save tokens."
                 intel = SalesIntelligence(
                     salesIntelligenceSummary=msg,

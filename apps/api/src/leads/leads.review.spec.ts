@@ -30,6 +30,7 @@ describe('LeadsService Review Queue & Explanation', () => {
           { id: 'c2', name: 'Acme Ltd', normalizedName: 'acme', domain: 'acme.pk', mainPhone: null, city: 'Karachi', industry: 'IT', _count: { leads: 0, decisionMakers: 0 } },
         ]),
       },
+      campaign: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const svc = new LeadsService(prisma, { log: jest.fn() } as any, {} as any);
     const res = await svc.getReviewQueue(manager);
@@ -70,13 +71,12 @@ describe('LeadsService Review Queue & Explanation', () => {
   });
 
   it('returns only structured domain reviews from the current tenant jobs', async () => {
-    const agentJobFindMany = jest.fn().mockImplementation(async (args: any) => {
+    const campaignFindMany = jest.fn().mockImplementation(async (args: any) => {
       expect(args.where.orgId).toBe('org-1');
       expect(args.where.status.in).toEqual(expect.arrayContaining(['COMPLETED', 'FAILED']));
       return [
         {
-          id: 'job-org-1',
-          batch: { campaignId: 'campaign-1' },
+          id: 'campaign-1',
           stageResults: {
             identity_resolve: {
               domain_review_queue: [
@@ -99,7 +99,7 @@ describe('LeadsService Review Queue & Explanation', () => {
     const prisma: any = {
       lead: { findMany: jest.fn().mockResolvedValue([]) },
       company: { findMany: jest.fn().mockResolvedValue([]) },
-      agentJob: { findMany: agentJobFindMany },
+      campaign: { findMany: campaignFindMany },
     };
     const svc = new LeadsService(prisma, { log: jest.fn() } as any, {} as any);
 
@@ -107,7 +107,7 @@ describe('LeadsService Review Queue & Explanation', () => {
 
     expect(res.domainReviews).toEqual([
       expect.objectContaining({
-        jobId: 'job-org-1',
+        jobId: 'campaign-1',
         campaignId: 'campaign-1',
         companyName: 'Example Foods',
         status: 'UNKNOWN',
@@ -129,11 +129,11 @@ describe('LeadsService Review Queue & Explanation', () => {
     });
     const auditMock = { log: jest.fn().mockResolvedValue(undefined) };
     const prisma: any = {
-      agentJob: {
+      campaign: {
         findFirst: jest.fn().mockImplementation(async (args: any) => {
-          expect(args.where).toEqual({ id: 'job-org-1', orgId: 'org-1' });
+          expect(args.where).toEqual({ id: 'campaign-org-1', orgId: 'org-1', deletedAt: null });
           return {
-            id: 'job-org-1',
+            id: 'campaign-org-1',
             stageResults: {
               identity_resolve: {
                 domain_review_queue: [{
@@ -158,7 +158,7 @@ describe('LeadsService Review Queue & Explanation', () => {
     };
     const svc = new LeadsService(prisma, auditMock as any, {} as any);
 
-    const result = await svc.approveDomainReview(manager, 'job-org-1', {
+    const result = await svc.approveDomainReview(manager, 'campaign-org-1', {
       companyName: 'Example Foods',
       sourceUrl: 'https://www.wikidata.org/entity/Q12345',
       approvedDomain: 'example.test',
@@ -190,7 +190,7 @@ describe('LeadsService Review Queue & Explanation', () => {
   it('fails closed for tenant mismatch and non-candidate domains', async () => {
     const jobFindFirst = jest.fn().mockResolvedValue(null);
     const prisma: any = {
-      agentJob: { findFirst: jobFindFirst },
+      campaign: { findFirst: jobFindFirst },
       company: { findMany: jest.fn(), update: jest.fn() },
       lead: { count: jest.fn() },
     };
@@ -203,8 +203,8 @@ describe('LeadsService Review Queue & Explanation', () => {
       websiteUrl: 'https://example.test',
       crossReferenceUrl: 'https://registry.example.org/example-foods',
       note: 'Verified externally',
-    })).rejects.toThrow('Domain review job not found');
-    expect(jobFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'job-other-org', orgId: 'org-1' } }));
+    })).rejects.toThrow('Domain review campaign not found');
+    expect(jobFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'job-other-org', orgId: 'org-1', deletedAt: null } }));
 
     jobFindFirst.mockResolvedValue({
       id: 'job-org-1',

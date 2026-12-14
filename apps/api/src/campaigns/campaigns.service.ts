@@ -8,7 +8,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { CampaignStatus, JobStatus, Prisma, UserRole } from '@prisma/client';
+import { CampaignStatus, Prisma, UserRole } from '@prisma/client';
 import { AgentsGateway } from '../agents/agents.gateway';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -298,7 +298,7 @@ export class CampaignsService {
         orderBy: { createdAt: 'desc' },
         include: {
           createdBy: { select: { id: true, name: true, email: true } },
-          _count: { select: { leads: true, jobBatches: true } },
+          _count: { select: { leads: true } },
         },
       }),
       this.prisma.campaign.count({ where }),
@@ -415,7 +415,6 @@ export class CampaignsService {
       },
     });
 
-    let batch = null;
     let agentDispatchWarning: string | null = null;
     let finalCampaign = campaign;
 
@@ -425,15 +424,6 @@ export class CampaignsService {
         where: { id: campaign.id },
         data: {
           status: CampaignStatus.RUNNING,
-          startedAt: new Date(),
-        },
-      });
-      batch = await this.prisma.agentJobBatch.create({
-        data: {
-          orgId: user.orgId,
-          campaignId: campaign.id,
-          status: JobStatus.RUNNING,
-          totalJobs: dispatch.totalJobs,
           startedAt: new Date(),
         },
       });
@@ -473,7 +463,6 @@ export class CampaignsService {
 
     return {
       campaign: finalCampaign,
-      batch,
       agentDispatchWarning,
     };
   }
@@ -485,11 +474,7 @@ export class CampaignsService {
       where: { id, orgId: user.orgId, deletedAt: null },
       include: {
         createdBy: { select: { id: true, name: true, email: true } },
-        jobBatches: {
-          orderBy: { createdAt: 'desc' },
-          take: 5,
-        },
-        _count: { select: { leads: true, jobBatches: true } },
+        _count: { select: { leads: true } },
       },
     });
 
@@ -566,9 +551,13 @@ export class CampaignsService {
       }
     }
 
+    const summary = campaign.runSummary as Prisma.JsonObject | null;
+    const errorLog = Array.isArray(campaign.errorLog) ? campaign.errorLog : [];
+    const runSummary = summary ? { ...summary, errorLog } : null;
+
     return {
       ...campaign,
-      runSummary: await this.latestRunSummary(user.orgId, id),
+      runSummary,
       discoveredCompanies: Array.from(companyMap.values()),
       sourcesUsed: Array.from(sourceCounts.entries()).map(([sourceCode, count]) => ({
         sourceCode,
@@ -577,43 +566,17 @@ export class CampaignsService {
     };
   }
 
-  private async latestRunSummary(orgId: string, campaignId: string) {
-    const job = await this.prisma.agentJob.findFirst({
-      where: { orgId, batch: { campaignId }, status: { in: [JobStatus.COMPLETED, JobStatus.FAILED] } },
-      orderBy: { updatedAt: 'desc' },
-      select: { stageResults: true },
-    });
-    const results = job?.stageResults as Prisma.JsonObject | null | undefined;
-    return results?.run_summary ?? null;
-  }
-
   async getProgress(user: AuthUser, id: string) {
     this.ensureNotReadOnly(user);
 
     const campaign = await this.prisma.campaign.findFirst({
       where: { id, orgId: user.orgId, deletedAt: null },
-      include: {
-        jobBatches: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-          include: {
-            jobs: {
-              select: {
-                id: true,
-                currentStage: true,
-                status: true,
-              },
-            },
-          },
-        },
-      },
     });
 
     if (!campaign) {
       throw new NotFoundException(`Campaign ${id} not found`);
     }
 
-    const latestBatch = campaign.jobBatches[0] ?? null;
     return {
       campaignId: campaign.id,
       status: campaign.status,
@@ -623,7 +586,7 @@ export class CampaignsService {
       totalFailed: campaign.totalFailed,
       startedAt: campaign.startedAt,
       completedAt: campaign.completedAt,
-      latestBatch,
+      runSummary: campaign.runSummary,
     };
   }
 

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookmarkPlus, CheckCircle2, Eye, Plus, Radio, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookmarkPlus, CheckCircle2, Eye, Plus, Radio, Sparkles, Trash2, XCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { useCampaigns, useCreateCampaign } from '@/hooks/useCampaign';
@@ -969,12 +969,21 @@ export default function CampaignsPage() {
                     />
                   ) : <span aria-hidden="true" />}
                   <button type="button" className="min-w-0 text-left" onClick={() => setSelectedCampaign(campaign)}>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="truncate text-sm font-semibold">{campaign.name}</span>
                       <Badge variant="outline" className="shrink-0 text-[10px]">{campaign.status}</Badge>
+                      {campaign.status === 'COMPLETED' && campaign.totalQualified === 0 && campaign.totalDiscovered > 0 && (
+                        <Badge variant="secondary" className="shrink-0 text-[10px] gap-1 text-destructive border-destructive/30">
+                          <AlertTriangle className="h-2.5 w-2.5" /> No qualified leads
+                        </Badge>
+                      )}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {formatCampaignDate(campaign.createdAt)} · {campaign.totalQualified} qualified · {campaign.totalFailed} failed
+                      {formatCampaignDate(campaign.createdAt)}
+                      {' · '}
+                      <span className={campaign.totalQualified > 0 ? 'text-emerald-600 font-medium' : ''}>{campaign.totalQualified} qualified</span>
+                      {' · '}
+                      <span className={campaign.totalFailed > 0 ? 'text-destructive' : ''}>{campaign.totalFailed} failed</span>
                     </p>
                   </button>
                   <div className="text-xs text-muted-foreground">
@@ -1013,25 +1022,67 @@ export default function CampaignsPage() {
                   status={liveProgress?.status ?? campaignDetailQuery.data?.status ?? selectedCampaign.status}
                   currentStage={liveProgress?.currentStage ?? liveProgress?.stage}
                 />
-                {campaignDetailQuery.data?.runSummary && (
-                  <div className="space-y-1 rounded-md border p-2" role="status">
-                    <p className="font-semibold">
-                      Last run: {campaignDetailQuery.data.runSummary.outcome.replaceAll('_', ' ').toLowerCase()}
-                      {' · '}
-                      {campaignDetailQuery.data.runSummary.savedLeads} leads saved
-                    </p>
-                    {Object.entries(campaignDetailQuery.data.runSummary.providerProblems).map(([name, problem]) => (
-                      <p key={name} className="text-muted-foreground">
-                        {name}: {problem.replaceAll('_', ' ').toLowerCase()}
-                      </p>
-                    ))}
-                    {campaignDetailQuery.data.runSummary.saveFailures > 0 && (
-                      <p className="text-muted-foreground">
-                        {campaignDetailQuery.data.runSummary.saveFailures} records could not be saved.
-                      </p>
-                    )}
-                  </div>
-                )}
+                {campaignDetailQuery.data?.runSummary && (() => {
+                  const rs = campaignDetailQuery.data.runSummary;
+                  const isBad = rs.outcome === 'NO_VERIFIED_RESULTS' || rs.outcome === 'FAILED';
+                  const hasProblems = Object.keys(rs.providerProblems).length > 0;
+                  const errors = rs.errorLog ?? [];
+                  const stageGroups = errors.reduce<Record<string, string[]>>((acc, e) => {
+                    const stage = e.stage || 'UNKNOWN';
+                    acc[stage] = acc[stage] ?? [];
+                    acc[stage].push(e.error);
+                    return acc;
+                  }, {});
+                  return (
+                    <div className={`space-y-2 rounded-md border p-3 ${isBad ? 'border-destructive/40 bg-destructive/5' : 'border-border'}`} role="status">
+                      <div className="flex items-center gap-2">
+                        {isBad
+                          ? <XCircle className="h-4 w-4 text-destructive shrink-0" />
+                          : <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />}
+                        <p className="font-semibold text-sm">
+                          {rs.outcome.replaceAll('_', ' ')}
+                          {' — '}
+                          {rs.savedLeads} lead{rs.savedLeads !== 1 ? 's' : ''} saved
+                          {rs.discovered > 0 && ` from ${rs.discovered} discovered`}
+                        </p>
+                      </div>
+                      {hasProblems && (
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold uppercase text-muted-foreground">Provider issues</p>
+                          {Object.entries(rs.providerProblems).map(([name, problem]) => (
+                            <div key={name} className="flex items-start gap-1.5 text-xs">
+                              <AlertTriangle className="h-3 w-3 text-amber-500 mt-0.5 shrink-0" />
+                              <span><span className="font-medium">{name}:</span> {problem.replaceAll('_', ' ')}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {Object.keys(stageGroups).length > 0 && (
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold uppercase text-muted-foreground">Stage failures</p>
+                          {Object.entries(stageGroups).map(([stage, msgs]) => (
+                            <details key={stage} className="text-xs">
+                              <summary className="cursor-pointer text-destructive font-medium">
+                                {stage.replaceAll('_', ' ')} — {msgs.length} error{msgs.length !== 1 ? 's' : ''}
+                              </summary>
+                              <ul className="mt-1 ml-3 space-y-0.5 text-muted-foreground">
+                                {msgs.slice(0, 5).map((msg, i) => (
+                                  <li key={i}>• {msg}</li>
+                                ))}
+                                {msgs.length > 5 && <li className="italic">…and {msgs.length - 5} more</li>}
+                              </ul>
+                            </details>
+                          ))}
+                        </div>
+                      )}
+                      {rs.saveFailures > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {rs.saveFailures} records could not be saved to the database.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
                 {resumeMutation.isError && (
                   <p className="text-destructive" role="alert">{(resumeMutation.error as Error).message}</p>
                 )}
@@ -1049,10 +1100,21 @@ export default function CampaignsPage() {
                     </div>
                   </div>
                 )}
+                {campaignDetailQuery.data && (campaignDetailQuery.data.discoveredCompanies?.length ?? 0) === 0 && (campaignDetailQuery.data.totalDiscovered ?? 0) > 0 && campaignDetailQuery.data.status === 'COMPLETED' && (
+                  <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                      <div>
+                        <p className="font-semibold">{campaignDetailQuery.data.totalDiscovered} companies discovered — 0 leads saved</p>
+                        <p className="mt-0.5 text-amber-700">Companies were found but none passed all qualification gates (verification, scoring, ICP match). Check provider issues and stage failures above.</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {(campaignDetailQuery.data?.discoveredCompanies?.length ?? 0) > 0 && (
                   <div className="space-y-1.5">
                     <p className="font-semibold text-[11px] text-muted-foreground uppercase">
-                      Discovered Companies ({campaignDetailQuery.data!.discoveredCompanies!.length})
+                      Qualified Companies ({campaignDetailQuery.data!.discoveredCompanies!.length})
                     </p>
                     <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
                       {campaignDetailQuery.data!.discoveredCompanies!.map((comp) => (

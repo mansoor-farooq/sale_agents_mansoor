@@ -334,6 +334,9 @@ model Campaign {
   totalResearched Int            @default(0)
   totalQualified  Int            @default(0)
   totalFailed     Int            @default(0)
+  runSummary      Json?
+  errorLog        Json           @default("[]")
+  stageResults    Json           @default("{}")
   startedAt       DateTime?
   completedAt     DateTime?
     deletedAt       DateTime?
@@ -345,56 +348,12 @@ model Campaign {
   createdBy  User            @relation(fields: [userId], references: [id])
     deletedBy  User?           @relation("DeletedCampaigns", fields: [deletedById], references: [id], onDelete: SetNull)
   icp        SavedIcp?       @relation(fields: [icpId], references: [id], onDelete: SetNull)
-  jobBatches AgentJobBatch[]
   leads      Lead[]
 
   @@index([orgId, status])
     @@index([orgId, deletedAt])
   @@index([userId])
   @@index([icpId])
-}
-
-model AgentJobBatch {
-  id            String    @id @default(cuid())
-  orgId         String    @db.Uuid
-  campaignId    String    @db.Uuid
-  status        JobStatus @default(PENDING)
-  totalJobs     Int       @default(0)
-  completedJobs Int       @default(0)
-  failedJobs    Int       @default(0)
-  startedAt     DateTime?
-  completedAt   DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-
-  campaign Campaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  jobs     AgentJob[]
-
-  @@index([orgId, campaignId])
-}
-
-model AgentJob {
-  id           String     @id @default(cuid())
-  orgId        String     @db.Uuid
-  batchId      String
-  companyId    String?    @db.Uuid
-  currentStage AgentStage @default(DISCOVERY)
-  status       JobStatus  @default(PENDING)
-  retryCount   Int        @default(0)
-  maxRetries   Int        @default(3)
-  stageResults Json       @default("{}")
-  errorLog     Json       @default("[]")
-  startedAt    DateTime?
-  completedAt  DateTime?
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-
-  batch   AgentJobBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  company Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
-
-  @@index([orgId, status])
-  @@index([batchId])
-  @@index([companyId])
 }
 model Company {
   id                    String                       @id @default(uuid()) @db.Uuid
@@ -464,7 +423,6 @@ model Company {
   sourceDocuments SourceDocument[]
   claims         Claim[]
   deals          Deal[]
-  agentJobs      AgentJob[]
   mergedFrom     CompanyMerge[]  @relation("MergedFromCompany")
   mergedTo       CompanyMerge[]  @relation("MergedToCompany")
 

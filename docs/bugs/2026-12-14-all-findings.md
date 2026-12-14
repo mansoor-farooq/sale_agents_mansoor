@@ -46,7 +46,7 @@ FREE_ONLY_LOCKDOWN = not bool(settings.PAID_PROVIDER_ALLOWLIST)
 
 ---
 
-### C-2 · `CacheManager` — Redis Failure Ke Baad Reconnect Kabhi Nahi ✅ CONFIRMED
+### C-2 · `CacheManager` — Redis Failure Ke Baad Reconnect Kabhi Nahi ✅ FIXED (2026-12-14)
 
 **File:** `apps/agent/tools/cache_manager.py:54–72`  
 **Severity:** Critical
@@ -76,7 +76,7 @@ def _get_redis(self):
 
 ---
 
-### C-3 · Email Verify — DNS Fallback Paid-Verification Cache Ko Mask Kar Sakta Hai ✅ CONFIRMED
+### C-3 · Email Verify — DNS Fallback Paid-Verification Cache Ko Mask Kar Sakta Hai ✅ FIXED (2026-12-14)
 
 **File:** `apps/agent/tools/email_verify.py:142–144`  
 **Severity:** Major
@@ -97,7 +97,7 @@ if allow_paid and result.get("provider") == "zerobounce":
 
 ---
 
-### C-4 · `ai_pre_verify_buyer` — LLM Exception Silent Pass, No Log ✅ CONFIRMED
+### C-4 · `ai_pre_verify_buyer` — LLM Exception Silent Pass, No Log ✅ FIXED (2026-12-14)
 
 **File:** `apps/agent/tools/lead_quality.py:253–258`  
 **Severity:** Major
@@ -117,6 +117,61 @@ except Exception as exc:
     logger.warning("ai_pre_verify_llm_failed", error=str(exc))
     return True, "ai_pre_verify_skipped_llm_error"
 ```
+
+## New Confirmed Bugs — Deep Code Audit (2026-12-14)
+
+Yeh 2 bugs is session ki deep manual code read mein confirm hue — dono 100% reproducible hain.
+
+---
+
+### NEW-1 · `waterfall.py` — Google Places Layer Never Added to Discovery Sources ✅ CONFIRMED
+
+**File:** `apps/agent/sources/waterfall.py:120–125`  
+**Severity:** Major
+
+```python
+google_places_requested = ...
+if google_places_requested:
+    provider_policy_guard("google_places", "discovery")
+# ← self.layer_k is never appended to `sources`!
+```
+
+OSM (layer_j) aur Wikidata (layer_l) dono correctly `sources.insert(0, ...)` ya `sources.append(...)` karte hain. Google Places sirf guard call karta hai, layer kabhi sources list mein add nahi hota. Explicitly enable karne ka koi effect nahi — Google Places discovery hamesha silently skip hoti hai.
+
+**Fix:**
+```python
+if google_places_requested and self.layer_k.code not in seen_source_codes:
+    guard_ok = provider_policy_guard("google_places", "discovery")
+    if guard_ok:
+        seen_source_codes.add(self.layer_k.code)
+        sources.append(self.layer_k)
+```
+
+---
+
+### NEW-2 · `a9_sales_intel.py` — `overall_score` Field Mismatch with A8's `lead_score` ✅ CONFIRMED
+
+**File:** `apps/agent/agents/a9_sales_intel.py:146`  
+**Severity:** Major
+
+```python
+# A9 reads:
+if min_score > 0 and float(lead.get("overall_score") or 0.0) < min_score:
+    # → pitch skipped
+
+# A8 writes (models/lead.py:42):
+lead_score: float = Field(default=0.0, ...)
+# ScoredLead has NO `overall_score` field
+```
+
+`lead.get("overall_score")` → `None` → `0.0`. When `require_80_accuracy=True`, `min_score = 80.0`. Then `0.0 < 80.0` → True → **every lead's pitch is skipped**, `grounded_in_evidence=False` for all. The accuracy gate is permanently triggered for every lead regardless of actual score.
+
+**Fix:**
+```python
+if min_score > 0 and float(lead.get("lead_score") or lead.get("overall_score") or 0.0) < min_score:
+```
+
+---
 
 ## Codex Original Findings (12)
 
@@ -262,7 +317,7 @@ Yeh issues code mein hain lekin exact production impact confirm nahi hua.
 
 ---
 
-### C-5 · Company Key Inconsistency — NTN Path Mein Mismatch ⚠️ PARTIAL
+### C-5 · Company Key Inconsistency — NTN Path Mein Mismatch ✅ FIXED (2026-12-14)
 
 **File:** `apps/agent/agents/a2_identity.py:33` vs `apps/agent/orchestrator/nodes.py` (multiple)  
 **Severity:** Major  
@@ -329,12 +384,14 @@ Yeh Claude audit mein galat likhi gayi findings hain — Codex ne disprove kiya:
 ## Priority Fix Order
 
 ```
-PRIORITY REVIEW (C-1 to C-4 confirmed; C-5 partial):
-  C-1  FREE_ONLY_LOCKDOWN hardcoded    → Paid APIs kabhi nahi chalti
-  C-2  Redis permanent disable         → Cache useless after first hiccup
-  C-3  DNS result in paid cache slot   → Later paid verification may be masked for 75 days
-  C-4  LLM gate silent fail-open       → Sellers pass through on outage
-  C-5  NTN company key mismatch        → FBR leads may not persist
+FORAN FIX — Code logic broken, easy one-liner fix:
+  NEW-2  A9 overall_score vs lead_score  → SAARI pitches skip (require_80_accuracy)
+  NEW-1  Google Places never in sources  → Discovery layer permanently missing
+  C-2    Redis permanent disable         → Cache useless after first hiccup
+  C-3    DNS result in paid cache slot   → ZeroBounce 75-day bypass
+  C-4    LLM gate silent fail-open       → Sellers pass on outage, no log
+  C-5    NTN company key mismatch        → FBR no-domain leads possibly drop
+  C-1    FREE_ONLY_LOCKDOWN hardcoded    → Owner decision: paid APIs intended?
 
 NEXT SPRINT (COD series):
   COD-1  asyncio.run() nested loop
@@ -349,5 +406,5 @@ BACKLOG (COD-2, COD-4, COD-7, COD-8, COD-11, COD-12, P-1, P-2, P-3)
 
 ---
 
-*Last updated: 2026-12-14 — after Codex verification pass*  
+*Last updated: 2026-12-14 — deep code audit added NEW-1, NEW-2*  
 *Retracted: DATA-4 (WARM/POTENTIAL), DATA-6 (camelCase), INFRA-4 (merge_ledgers), PLAN-2 (all tests skip_db_persist)*

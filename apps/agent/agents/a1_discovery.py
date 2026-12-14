@@ -33,13 +33,7 @@ class DiscoveryAgent(BaseAgent):
         mode = state.get("mode") or DiscoveryMode.INDUSTRY_DISCOVERY.value
         config = dict(state.get("config") or {})
         sales_only = bool(config.get("salesOnly", config.get("sales_only", True)))
-        # skip_db_persist is the explicit deterministic test/smoke mode; production
-        # dispatches never set it and therefore always use the verified-only gate.
-        verified_only = (
-            verified_only_enabled(config) and not bool(config.get("skip_db_persist"))
-            if sales_only
-            else False
-        )
+        verified_only = verified_only_enabled(config) if sales_only else False
         include_job_signals = job_signals_enabled(config)
         discovery_modes = config.get("discoveryModes") or config.get("discovery_modes") or []
         if not isinstance(discovery_modes, list):
