@@ -67,6 +67,7 @@ def test_named_manager_is_fallback_when_no_executive_is_observed():
     assert dm["full_name"] == "Ayesha Khan"
     assert dm["is_fallback_route"] is True
     assert dm["fallback_channel"] == "manager_contact"
+    assert dm["source_type"] == "LAYER_G_WEBSITE_MANAGER_FALLBACK"
     assert dm["business_email"] == "ayesha@buyer.example"
     assert dm["work_phone"] == "021-35053076"
 

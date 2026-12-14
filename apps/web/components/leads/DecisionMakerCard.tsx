@@ -25,6 +25,7 @@ export function DecisionMakerCard({
           : 'bg-slate-100 text-slate-700';
 
   const isFallback = !dm.fullName;
+  const isManagerFallback = Boolean(dm.sourceType?.endsWith('_MANAGER_FALLBACK'));
   const contactQuality = dm.quality;
   const qualityClass =
     contactQuality?.status === 'VERIFIED'
@@ -47,6 +48,11 @@ export function DecisionMakerCard({
             </p>
           </div>
           {priority && <Badge variant="secondary">DM #{priority}</Badge>}
+          {isManagerFallback && (
+            <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+              Manager fallback
+            </Badge>
+          )}
           {contactQuality && (
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${qualityClass}`}>
               {contactQuality.label}
@@ -62,6 +68,15 @@ export function DecisionMakerCard({
           <div className="flex items-center gap-1.5 rounded bg-amber-50 p-2 text-amber-800">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>Unnamed contact route — review the company profile before outreach</span>
+          </div>
+        )}
+
+        {isManagerFallback && (
+          <div className="flex items-center gap-1.5 rounded bg-amber-50 p-2 text-amber-800">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Named manager fallback — executive leadership was not publicly observed; verify before outreach
+            </span>
           </div>
         )}
 

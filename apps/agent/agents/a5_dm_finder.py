@@ -341,6 +341,8 @@ class DecisionMakerFinderAgent(BaseAgent):
                     if _MANAGER_TITLE_PATTERN.search(candidate.job_title or ""):
                         candidate.is_fallback_route = True
                         candidate.fallback_channel = "manager_contact"
+                        if candidate.source_type == "LAYER_G_WEBSITE":
+                            candidate.source_type = "LAYER_G_WEBSITE_MANAGER_FALLBACK"
 
             # 4. Keep an official company route in state for outreach fallback, but do not
             # treat it as a DecisionMaker. Persistence filters unnamed routes as well.

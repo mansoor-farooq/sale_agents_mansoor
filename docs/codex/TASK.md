@@ -2601,6 +2601,31 @@ Run focused tests, full agent `pytest -q`, API `npx jest --runInBand`, and
 `git diff --check`. Do not edit existing tests, touch web/API/schema rows,
 keys, migrations, seeds, dependencies, or make live provider calls.
 
+### Slice 93 — Persist and show named manager fallback status
+
+The manager fallback decision is currently present in the transient A5 payload,
+but the existing DecisionMaker schema has no fallback column. Preserve the
+classification without a migration by using an explicit source-type marker on
+named manager fallback rows, and render that marker in the existing Decision
+Maker card. Do not alter the person, contact, score, lead status, or source
+evidence; this is a provenance/UI visibility change only.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/agents/a5_dm_finder.py`
+- `apps/agent/tests/test_manager_fallback_decision_makers.py` (append offline tests only)
+- `apps/web/components/leads/DecisionMakerCard.tsx`
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/93_manager_fallback_visibility.md`
+
+Use a stable marker ending in `_MANAGER_FALLBACK` while retaining the original
+source URL. The UI must distinguish named manager fallback from the existing
+unnamed general contact route and keep the source link visible. Run focused and
+full agent tests, API `npx jest --runInBand`, web `pnpm typecheck`, web
+`pnpm build`, and `git diff --check`. No existing-test edits, schema changes,
+migrations, seeds, dependencies, keys, or paid/Gemini calls.
+
 ### Slice 91 — Make persisted campaign audit fetch outcomes honest
 
 The first bounded real Karachi FMCG run showed that the Slice 90 audit stage
