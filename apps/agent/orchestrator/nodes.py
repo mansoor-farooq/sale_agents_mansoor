@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import redis
@@ -22,12 +23,15 @@ from config import settings
 from models.enums import AgentStage, JobStatus, LeadCategory
 from orchestrator.state import AgentState
 from tools.db import DatabaseClient, DatabaseError
+from bench.campaign_output_audit import audit_campaign_result
 from tools.eligibility import EligibilityDecision, evaluate_company_fit
 from tools.evidence_shadow import build_shadow_decision
 from tools.offer_sync import sync_offers_from_website
 from tools.run_context import merge_ledgers, run_scope
 from tools.run_outcome import RunOutcome, decide_run_outcome
 from tools.source_guard import unavailable_source_registry
+from tools.crawl_policy import CrawlPolicy, check_url
+from tools.scraper import scrape_url
 
 logger = structlog.get_logger()
 
@@ -352,6 +356,147 @@ async def scoring_node(state: AgentState) -> dict[str, Any]:
 
 async def sales_intel_node(state: AgentState) -> dict[str, Any]:
     return await _run_agent_node(SalesIntelligenceAgent(), state)
+
+
+def _campaign_audit_rows(state: AgentState) -> tuple[list[dict[str, Any]], list[str]]:
+    """Build audit inputs from already-observed campaign artifacts only."""
+    rows: list[dict[str, Any]] = []
+    urls: list[str] = []
+    for company in state.get("enriched_companies") or []:
+        raw_data = dict(company.get("raw_data") or {})
+        claims = [item for item in raw_data.get("website_claims") or [] if isinstance(item, dict)]
+        contacts = [item for item in raw_data.get("website_contacts") or [] if isinstance(item, dict)]
+        website = str(company.get("website") or "").strip()
+        expected_host = (urlparse(
+            str(company.get("domain") or website)
+            if "://" in str(company.get("domain") or website)
+            else "https://" + str(company.get("domain") or website)
+        ).hostname or "").casefold().removeprefix("www.").rstrip(".")
+        company_urls: list[str] = []
+        if website.startswith(("https://", "http://")) and expected_host:
+            company_urls.append(website)
+        for claim in claims:
+            source_url = str(claim.get("source_url") or "").strip()
+            source_host = (urlparse(source_url).hostname or "").casefold().removeprefix("www.").rstrip(".")
+            if source_url and source_host == expected_host:
+                company_urls.append(source_url)
+        for contact in contacts:
+            source_values = contact.get("source_urls") or [contact.get("source_url")]
+            source_values = source_values if isinstance(source_values, list) else [source_values]
+            for source_url in source_values:
+                source_host = (urlparse(str(source_url)).hostname or "").casefold().removeprefix("www.").rstrip(".")
+                if isinstance(source_url, str) and source_url.strip() and source_host == expected_host:
+                    company_urls.append(source_url.strip())
+        for source_url in company_urls:
+            if source_url not in urls:
+                urls.append(source_url)
+        key = company.get("_company_key") or company.get("domain") or company.get("name", "")
+        rows.append({
+            "company_name": company.get("name"),
+            "resolved_domain": company.get("domain") or website,
+            "domain_status": (raw_data.get("domain_resolution") or {}).get("status")
+            if isinstance(raw_data.get("domain_resolution"), dict) else company.get("domain_status"),
+            "claims": claims,
+            "contacts": contacts,
+            "_company_key": key,
+        })
+    return rows, urls
+
+
+def _campaign_audit_digest(audited: dict[str, Any]) -> dict[str, Any]:
+    """Strip fetched page text and retain only bounded audit metadata."""
+    companies: list[dict[str, Any]] = []
+    for company in audited.get("companies") or []:
+        claim_counts: dict[str, int] = {}
+        for claim in company.get("claim_results") or []:
+            status = str(claim.get("status") or "UNVERIFIED")
+            claim_counts[status] = claim_counts.get(status, 0) + 1
+        contacts = company.get("contacts") or []
+        companies.append({
+            "company_name": company.get("company_name"),
+            "resolved_domain": company.get("resolved_domain"),
+            "domain_status": company.get("domain_status"),
+            "claim_counts": claim_counts,
+            "contact_count": len(contacts),
+            "source_backed_contact_count": sum(item.get("status") == "SUPPORTED" for item in contacts),
+            "unsourced_contact_count": int(company.get("unsourced_contact_count") or 0),
+        })
+    return {"summary": dict(audited.get("summary") or {}), "companies": companies}
+
+
+async def campaign_output_audit_node(state: AgentState) -> dict[str, Any]:
+    """Re-fetch existing campaign sources and record a read-only evidence digest."""
+    stage_results = dict(state.get("stage_results") or {})
+    config = state.get("config") or {}
+    if config.get("skip_db_persist"):
+        stage_results["campaign_output_audit"] = {
+            "status": "SKIPPED", "reason": "skip_db_persist test/smoke run", "pages_fetched": 0,
+        }
+        return {"stage_results": stage_results, "campaign_output_audit": stage_results["campaign_output_audit"]}
+
+    rows, urls = _campaign_audit_rows(state)
+    max_urls = max(1, min(int(config.get("audit_max_pages") or 12), 50))
+    selected_urls = urls[:max_urls]
+    pages: dict[str, dict[str, Any]] = {}
+    fetch_results: list[dict[str, Any]] = []
+    for url in selected_urls:
+        policy, reason = check_url(url)
+        if policy is not CrawlPolicy.ALLOWED_AUTOMATED:
+            fetch_results.append({"url": url, "status": "BLOCKED", "reason": str(reason)})
+            continue
+        try:
+            page = await scrape_url(url, use_playwright=False, respect_robots=True)
+        except Exception as exc:
+            fetch_results.append({"url": url, "status": "ERROR", "reason": type(exc).__name__})
+            continue
+        outcome = str(getattr(page, "outcome", "OK") or "OK")
+        final_url = str(getattr(page, "final_url", "") or url)
+        fetch_results.append({"url": url, "status": outcome})
+        if outcome == "OK" and (getattr(page, "text", "") or getattr(page, "raw_html", "")):
+            page_payload = {
+                "text": getattr(page, "text", ""),
+                "raw_html": getattr(page, "raw_html", ""),
+                "retrieved_at": getattr(page, "retrieved_at", None),
+            }
+            pages[final_url] = page_payload
+            if final_url != url:
+                pages[url] = page_payload
+
+    audited = audit_campaign_result(
+        {"companies": rows, "run_metrics": {"paid_provider_calls": 0, "gemini_calls": 0}},
+        pages,
+        now=datetime.now(timezone.utc),
+    )
+    digest = _campaign_audit_digest(audited)
+    blocked = sum(item["status"] == "BLOCKED" for item in fetch_results)
+    failed = sum(item["status"] not in {"OK", "BLOCKED"} for item in fetch_results)
+    if not selected_urls:
+        status = "SKIPPED"
+    elif not pages and (blocked or failed):
+        status = "BLOCKED"
+    elif blocked or failed:
+        status = "PARTIAL"
+    else:
+        status = "COMPLETED"
+    fetch_failures = [
+        item for item in fetch_results if item.get("status") not in {"OK"}
+    ]
+    stage_results["campaign_output_audit"] = {
+        "status": status,
+        "urls_requested": len(selected_urls),
+        "urls_checked": list(selected_urls),
+        "pages_fetched": len(pages),
+        "fetch_results": fetch_results,
+        "fetch_failures": fetch_failures,
+        "digest": digest,
+        "paid_provider_calls": 0,
+        "gemini_calls": 0,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    return {
+        "stage_results": stage_results,
+        "campaign_output_audit": stage_results["campaign_output_audit"],
+    }
 
 
 async def save_result_node(state: AgentState) -> dict[str, Any]:

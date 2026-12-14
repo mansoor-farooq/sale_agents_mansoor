@@ -59,4 +59,5 @@ class AgentState(TypedDict, total=False):
     campaign_halted: bool
     provider_calls: dict[str, Any]
     run_summary: dict[str, Any]
+    campaign_output_audit: dict[str, Any]
     failed_review_required: bool

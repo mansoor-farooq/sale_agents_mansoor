@@ -2492,3 +2492,97 @@ Allowed files:
 Run the focused test, full agent `pytest -q`, API `npx jest --runInBand`, and
 `git diff --check`. No paid/Gemini calls, migrations, seeds/gold edits,
 dependencies, existing-test edits, file deletion, or rename are allowed.
+
+### Slice 89 — Campaign output evidence audit (owner goal correction)
+
+For every real campaign, provide a deterministic, read-only cross-check of the
+app output against freshly supplied public/source-backed page evidence. This
+slice must not wait for owner-labelled gold rows and must not invent labels,
+companies, contacts, or facts. It compares only claims and contacts already
+present in a campaign result with caller-supplied fetched page text/HTML.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/bench/campaign_output_audit.py` (new deterministic helper)
+- `apps/agent/tests/test_campaign_output_audit.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/89_campaign_output_evidence_audit.md`
+
+The helper must:
+
+- verify claim excerpts and values are exact substrings of the fresh page text,
+  keep source host/company identity aligned, and report `SUPPORTED`, `CONFLICT`,
+  `MISSING`, `STALE`, or `UNVERIFIED` without mutating the campaign result;
+- verify contact excerpts/source URLs/observed timestamps, deduplicate contacts,
+  and report source-backed versus unsourced contacts and all evidence gaps;
+- preserve domain-review semantics: an audit can corroborate or flag a domain,
+  but cannot auto-approve a Review Queue row or change lead status;
+- accept a caller-provided page map/fetch result so tests remain offline and no
+  paid provider, Gemini, database, migration, seed, or network call is made.
+
+Append offline tests for supported claims, conflicting fresh values, missing or
+stale evidence, foreign-host rejection, contact deduplication, unsourced
+contact detection, and zero provider calls. Run focused tests, full agent
+`pytest -q`, API `npx jest --runInBand`, and `git diff --check`.
+
+### Slice 90 — Wire campaign output audit into persisted campaign runs
+
+Invoke the Slice 89 deterministic audit immediately before `save_result` for
+real/persisted campaigns. Re-fetch only source URLs already present in the
+campaign's source-backed claims/contacts (plus the explicit company website)
+through the existing `scrape_url` policy/robots/rate-limit path. Keep the
+operation bounded and sequential per host. A blocked, missing, or failed fetch
+must remain visible in the audit digest; it must not become an empty successful
+result.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/orchestrator/graph.py`
+- `apps/agent/orchestrator/nodes.py`
+- `apps/agent/orchestrator/state.py`
+- `apps/agent/tests/test_campaign_output_audit_integration.py` (new offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/90_campaign_output_audit_integration.md`
+
+The stage must:
+
+- run for normal persisted campaign dispatches and skip only explicit
+  `skip_db_persist` test/smoke runs;
+- fetch no URL outside the campaign's existing source/official hosts, honor
+  crawl policy and robots, and make zero paid-provider/Gemini calls;
+- store only a bounded audit digest (statuses/counts/source URLs), never raw
+  fetched page text, and never mutate claims, lead scores, statuses, domain
+  approval, or Review Queue state;
+- leave a visible `SKIPPED`, `BLOCKED`, `PARTIAL`, or `COMPLETED` audit stage
+  result and preserve the original campaign result on fetch failures.
+
+Append offline tests for a supported fresh claim, a blocked/missing fetch,
+bounded URL selection, raw-text non-persistence, and zero paid/Gemini calls.
+Run focused tests, full agent `pytest -q`, API `npx jest --runInBand`, and
+`git diff --check`.
+
+### Slice 91 — Make persisted campaign audit fetch outcomes honest
+
+The first bounded real Karachi FMCG run showed that the Slice 90 audit stage
+places successful `OK` fetches inside `fetch_failures`. Correct the digest
+contract without changing any campaign result, lead status, claim, contact, or
+domain decision: retain every per-URL outcome in `fetch_results`, and reserve
+`fetch_failures` for `BLOCKED` or failed fetches only. Existing crawl policy,
+robots/rate limits, free-only provider lock, and zero paid/Gemini calls remain
+unchanged.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `apps/agent/orchestrator/nodes.py`
+- `apps/agent/tests/test_campaign_output_audit_integration.py` (append offline tests only)
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/91_campaign_audit_fetch_outcomes.md`
+
+Add offline tests proving successful pages are not reported as failures and
+blocked/error outcomes remain visible. Do not edit existing tests, touch API,
+web, database rows, keys, migrations, seeds, dependencies, or provider calls.
+Run focused tests, full agent `pytest -q`, API `npx jest --runInBand`, and
+`git diff --check`.

@@ -94,6 +94,9 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 86 | Promote leads after official-domain approval | PENDING_REVIEW (tenant/company-scoped NEEDS_REVIEW leads move to DISCOVERED; UI message and offline API proof added) | [86_domain_approval_sales_visibility.md](86_domain_approval_sales_visibility.md) |
 | 87 | Deduplicate already-exported review packets | PENDING_REVIEW (loader now applies identity dedupe before re-export; offline regression added) | [87_review_packet_loader_dedup.md](87_review_packet_loader_dedup.md) |
 | 88 | Preserve bounded review-export validation | PENDING_REVIEW (limit stops before later malformed rows; offline regression added) | [88_bounded_review_export.md](88_bounded_review_export.md) |
+| 89 | Campaign output evidence audit | PENDING_REVIEW (read-only fresh-source cross-check helper; 458 agent tests, 122 API tests; no provider calls) | [89_campaign_output_evidence_audit.md](89_campaign_output_evidence_audit.md) |
+| 90 | Wire campaign output audit into persisted runs | PENDING_REVIEW (pre-save bounded re-fetch/audit stage; 464 agent tests, 122 API tests; no paid/Gemini calls) | [90_campaign_output_audit_integration.md](90_campaign_output_audit_integration.md) |
+| 91 | Make persisted campaign audit fetch outcomes honest | PENDING_REVIEW (OK fetches separated from failures; 465 agent tests, 122 API tests; live campaign evidence logged; no paid/Gemini calls) | [91_campaign_audit_fetch_outcomes.md](91_campaign_audit_fetch_outcomes.md) |
 
 ## Open dependencies and owner inputs
 
@@ -106,6 +109,11 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 - The benchmark runner is ready for owner-supplied frozen CSV/JSON rows, but no
   rows or human labels were added. Precision, recall, and the 2pp release gate
   remain `UNVERIFIED` until the 150-company Karachi FMCG gold set is supplied.
+- Owner operating goal (active): each real campaign must be followed by a
+  bounded, source-backed cross-check of the app output. The Slice 89 helper
+  takes caller-supplied fresh page evidence and reports supported, conflict,
+  missing, stale, and unsourced values without mutating leads or auto-approving
+  domains. This audit path is independent of the human-gold benchmark gate.
 - Historical per-slice line-level diffs were not retained separately before this
   register was created. The historical logs cite their exact TASK sections and
   recorded test outputs, and call out unavailable hunk detail rather than

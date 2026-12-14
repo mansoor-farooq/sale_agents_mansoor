@@ -14,6 +14,7 @@ from orchestrator.nodes import (
     identity_resolve_node,
     contact_fit_gate_node,
     contact_research_node,
+    campaign_output_audit_node,
     opportunity_node,
     research_node,
     sales_intel_node,
@@ -35,6 +36,7 @@ PIPELINE_SEQUENCE = [
     ("verification", verification_node),
     ("scoring", scoring_node),
     ("sales_intel", sales_intel_node),
+    ("campaign_output_audit", campaign_output_audit_node),
 ]
 
 
