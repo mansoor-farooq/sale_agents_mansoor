@@ -2626,6 +2626,26 @@ full agent tests, API `npx jest --runInBand`, web `pnpm typecheck`, web
 `pnpm build`, and `git diff --check`. No existing-test edits, schema changes,
 migrations, seeds, dependencies, keys, or paid/Gemini calls.
 
+### Slice 94 — Record evidence-schema deployment readiness
+
+The live local database has the legacy `Evidence` table but not the
+`SourceDocument` and `Claim` tables required by migration `0012_claims_evidence`.
+The agent therefore records a visible persistence warning and retains validated
+claims in lead metadata. Verify and document this environment state without
+running a migration, seed, reset, or destructive database action. Do not change
+application behavior in this documentation-only slice.
+
+Allowed files:
+
+- `docs/codex/TASK.md`
+- `docs/codex/approvals/INDEX.md`
+- `docs/codex/approvals/94_evidence_schema_readiness.md`
+
+Record the read-only migration-status output, table-presence check, existing
+legacy fallback test coverage, and the exact remaining deployment action for a
+human operator. No code, test, schema, DB row, key, provider, or dependency
+changes are allowed.
+
 ### Slice 91 — Make persisted campaign audit fetch outcomes honest
 
 The first bounded real Karachi FMCG run showed that the Slice 90 audit stage

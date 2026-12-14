@@ -99,6 +99,7 @@ Antigravity PASS statements are historical evidence and are not re-issued here.
 | 91 | Make persisted campaign audit fetch outcomes honest | PENDING_REVIEW (OK fetches separated from failures; 465 agent tests, 122 API tests; live campaign evidence logged; no paid/Gemini calls) | [91_campaign_audit_fetch_outcomes.md](91_campaign_audit_fetch_outcomes.md) |
 | 92 | Manager fallback for hidden leadership | PENDING_REVIEW (same-block manager channels, executive precedence, manager fallback; 469 agent tests, 122 API tests; no paid/Gemini calls) | [92_manager_fallback_decision_makers.md](92_manager_fallback_decision_makers.md) |
 | 93 | Persist and show named manager fallback status | PENDING_REVIEW (website fallback marker + UI badge; 469 agent tests, 122 API tests, web build 25/25; no paid/Gemini calls) | [93_manager_fallback_visibility.md](93_manager_fallback_visibility.md) |
+| 94 | Record evidence-schema deployment readiness | PENDING_REVIEW (read-only DB status: migration 0012 pending; Evidence present, Claim/SourceDocument absent; no DB mutation) | [94_evidence_schema_readiness.md](94_evidence_schema_readiness.md) |
 
 ## Open dependencies and owner inputs
 
