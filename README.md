@@ -213,7 +213,7 @@ What `pnpm setup:local` does, in order (it is safe to re-run and never overwrite
 2. creates `.env` from `.env.example` with freshly generated `JWT_SECRET`, `JWT_REFRESH_SECRET` and `INTERNAL_AGENT_SECRET` (never printed);
 3. starts Postgres and Redis with Docker, or skips this when ports 5432/6379 already answer;
 4. `pnpm install --frozen-lockfile`;
-5. builds `@infa/shared-types`, runs `db:generate` and `db:migrate`;
+5. builds `@infa/shared-types`, then runs `prisma generate` and the non-interactive `prisma migrate deploy` with the root `.env` passed in (Prisma does not read the root `.env` on its own, and `migrate deploy` never resets data);
 6. creates `apps/agent/.venv` and installs `apps/agent/requirements.txt` (Playwright browsers only with `-- --with-browsers`);
 7. prints the next commands.
 

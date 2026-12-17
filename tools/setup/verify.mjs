@@ -7,7 +7,7 @@
 // Exit code is non-zero if any check fails.
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
-import { AGENT_DIR, ROOT, hasVenv, log, run, venvPython } from './lib.mjs';
+import { AGENT_DIR, ROOT, hasVenv, loadRootEnv, log, run, venvPython } from './lib.mjs';
 
 const args = new Set(process.argv.slice(2));
 const results = [];
@@ -38,7 +38,7 @@ if (args.has('--smoke')) {
   } else {
     const child = spawn(process.execPath, ['dist/main'], {
       cwd: join(ROOT, 'apps', 'api'),
-      env: { ...process.env, API_PORT: String(port), LOG_FORMAT: 'json' },
+      env: { ...loadRootEnv(), ...process.env, API_PORT: String(port), LOG_FORMAT: 'json' },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     let firstLine = '';

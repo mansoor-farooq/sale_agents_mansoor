@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  AGENT_DIR, ROOT, capture, fail, findSystemPython, hasVenv, log, portOpen, run, venvPython, waitForPort,
+  AGENT_DIR, ROOT, capture, fail, findSystemPython, hasVenv, loadRootEnv, log, portOpen, run, venvPython, waitForPort,
 } from './lib.mjs';
 
 const args = new Set(process.argv.slice(2));
@@ -85,13 +85,16 @@ if ((await run('pnpm', ['install', '--frozen-lockfile'])) !== 0) fail('pnpm inst
 
 // 5 ---------------------------------------------------------------- build + database
 step('Building shared types and preparing the database');
+// Prisma only auto-loads apps/api/.env, so hand it the repo-root .env explicitly (a variable
+// already set in your shell still wins). `migrate deploy` is non-interactive and never resets data.
+const dbEnv = { ...loadRootEnv(), ...process.env };
 for (const a of [
   ['--filter', '@infa/shared-types', 'build'],
-  ['--filter', '@infa/api', 'db:generate'],
-  ['--filter', '@infa/api', 'db:migrate'],
+  ['--filter', '@infa/api', 'exec', 'prisma', 'generate'],
+  ['--filter', '@infa/api', 'exec', 'prisma', 'migrate', 'deploy'],
 ]) {
-  if ((await run('pnpm', a)) !== 0) {
-    fail(`pnpm ${a.join(' ')} failed. If it is db:migrate, check DATABASE_URL in .env matches your Postgres (user/password/db must exist).`);
+  if ((await run('pnpm', a, { env: dbEnv })) !== 0) {
+    fail(`pnpm ${a.join(' ')} failed. If it is "migrate deploy", check DATABASE_URL in .env matches your Postgres (user, password and database must exist, and the pgvector extension must be installable).`);
   }
 }
 

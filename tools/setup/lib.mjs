@@ -1,6 +1,6 @@
 // Shared helpers for setup-local.mjs and verify.mjs. Dependency-free (Node >= 20).
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,16 +18,29 @@ export const fail = (msg) => {
   process.exit(1);
 };
 
-/** Run a command, streaming output. Resolves with the exit code. `shell` is only
- *  used on Windows so that pnpm.cmd resolves; arguments here are fixed strings. */
+/** KEY=VALUE pairs from the repo-root .env (no expansion, quotes stripped). */
+export function loadRootEnv() {
+  const file = join(ROOT, '.env');
+  const out = {};
+  if (!existsSync(file)) return out;
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const t = line.trim();
+    const i = t.indexOf('=');
+    if (!t || t.startsWith('#') || i <= 0) continue;
+    out[t.slice(0, i).trim()] = t.slice(i + 1).trim().replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return out;
+}
+
+/** Run a command, streaming output. Resolves with the exit code. Shim commands
+ *  (pnpm) go through the shell as ONE fixed string (all arguments are constants in
+ *  this repo), which also avoids Node's DEP0190 warning for shell + args array. */
 export function run(cmd, args, { cwd = ROOT, env = {} } = {}) {
   return new Promise((res) => {
-    const child = spawn(cmd, args, {
-      cwd,
-      env: { ...process.env, ...env },
-      stdio: 'inherit',
-      shell: needsShell(cmd),
-    });
+    const shell = needsShell(cmd);
+    const child = shell
+      ? spawn([cmd, ...args].join(' '), { cwd, env: { ...process.env, ...env }, stdio: 'inherit', shell: true })
+      : spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: 'inherit' });
     child.on('error', () => res(127));
     child.on('close', (code) => res(code ?? 1));
   });
@@ -35,7 +48,9 @@ export function run(cmd, args, { cwd = ROOT, env = {} } = {}) {
 
 /** Run quietly and return { code, out }. */
 export function capture(cmd, args, { cwd = ROOT } = {}) {
-  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', shell: needsShell(cmd) });
+  const r = needsShell(cmd)
+    ? spawnSync([cmd, ...args].join(' '), { cwd, encoding: 'utf8', shell: true })
+    : spawnSync(cmd, args, { cwd, encoding: 'utf8' });
   return { code: r.status ?? 127, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
 }
 
