@@ -7,7 +7,7 @@ import hmac
 from typing import Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 import redis
 import structlog
@@ -15,6 +15,7 @@ import structlog
 from config import settings
 from models.enums import AgentStage, DiscoveryMode, JobStatus
 from orchestrator.graph import build_agent_graph
+from tools import metrics
 from tools.db import DatabaseClient
 from tools.cache_manager import CacheManager
 from tools.run_context import run_scope
@@ -93,6 +94,24 @@ def _is_redis_reachable() -> bool:
         return bool(client.ping())
     except Exception:
         return False
+
+
+CELERY_QUEUE_NAME = "celery"  # Celery's default queue; the list key in Redis has the same name.
+
+
+def _celery_queue_depth() -> int | None:
+    """Tasks waiting in the broker queue, or None when Redis cannot be read."""
+    if not settings.REDIS_URL:
+        return None
+    try:
+        client = redis.Redis.from_url(
+            settings.REDIS_URL,
+            socket_connect_timeout=0.3,
+            socket_timeout=0.3,
+        )
+        return int(client.llen(CELERY_QUEUE_NAME))
+    except Exception:
+        return None
 
 
 @asynccontextmanager
@@ -413,6 +432,14 @@ async def health_check() -> dict[str, Any]:
     }
 
 
+@app.get("/metrics", dependencies=[Depends(require_internal_caller)])
+def prometheus_metrics() -> Response:
+    """Prometheus exposition. Internal-only: same guard as the other /internal routes."""
+    metrics.set_queue_depth(CELERY_QUEUE_NAME, _celery_queue_depth())
+    body, content_type = metrics.render()
+    return Response(content=body, media_type=content_type)
+
+
 @app.post("/internal/cache/clear", dependencies=[Depends(require_internal_caller)])
 async def clear_cache(payload: CacheClearRequest) -> dict[str, Any]:
     """Invalidate Redis and in-process agent caches after an admin clear request."""
@@ -463,6 +490,7 @@ async def dispatch_campaign(payload: DispatchCampaignRequest) -> DispatchCampaig
         task_id = _schedule_in_process(initial_state)
         execution_mode = "in_process"
 
+    metrics.DISPATCH_TOTAL.labels(execution_mode).inc()
     logger.info(
         "campaign_dispatch_queued",
         campaign_id=payload.campaignId,

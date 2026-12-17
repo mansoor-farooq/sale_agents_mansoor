@@ -9,6 +9,7 @@ import {
 import { Request } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { Public } from '../common/decorators/public.decorator';
+import { progressCallbacksTotal, progressEventLabel } from '../metrics/metrics.registry';
 import { PrismaService } from '../prisma/prisma.service';
 import { AgentsGateway } from './agents.gateway';
 
@@ -75,6 +76,7 @@ export class AgentsController {
     const orgId = body.orgId;
     const event = body.event || 'campaign:progress';
     const data = body.data ?? {};
+    progressCallbacksTotal.labels(progressEventLabel(event)).inc();
 
     if (event === 'campaign:completed' && campaignId) {
       this.gateway.emitCampaignCompleted(campaignId, data, orgId);

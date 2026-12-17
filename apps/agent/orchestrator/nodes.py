@@ -37,6 +37,7 @@ from tools.run_context import merge_ledgers, run_scope
 from tools.run_outcome import RunOutcome, decide_run_outcome
 from tools.source_guard import unavailable_source_registry
 from tools.crawl_policy import CrawlPolicy, check_url
+from tools import metrics
 from tools.scraper import scrape_url
 
 logger = structlog.get_logger()
@@ -52,6 +53,8 @@ async def publish_progress_event(
     if not campaign_id:
         return
 
+    metrics.PROGRESS_EVENTS_TOTAL.labels(event).inc()
+
     if settings.REDIS_URL:
         try:
             client = redis.Redis.from_url(
@@ -65,6 +68,7 @@ async def publish_progress_event(
                 json.dumps({"event": event, "campaignId": campaign_id, "orgId": org_id, "data": data}, default=str),
             )
         except Exception as exc:
+            metrics.PROGRESS_PUBLISH_FAILURES_TOTAL.labels("redis").inc()
             logger.debug("redis_progress_publish_failed", campaign_id=campaign_id, error=str(exc))
 
     callback_url = (settings.API_CALLBACK_URL or "").strip()
@@ -74,12 +78,17 @@ async def publish_progress_event(
             headers["x-internal-secret"] = settings.INTERNAL_AGENT_SECRET.strip()
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                await client.post(
+                response = await client.post(
                     callback_url,
                     headers=headers,
                     json={"event": event, "campaignId": campaign_id, "orgId": org_id, "data": data},
                 )
+            if response.status_code >= 400:
+                # httpx does not raise on 4xx/5xx: a wrong secret would otherwise fail silently.
+                metrics.PROGRESS_PUBLISH_FAILURES_TOTAL.labels("api_callback").inc()
+                logger.debug("api_callback_rejected", campaign_id=campaign_id, status=response.status_code)
         except Exception as exc:
+            metrics.PROGRESS_PUBLISH_FAILURES_TOTAL.labels("api_callback").inc()
             logger.debug("api_callback_skipped", campaign_id=campaign_id, error=str(exc))
 
 

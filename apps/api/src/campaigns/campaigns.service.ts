@@ -11,6 +11,7 @@ import {
 import { CampaignStatus, Prisma, UserRole } from '@prisma/client';
 import { AgentsGateway } from '../agents/agents.gateway';
 import { AuditService } from '../audit/audit.service';
+import { dispatchTotal } from '../metrics/metrics.registry';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCampaignDto, QueryCampaignsDto } from './dto/campaign.dto';
 
@@ -234,11 +235,14 @@ export class CampaignsService {
         signal: AbortSignal.timeout(3000),
       });
       if (!response.ok) {
+        dispatchTotal.labels('http_error').inc();
         return { ok: false, reason: `Agent service returned HTTP ${response.status}` };
       }
+      dispatchTotal.labels('ok').inc();
       const payload = (await response.json().catch(() => ({}))) as { totalJobs?: number };
       return { ok: true, totalJobs: payload.totalJobs ?? 0 };
     } catch (err: unknown) {
+      dispatchTotal.labels('unavailable').inc();
       return {
         ok: false,
         reason: `Campaign dispatch unavailable (${err instanceof Error ? err.message : String(err)})`,

@@ -24,6 +24,7 @@ import { OrganizationsModule } from './organizations/organizations.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SettingsModule } from './settings/settings.module';
 import { UsersModule } from './users/users.module';
+import { MetricsModule } from './metrics/metrics.module';
 import { WaterfallsModule } from './waterfalls/waterfalls.module';
 import { WorkbenchModule } from './workbench/workbench.module';
 
@@ -35,6 +36,7 @@ import { WorkbenchModule } from './workbench/workbench.module';
     }),
     PrismaModule,
     AuditModule,
+    MetricsModule,
     AgentsModule,
     ExportModule,
     AuthModule,
