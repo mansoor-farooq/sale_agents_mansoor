@@ -197,6 +197,36 @@ If a campaign produces no leads, inspect the path in this order:
 6. **Run progress:** agent callback/Redis progress, job counts, and whether a node failed or campaign was paused/cancelled.
 7. **Result quality:** persisted evidence and verification labels; review queue may hold records that need approval before sales use.
 
+## Quick install (humans and AI agents)
+
+Prerequisites: Node.js >= 20, pnpm 10 (`corepack enable`), Python >= 3.11, and either Docker Desktop or your own PostgreSQL (pgvector) + Redis on the default ports.
+
+```bash
+git clone <this-repo-url> sale_agents && cd sale_agents
+pnpm setup:local          # add `-- --no-docker` if you run Postgres+Redis yourself
+pnpm verify               # add `-- --smoke` to also boot the API once and probe /api/health
+```
+
+What `pnpm setup:local` does, in order (it is safe to re-run and never overwrites an existing `.env`):
+
+1. checks Node, pnpm and Python versions;
+2. creates `.env` from `.env.example` with freshly generated `JWT_SECRET`, `JWT_REFRESH_SECRET` and `INTERNAL_AGENT_SECRET` (never printed);
+3. starts Postgres and Redis with Docker, or skips this when ports 5432/6379 already answer;
+4. `pnpm install --frozen-lockfile`;
+5. builds `@infa/shared-types`, runs `db:generate` and `db:migrate`;
+6. creates `apps/agent/.venv` and installs `apps/agent/requirements.txt` (Playwright browsers only with `-- --with-browsers`);
+7. prints the next commands.
+
+It does **not** create accounts or passwords, and needs no provider/LLM API keys. Add keys to `.env` only for integrations you want to use. `pnpm verify` exits non-zero if any check fails, so it is a reliable pass/fail signal for an automated installer.
+
+Common failures: `db:migrate` fails with an authentication error when `DATABASE_URL` in `.env` does not match your Postgres user/password/database (the Docker stack uses the values in `.env.example`); `pip install` fails on Python older than 3.11.
+
+### Observability (API and agent)
+
+- Agent: `GET /metrics` (Prometheus; same internal-caller guard as `/internal/*`) with Celery task duration, retry and failure metrics. Every Celery log line carries `task_id` plus campaign/company/org ids.
+- API: `GET /api/metrics` (Prometheus) and structured logs. Set `LOG_FORMAT=json` (default when `NODE_ENV=production`) for one JSON object per line. Each response carries `x-request-id` (reused from the request when it is a safe string), and every log line inside a request includes `requestId`. Query strings are never logged.
+- Load baseline: `tools/k6/scripts/` (`api-baseline.js` unauthenticated, `api-auth-baseline.js` read-only authenticated). Download k6 yourself; `k6.exe` and results are git-ignored. Local-only test user: `pnpm --filter @infa/api exec tsx prisma/loadtest-user.ts create <out-file>` (refuses non-local databases; the organization must already exist, e.g. after the admin bootstrap below, and `LOADTEST_ORG_SLUG` selects it).
+
 ## Local development
 
 ### Requirements
@@ -265,7 +295,7 @@ pip install -r requirements.txt
 python -m uvicorn main:app --host 0.0.0.0 --port 8001 --reload
 ```
 
-Open `http://localhost:3000`; the API and agent health checks are available at `http://localhost:3001/api/health` and `http://localhost:8001/health`. `docker-compose.yml` also describes a full containerized app stack; configure environment values and complete database migrations/bootstrap before expecting a usable tenant login.
+Open `http://localhost:3000`; the API and agent health checks are available at `http://localhost:5001/api/health` (when started with `pnpm dev` or the API default; the Docker stack maps `3001` instead) and `http://localhost:8001/health`. `docker-compose.yml` also describes a full containerized app stack; configure environment values and complete database migrations/bootstrap before expecting a usable tenant login.
 
 ### Cache and CSS freshness
 
