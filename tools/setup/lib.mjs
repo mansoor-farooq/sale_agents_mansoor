@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const AGENT_DIR = join(ROOT, 'apps', 'agent');
 const IS_WIN = process.platform === 'win32';
+// Only package-manager shims (pnpm.cmd, ...) need a shell on Windows. Real executables
+// (python, docker, node) must NOT go through cmd.exe, which mangles quoted arguments.
+const needsShell = (cmd) => IS_WIN && /^(pnpm|npm|npx)$/i.test(cmd);
 
 export const log = (msg) => console.log(msg);
 export const fail = (msg) => {
@@ -23,7 +26,7 @@ export function run(cmd, args, { cwd = ROOT, env = {} } = {}) {
       cwd,
       env: { ...process.env, ...env },
       stdio: 'inherit',
-      shell: IS_WIN,
+      shell: needsShell(cmd),
     });
     child.on('error', () => res(127));
     child.on('close', (code) => res(code ?? 1));
@@ -32,7 +35,7 @@ export function run(cmd, args, { cwd = ROOT, env = {} } = {}) {
 
 /** Run quietly and return { code, out }. */
 export function capture(cmd, args, { cwd = ROOT } = {}) {
-  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', shell: IS_WIN });
+  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', shell: needsShell(cmd) });
   return { code: r.status ?? 127, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
 }
 
