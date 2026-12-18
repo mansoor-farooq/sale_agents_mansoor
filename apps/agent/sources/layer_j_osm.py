@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+import time
+
 import httpx
 
 from models.company import EnrichedCompany, RawCompany
@@ -14,13 +16,20 @@ from tools.run_context import ProviderStatus, current_org_id, record_call
 
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 OVERPASS_API_URL = "https://overpass-api.de/api/interpreter"
+# OSM Wiki-listed free Asia coverage (Pakistan is inside its extract).
+OVERPASS_ASIA_URL = "https://ovp.dresel.systems/api-as/interpreter"
+# Public Overpass mirrors go down independently (502, timeouts, "osm3s_osm_base"
+# DB errors that arrive as HTTP 200 HTML). Every campaign gets the whole list;
+# endpoints that failed recently are tried last, never dropped entirely.
 OVERPASS_API_URLS = (
     OVERPASS_API_URL,
+    OVERPASS_ASIA_URL,
     "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
 )
-# OSM Wiki-listed free Asia coverage; enabled only for org-scoped campaigns.
-OVERPASS_ASIA_URL = "https://ovp.dresel.systems/api-as/interpreter"
-OVERPASS_EXTENDED_API_URLS = (*OVERPASS_API_URLS, OVERPASS_ASIA_URL)
+OVERPASS_EXTENDED_API_URLS = OVERPASS_API_URLS
+_ENDPOINT_COOLDOWN_SECONDS = 300.0
+_OVERPASS_TIMEOUT = httpx.Timeout(30.0, connect=8.0)
 _USER_AGENT = "sale-agents-osm-discovery/1.1 (+https://infotech.com.pk)"
 _OSM_LICENSE_NOTE = "© OpenStreetMap contributors; database available under ODbL 1.0 with attribution and share-alike terms."
 _OSM_PARSER_VERSION = "osm-overpass-v2"
@@ -88,6 +97,10 @@ def _build_overpass_query(
     return f"[out:json][timeout:25];\n(\n{body}\n);\nout meta center {max(10, min(limit * 3, 200))};"
 
 
+class OverpassRemarkError(RuntimeError):
+    """Overpass answered HTTP 200 but reported a server-side runtime error/timeout."""
+
+
 class OSMOverpassSource(BaseSource):
     """Layer J: Free OpenStreetMap (Nominatim + Overpass) local business discovery."""
 
@@ -96,11 +109,19 @@ class OSMOverpassSource(BaseSource):
     layer = 5
     reliability = 0.84
 
-    @staticmethod
-    def _endpoint_urls(query_params: dict[str, Any]) -> tuple[str, ...]:
-        if query_params.get("enable_extended_overpass_failover") is True or query_params.get("org_id"):
-            return OVERPASS_EXTENDED_API_URLS
-        return OVERPASS_API_URLS
+    def _endpoint_urls(self, query_params: dict[str, Any]) -> tuple[str, ...]:
+        cooldowns: dict[str, float] = self.__dict__.setdefault("_endpoint_cooldowns", {})
+        now = time.monotonic()
+        healthy = [u for u in OVERPASS_API_URLS if cooldowns.get(u, 0.0) <= now]
+        cooling = [u for u in OVERPASS_API_URLS if cooldowns.get(u, 0.0) > now]
+        return (*healthy, *cooling)
+
+    def _mark_endpoint(self, endpoint: str, ok: bool) -> None:
+        cooldowns: dict[str, float] = self.__dict__.setdefault("_endpoint_cooldowns", {})
+        if ok:
+            cooldowns.pop(endpoint, None)
+        else:
+            cooldowns[endpoint] = time.monotonic() + _ENDPOINT_COOLDOWN_SECONDS
 
     async def _geocode_bbox(self, city: str, country: str) -> tuple[float, float, float, float] | None:
         cache_key = f"bbox:{city.lower()}:{country.lower()}"
@@ -152,6 +173,7 @@ class OSMOverpassSource(BaseSource):
             else:
                 elements = cached_result
                 retrieved_at = None
+            answered_url = OVERPASS_API_URL
             if elements is None:
                 request_source_url = NOMINATIM_SEARCH_URL
                 try:
@@ -170,54 +192,82 @@ class OSMOverpassSource(BaseSource):
                             ),
                         )
                         continue
-                    ov_query = _build_overpass_query(
-                        bbox,
-                        filters,
-                        limit,
-                        compact=bool(query_params.get("verified_only")),
-                    )
+                    # One small query per tag filter: a single union over a whole
+                    # city bbox runs 15-40s on public mirrors and silently returns
+                    # an empty body with a "runtime error" remark when it hits the
+                    # server-side timeout. Small queries finish in seconds.
                     overpass_error: Exception | None = None
-                    for endpoint_index, endpoint in enumerate(endpoint_urls):
-                        request_source_url = endpoint
-                        try:
-                            await self.rate_limiter.acquire("overpass", 4)
-                            async with httpx.AsyncClient(timeout=30.0, headers={"User-Agent": _USER_AGENT}, trust_env=False) as client:
-                                resp = await client.post(endpoint, data={"data": ov_query})
-                                resp.raise_for_status()
-                                elements = (resp.json() or {}).get("elements") or []
-                            retrieved_at = datetime.now(timezone.utc).isoformat()
+                    answered_endpoint = OVERPASS_API_URL
+                    merged: list[dict[str, Any]] = []
+                    merged_ids: set[tuple[str, Any]] = set()
+                    for filter_index, tag_filter in enumerate(filters):
+                        ov_query = _build_overpass_query(
+                            bbox,
+                            (tag_filter,),
+                            limit,
+                            compact=bool(query_params.get("verified_only")),
+                        )
+                        filter_elements: list[dict[str, Any]] | None = None
+                        endpoint_urls = self._endpoint_urls(query_params)
+                        for endpoint_index, endpoint in enumerate(endpoint_urls):
+                            request_source_url = endpoint
+                            try:
+                                await self.rate_limiter.acquire("overpass", 4)
+                                async with httpx.AsyncClient(timeout=_OVERPASS_TIMEOUT, headers={"User-Agent": _USER_AGENT}, trust_env=False) as client:
+                                    resp = await client.post(endpoint, data={"data": ov_query})
+                                    resp.raise_for_status()
+                                    payload = resp.json() or {}
+                                remark = str(payload.get("remark") or "")
+                                if remark and any(m in remark.lower() for m in ("runtime error", "timed out", "out of memory")):
+                                    raise OverpassRemarkError(remark)
+                                filter_elements = payload.get("elements") or []
+                                retrieved_at = datetime.now(timezone.utc).isoformat()
+                                answered_endpoint = endpoint
+                                self._mark_endpoint(endpoint, True)
+                                break
+                            except Exception as exc:
+                                overpass_error = exc
+                                self._mark_endpoint(endpoint, False)
+                                response = getattr(exc, "response", None)
+                                provider_status = (
+                                    ProviderStatus.RATE_LIMITED
+                                    if response is not None and response.status_code == 429
+                                    else ProviderStatus.ERROR
+                                )
+                                record_call("osm", "discovery", provider_status)
+                                source_errors.append({
+                                    "source": self.code,
+                                    "status": response.status_code if response is not None else 0,
+                                    "error": f"{type(exc).__name__}: {exc}",
+                                    "endpoint": endpoint,
+                                })
+                                append_run_provenance(
+                                    query_params,
+                                    build_provenance_record(
+                                        source=self.code,
+                                        status=provider_status.value,
+                                        source_url=endpoint,
+                                        source_record_date=None,
+                                        license_note=_OSM_LICENSE_NOTE,
+                                        parser_version=_OSM_PARSER_VERSION,
+                                        error=f"{type(exc).__name__}: {exc}",
+                                    ),
+                                )
+                                if endpoint_index == len(endpoint_urls) - 1 and not merged and filter_index == 0:
+                                    raise
+                        if filter_elements is None:
+                            # Every mirror failed for this later filter; keep what
+                            # earlier filters already returned (errors stay visible).
                             break
-                        except Exception as exc:
-                            overpass_error = exc
-                            response = getattr(exc, "response", None)
-                            provider_status = (
-                                ProviderStatus.RATE_LIMITED
-                                if response is not None and response.status_code == 429
-                                else ProviderStatus.ERROR
-                            )
-                            record_call("osm", "discovery", provider_status)
-                            source_errors.append({
-                                "source": self.code,
-                                "status": response.status_code if response is not None else 0,
-                                "error": f"{type(exc).__name__}: {exc}",
-                                "endpoint": endpoint,
-                            })
-                            append_run_provenance(
-                                query_params,
-                                build_provenance_record(
-                                    source=self.code,
-                                    status=provider_status.value,
-                                    source_url=endpoint,
-                                    source_record_date=None,
-                                    license_note=_OSM_LICENSE_NOTE,
-                                    parser_version=_OSM_PARSER_VERSION,
-                                    error=f"{type(exc).__name__}: {exc}",
-                                ),
-                            )
-                            if endpoint_index == len(endpoint_urls) - 1:
-                                raise
-                    if overpass_error is not None and elements is None:
-                        raise overpass_error
+                        for el in filter_elements:
+                            key = (str(el.get("type")), el.get("id"))
+                            if key not in merged_ids:
+                                merged_ids.add(key)
+                                merged.append(el)
+                        if len(merged) >= max(10, limit * 3):
+                            break
+                    elements = merged
+                    answered_url = answered_endpoint
                     self.cache.set(
                         "osm_discovery",
                         cache_key,
@@ -253,7 +303,7 @@ class OSMOverpassSource(BaseSource):
                     build_provenance_record(
                         source=self.code,
                         status="EMPTY",
-                        source_url=OVERPASS_API_URL,
+                        source_url=answered_url,
                         source_record_date=None,
                         license_note=_OSM_LICENSE_NOTE,
                         parser_version=_OSM_PARSER_VERSION,

@@ -53,6 +53,7 @@ const services = [
     name: 'web',
     port: webPort,
     healthUrl: `http://127.0.0.1:${webPort}/dashboard`,
+    probeTimeoutMs: 45_000,
     command: webDev.command,
     args: webDev.args,
     cwd: rootDir,
@@ -121,7 +122,7 @@ async function probe(service) {
   try {
     const response = await fetch(`${service.healthUrl}${service.healthUrl.includes('?') ? '&' : '?'}startupCheck=${Date.now()}`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(1200),
+      signal: AbortSignal.timeout(service.probeTimeoutMs ?? 1200),
     });
     const body = await response.text();
     return response.ok && service.expected(body);

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from sources.layer_j_osm import OSMOverpassSource, OVERPASS_API_URLS, OVERPASS_ASIA_URL
+from sources.layer_j_osm import OSMOverpassSource, OVERPASS_API_URLS, OVERPASS_ASIA_URL, _osm_filters_for_industry
 
 
 class MemoryCache:
@@ -33,17 +33,39 @@ def _client(*post_results: object) -> AsyncMock:
     return client
 
 
+def _routed_client(behaviour: dict[str, object]) -> AsyncMock:
+    """post() answers per endpoint URL (exception instance or Response), for every filter query."""
+    client = _client()
+
+    async def post(url, data=None, **_kw):
+        result = behaviour[url]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    client.post = AsyncMock(side_effect=post)
+    return client
+
+
+FOOD_FILTERS = len(_osm_filters_for_industry("food"))
+
+
 def test_first_overpass_endpoint_failure_fails_over_with_visible_error_and_provenance():
     source = OSMOverpassSource(cache=MemoryCache(), rate_limiter=AsyncMock())
-    client = _client(httpx.ReadTimeout("primary timed out"), _response({"elements": []}))
+    client = _routed_client({
+        OVERPASS_API_URLS[0]: httpx.ReadTimeout("primary timed out"),
+        OVERPASS_ASIA_URL: _response({"elements": []}),
+    })
     params = {"city": "Karachi", "country": "Pakistan", "industry": "food", "limit": 5}
 
     with patch("sources.layer_j_osm.httpx.AsyncClient", return_value=client):
         rows = asyncio.run(source.discover(params))
 
     assert rows == []
-    assert client.post.await_count == 2
-    assert [call.args[0] for call in client.post.await_args_list] == list(OVERPASS_API_URLS)
+    urls = [call.args[0] for call in client.post.await_args_list]
+    # Primary is tried once; afterwards it is cooled down and the healthy mirror answers.
+    assert urls[:2] == list(OVERPASS_API_URLS[:2])
+    assert urls.count(OVERPASS_API_URLS[0]) == 1
     assert params["_source_errors"][0]["endpoint"] == OVERPASS_API_URLS[0]
     assert params["_source_errors"][0]["error"].startswith("ReadTimeout:")
     provenance = params["_source_provenance"]
@@ -53,7 +75,10 @@ def test_first_overpass_endpoint_failure_fails_over_with_visible_error_and_prove
 
 def test_all_overpass_endpoint_failures_remain_visible_and_raise():
     source = OSMOverpassSource(cache=MemoryCache(), rate_limiter=AsyncMock())
-    client = _client(httpx.ReadTimeout("primary timed out"), httpx.ConnectError("fallback unavailable"))
+    client = _routed_client({
+        OVERPASS_API_URLS[0]: httpx.ReadTimeout("primary timed out"),
+        **{u: httpx.ConnectError("fallback unavailable") for u in OVERPASS_API_URLS[1:]},
+    })
     params = {"city": "Karachi", "country": "Pakistan", "industry": "food", "limit": 5}
 
     with patch("sources.layer_j_osm.httpx.AsyncClient", return_value=client):
@@ -61,30 +86,47 @@ def test_all_overpass_endpoint_failures_remain_visible_and_raise():
             asyncio.run(source.discover(params))
 
     assert client.post.await_count == len(OVERPASS_API_URLS)
-    assert [item["endpoint"] for item in params["_source_errors"][:2]] == list(OVERPASS_API_URLS)
-    assert all(item["status"] == 0 for item in params["_source_errors"][:2])
+    assert [item["endpoint"] for item in params["_source_errors"]] == list(OVERPASS_API_URLS)
+    assert all(item["status"] == 0 for item in params["_source_errors"])
 
 
 def test_non_json_overpass_response_is_treated_as_failure_before_fallback():
     source = OSMOverpassSource(cache=MemoryCache(), rate_limiter=AsyncMock())
     malformed = httpx.Response(200, text="upstream maintenance", request=httpx.Request("POST", OVERPASS_API_URLS[0]))
-    client = _client(malformed, _response({"elements": []}))
+    client = _routed_client({
+        OVERPASS_API_URLS[0]: malformed,
+        OVERPASS_ASIA_URL: _response({"elements": []}),
+    })
     params = {"city": "Karachi", "country": "Pakistan", "industry": "food", "limit": 5}
 
     with patch("sources.layer_j_osm.httpx.AsyncClient", return_value=client):
         assert asyncio.run(source.discover(params)) == []
 
-    assert client.post.await_count == 2
     assert params["_source_errors"][0]["endpoint"] == OVERPASS_API_URLS[0]
     assert params["_source_errors"][0]["error"].startswith("JSONDecodeError:")
 
 
-def test_org_scoped_campaign_uses_asia_failover_after_legacy_endpoints_fail():
+def test_overpass_runtime_error_remark_is_a_failure_not_an_empty_result():
     source = OSMOverpassSource(cache=MemoryCache(), rate_limiter=AsyncMock())
-    client = _client(
-        httpx.ReadTimeout("primary timed out"),
-        httpx.ConnectError("private endpoint unavailable"),
-        _response({
+    remark = {"elements": [], "remark": "runtime error: Query timed out in \"query\" at line 3"}
+    client = _routed_client({
+        OVERPASS_API_URLS[0]: _response(remark),
+        OVERPASS_ASIA_URL: _response({"elements": [{"type": "node", "id": 9, "tags": {"name": "Karachi Foods", "addr:city": "Karachi"}}]}),
+    })
+    params = {"city": "Karachi", "country": "Pakistan", "industry": "food", "limit": 5}
+
+    with patch("sources.layer_j_osm.httpx.AsyncClient", return_value=client):
+        rows = asyncio.run(source.discover(params))
+
+    assert [r.name for r in rows] == ["Karachi Foods"]
+    assert params["_source_errors"][0]["error"].startswith("OverpassRemarkError:")
+
+
+def test_every_campaign_reaches_asia_endpoint_after_primary_fails():
+    source = OSMOverpassSource(cache=MemoryCache(), rate_limiter=AsyncMock())
+    client = _routed_client({
+        OVERPASS_API_URLS[0]: httpx.ReadTimeout("primary timed out"),
+        OVERPASS_ASIA_URL: _response({
             "elements": [{
                 "type": "node",
                 "id": 77,
@@ -92,25 +134,45 @@ def test_org_scoped_campaign_uses_asia_failover_after_legacy_endpoints_fail():
                 "tags": {"name": "Karachi Foods", "addr:city": "Karachi"},
             }],
         }),
-    )
-    params = {
-        "org_id": "tenant-osm",
-        "city": "Karachi",
-        "country": "Pakistan",
-        "industry": "food",
-        "limit": 5,
-    }
+    })
+    params = {"city": "Karachi", "country": "Pakistan", "industry": "food", "limit": 5}
 
     with patch("sources.layer_j_osm.httpx.AsyncClient", return_value=client):
         rows = asyncio.run(source.discover(params))
 
     assert len(rows) == 1
     assert rows[0].name == "Karachi Foods"
-    assert rows[0].city == "Karachi"
-    assert client.post.await_count == 3
-    assert [call.args[0] for call in client.post.await_args_list] == [*OVERPASS_API_URLS, OVERPASS_ASIA_URL]
-    assert [item["endpoint"] for item in params["_source_errors"][:2]] == list(OVERPASS_API_URLS)
-    assert params["_source_provenance"][0]["source_url"] == OVERPASS_API_URLS[0]
-    assert params["_source_provenance"][1]["source_url"] == OVERPASS_API_URLS[1]
-    assert len(params["_source_provenance"]) == 2
+    assert [call.args[0] for call in client.post.await_args_list][:2] == [OVERPASS_API_URLS[0], OVERPASS_ASIA_URL]
+    assert [item["endpoint"] for item in params["_source_errors"]] == [OVERPASS_API_URLS[0]]
     assert rows[0].raw_data["provenance"][0]["source_url"].startswith("https://www.openstreetmap.org/")
+
+
+def test_failed_endpoint_is_tried_last_on_next_discovery():
+    source = OSMOverpassSource(cache=MemoryCache(), rate_limiter=AsyncMock())
+    client = _routed_client({
+        OVERPASS_API_URLS[0]: httpx.ReadTimeout("primary down"),
+        OVERPASS_ASIA_URL: _response({"elements": []}),
+    })
+
+    with patch("sources.layer_j_osm.httpx.AsyncClient", return_value=client):
+        asyncio.run(source.discover({"city": "Karachi", "country": "Pakistan", "industry": "food", "limit": 5}))
+        before = client.post.await_count
+        asyncio.run(source.discover({"city": "Lahore", "country": "Pakistan", "industry": "food", "limit": 5}))
+
+    second_run = [call.args[0] for call in client.post.await_args_list][before:]
+    assert second_run and set(second_run) == {OVERPASS_ASIA_URL}
+
+
+def test_empty_answer_reports_the_endpoint_that_actually_answered():
+    source = OSMOverpassSource(cache=MemoryCache(), rate_limiter=AsyncMock())
+    client = _routed_client({
+        OVERPASS_API_URLS[0]: httpx.ReadTimeout("primary down"),
+        OVERPASS_ASIA_URL: _response({"elements": []}),
+    })
+    params = {"city": "Karachi", "country": "Pakistan", "industry": "food", "limit": 5}
+
+    with patch("sources.layer_j_osm.httpx.AsyncClient", return_value=client):
+        assert asyncio.run(source.discover(params)) == []
+
+    empties = [p for p in params["_source_provenance"] if p["status"] == "EMPTY"]
+    assert empties and empties[0]["source_url"] == OVERPASS_ASIA_URL

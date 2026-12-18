@@ -11,13 +11,14 @@ import httpx
 from models.company import RawCompany
 from sources.base import BaseSource, append_run_provenance, attach_provenance, build_provenance_record
 from tools.identity_matcher import extract_domain, normalize_name
+from tools.geography import MISMATCH, evaluate_geography, target_geography
 from tools.run_context import ProviderStatus, current_org_id, record_call
 
 WIKIDATA_SPARQL_URL = "https://query.wikidata.org/sparql"
 _USER_AGENT = "sale-agents-wikidata-discovery/1.0 (+https://infotech.com.pk)"
 _LICENSE_NOTE = "Wikidata structured data is available under CC0 1.0 Universal."
 _PARSER_VERSION = "wikidata-sparql-v1"
-_QUERY_VERSION = "v2"
+_QUERY_VERSION = "v3"
 _ENTITY_ID_RE = re.compile(r"^Q[1-9]\d*$")
 _OWNER_CONFIRMED_FMCG_TERMS = (
     "tea",
@@ -103,7 +104,7 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX schema: <http://schema.org/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX bd: <http://www.bigdata.com/rdf#>
-SELECT DISTINCT ?company ?companyLabel ?website ?countryLabel ?industryLabel ?sourceRecordDate WHERE {{
+SELECT DISTINCT ?company ?companyLabel ?website ?countryLabel ?industryLabel ?hqLabel ?hqAdminLabel ?sourceRecordDate WHERE {{
   ?company wdt:P17 wd:{qid} ; wdt:P856 ?website .
   {{ ?company wdt:P31 wd:Q4830453 . }}
   UNION
@@ -112,6 +113,8 @@ SELECT DISTINCT ?company ?companyLabel ?website ?countryLabel ?industryLabel ?so
   {{ ?company wdt:P31 wd:Q43229 . }}
   BIND({country_literal} AS ?countryLabel)
   {industry_clause}
+  OPTIONAL {{ ?company wdt:P159 ?hq . ?hq rdfs:label ?hqLabel . FILTER(LANG(?hqLabel) = "en")
+             OPTIONAL {{ ?hq wdt:P131 ?hqAdmin . ?hqAdmin rdfs:label ?hqAdminLabel . FILTER(LANG(?hqAdminLabel) = "en") }} }}
   OPTIONAL {{ ?company schema:dateModified ?sourceRecordDate . }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en" . ?company rdfs:label ?companyLabel . }}
 }}
@@ -122,11 +125,13 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX schema: <http://schema.org/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX bd: <http://www.bigdata.com/rdf#>
-SELECT DISTINCT ?company ?companyLabel ?website ?countryLabel ?industryLabel ?sourceRecordDate WHERE {{
+SELECT DISTINCT ?company ?companyLabel ?website ?countryLabel ?industryLabel ?hqLabel ?hqAdminLabel ?sourceRecordDate WHERE {{
   ?company wdt:P31/wdt:P279* wd:Q43229 ; wdt:P17 ?country ; wdt:P856 ?website .
   ?country rdfs:label ?countryLabel .
   FILTER(LANG(?countryLabel) = "en" && LCASE(STR(?countryLabel)) = LCASE({country_literal}))
   {industry_clause}
+  OPTIONAL {{ ?company wdt:P159 ?hq . ?hq rdfs:label ?hqLabel . FILTER(LANG(?hqLabel) = "en")
+             OPTIONAL {{ ?hq wdt:P131 ?hqAdmin . ?hqAdmin rdfs:label ?hqAdminLabel . FILTER(LANG(?hqAdminLabel) = "en") }} }}
   OPTIONAL {{ ?company schema:dateModified ?sourceRecordDate . }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en" . ?company rdfs:label ?companyLabel . }}
 }}
@@ -196,6 +201,18 @@ class WikidataCandidateSource(BaseSource):
 
         companies: list[RawCompany] = []
         seen: set[str] = set()
+        # One company can come back on several rows (one per HQ/admin label);
+        # collect every place label first so a later row cannot be ignored.
+        place_labels: dict[str, list[str]] = {}
+        for binding in bindings:
+            cid = _entity_id(str((binding.get("company") or {}).get("value") or ""))
+            if not cid:
+                continue
+            for key in ("hqLabel", "hqAdminLabel"):
+                label = str((binding.get(key) or {}).get("value") or "").strip()
+                if label and label not in place_labels.setdefault(cid, []):
+                    place_labels[cid].append(label)
+        target_geo = target_geography(query_params)
         for binding in bindings:
             entity_uri = str((binding.get("company") or {}).get("value") or "")
             company_id = _entity_id(entity_uri)
@@ -211,6 +228,13 @@ class WikidataCandidateSource(BaseSource):
             domain = extract_domain(website)
             if not domain or domain in seen:
                 continue
+            geo_labels = place_labels.get(company_id, [])
+            geo_status, geo_reason = evaluate_geography(target_geo, address_texts=geo_labels)
+            if geo_status == MISMATCH:
+                query_params.setdefault("_rejected_candidates", []).append(
+                    {"name": name, "source_url": f"https://www.wikidata.org/entity/{company_id}", "reason": f"geography_mismatch: {geo_reason}"}
+                )
+                continue
             seen.add(domain)
             source_url = f"https://www.wikidata.org/entity/{company_id}"
             raw_data: dict[str, Any] = {
@@ -220,6 +244,7 @@ class WikidataCandidateSource(BaseSource):
                     "country": observed_country,
                     "industry": industry,
                     "source_record_date": source_record_date,
+                    "headquarters_labels": geo_labels,
                 }
             }
             attach_provenance(

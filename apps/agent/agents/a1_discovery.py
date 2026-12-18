@@ -7,6 +7,7 @@ from agents.base import BaseAgent
 from models.company import RawCompany
 from models.enums import AgentStage, DiscoveryMode, JobStatus
 from sources.waterfall import SourceWaterfall
+from tools.geography import MISMATCH, UNKNOWN, evaluate_geography, target_geography
 from tools.identity_matcher import extract_domain, normalize_name
 from tools.lead_quality import (
     ai_pre_verify_buyer,
@@ -73,8 +74,27 @@ class DiscoveryAgent(BaseAgent):
             source_configs=state.get("source_configs") or [],
         )
         source_errors = list(query_params.get("_source_errors") or [])
+        source_provenance = list(query_params.get("_source_provenance") or [])
+        answered_sources = sorted({
+            str(item.get("source"))
+            for item in source_provenance
+            if isinstance(item, dict)
+            and item.get("status") in {"OK", "EMPTY"}
+            and item.get("source")
+        })
+        # A source that handed back candidates clearly answered, even when only
+        # its non-first endpoint worked (success is not in run-level provenance).
+        answered_sources = sorted({
+            *answered_sources,
+            *(
+                str(item.get("primary_source") if isinstance(item, dict) else item.primary_source)
+                for item in raw_list
+                if (item.get("primary_source") if isinstance(item, dict) else item.primary_source)
+            ),
+        })
         rejected_candidates = list(query_params.get("_rejected_candidates") or [])
 
+        target_geo = target_geography(query_params)
         valid_companies: list[dict[str, Any]] = []
         rejected_records: list[dict[str, str]] = []
         for item in raw_list:
@@ -87,6 +107,24 @@ class DiscoveryAgent(BaseAgent):
                 rc.domain = extract_domain(rc.website)
             if rc.source_url not in rc.source_urls:
                 rc.source_urls.append(rc.source_url)
+            wikidata_raw = rc.raw_data.get("wikidata") if isinstance(rc.raw_data.get("wikidata"), dict) else {}
+            geo_status, geo_reason = evaluate_geography(
+                target_geo,
+                city=rc.city,
+                area=rc.area,
+                province=rc.province,
+                address_texts=[rc.full_address, *(wikidata_raw.get("headquarters_labels") or [])],
+            )
+            if geo_status == MISMATCH:
+                rejected_records.append(
+                    {"name": rc.name, "source": rc.primary_source, "reason": f"geography_mismatch: {geo_reason}"}
+                )
+                continue
+            rc.raw_data["geography_check"] = {
+                "status": geo_status,
+                "reason": geo_reason,
+                "unconfirmed": geo_status == UNKNOWN,
+            }
             accepted, rejection_reason = (
                 is_verified_sales_company_candidate(rc.model_dump(mode="json"))
                 if verified_only
@@ -119,6 +157,7 @@ class DiscoveryAgent(BaseAgent):
             "sales_only": sales_only,
             "verified_only": verified_only,
             "job_signals_enabled": include_job_signals,
+            "answered_sources": answered_sources,
             "source_errors": source_errors,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -132,12 +171,17 @@ class DiscoveryAgent(BaseAgent):
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
             for item in source_errors
+            # A source that answered through a fallback endpoint is not a failed
+            # source; its endpoint errors stay visible in stage_results only.
+            if item.get("source") not in answered_sources
         )
-        # A real campaign must not report a successful zero-result run when every
-        # discovery source failed. Deterministic tests can still use skip_db_persist.
+        # Fail the discovery stage only when errors left no valid candidates and
+        # no source returned a valid response. A provider outage alongside an
+        # EMPTY response is a partial/no-result run, not a total source outage.
         source_failure = bool(
             source_errors
             and not valid_companies
+            and not answered_sources
             and not config.get("skip_db_persist")
         )
         return {

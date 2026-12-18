@@ -8,6 +8,7 @@ import httpx
 from models.company import EnrichedCompany, RawCompany
 from sources.base import build_provenance_record
 from sources.layer_b_fbr import FBRRegistrySource
+from sources.layer_j_osm import _osm_filters_for_industry
 from sources.layer_c_chambers import ChambersDirectorySource, import_directory_rows
 from sources.layer_d_secp import SECPRegistrySource
 from sources.layer_j_osm import OSMOverpassSource
@@ -131,11 +132,14 @@ def test_osm_uses_rate_limited_cached_requests_and_records_odbl_attribution():
     assert first[0].city == "Karachi"
     assert first[0].country == ""
     assert first[0].raw_data["target_criteria"] == {"city": "Karachi", "country": "Pakistan", "industry": "food"}
-    assert async_client.call_count == 2
+    # One small Overpass query per tag filter (no single heavy union), and the
+    # second discover() is served from cache with no further requests.
+    filter_count = len(_osm_filters_for_industry("food"))
+    assert async_client.call_count == 1 + filter_count
     assert client.get.await_count == 1
-    assert client.post.await_count == 1
+    assert client.post.await_count == filter_count
     assert "out meta center" in client.post.await_args.kwargs["data"]["data"]
-    assert [call.args for call in limiter.acquire.await_args_list] == [("nominatim", 4), ("overpass", 4)]
+    assert [call.args for call in limiter.acquire.await_args_list] == [("nominatim", 4)] + [("overpass", 4)] * filter_count
     assert all("User-Agent" in call.kwargs["headers"] for call in async_client.call_args_list)
     assert all("infotech.com.pk" in call.kwargs["headers"]["User-Agent"] for call in async_client.call_args_list)
     record = first[0].raw_data["provenance"][0]

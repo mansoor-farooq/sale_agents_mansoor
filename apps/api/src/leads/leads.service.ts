@@ -1388,6 +1388,16 @@ export class LeadsService {
     );
 
     const rawBreakdown = (lead.scoringBreakdown ?? {}) as Record<string, number>;
+    // DM Reachability is derived from the decision makers linked right now, so
+    // the score can never contradict the "N DM(s), M verified email(s)" detail.
+    const dmReachability = verifiedDms.length > 0
+      ? 90
+      : lead.decisionMakers.some((l) =>
+          Boolean(l.decisionMaker.businessEmail || l.decisionMaker.workPhone || l.decisionMaker.whatsappBusiness))
+        ? 60
+        : lead.decisionMakers.length > 0
+          ? 20
+          : 0;
     const factors = [
       {
         factor: 'Company Fit',
@@ -1406,7 +1416,7 @@ export class LeadsService {
       },
       {
         factor: 'DM Reachability',
-        score: rawBreakdown.contactAvailability ?? rawBreakdown.dmAvailability ?? 0,
+        score: dmReachability,
         detail: `${lead.decisionMakers.length} DM(s), ${verifiedDms.length} verified email(s)`,
       },
     ];

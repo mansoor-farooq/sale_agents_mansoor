@@ -24,4 +24,4 @@ def test_fmcg_query_rejects_explicit_service_and_food_delivery_industries():
 
 
 def test_query_version_is_bumped_when_candidate_shape_changes():
-    assert _QUERY_VERSION == "v2"
+    assert _QUERY_VERSION == "v3"
