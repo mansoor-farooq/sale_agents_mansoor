@@ -26,4 +26,15 @@ describe('LeadsService sales-list visibility', () => {
     expect(where.AND).toContainEqual({ status: LeadStatus.NEEDS_REVIEW });
     expect(where.AND).not.toContainEqual({ status: { not: LeadStatus.NEEDS_REVIEW } });
   });
+
+  it('includes review leads in campaign results while preserving tenant and assignment scope', () => {
+    const where = (buildService() as any).buildWhereClause(
+      { ...user, role: UserRole.SALES_REP }, { campaignId: 'campaign-1' },
+    );
+
+    expect(where.AND).toContainEqual({ orgId: user.orgId });
+    expect(where.AND).toContainEqual({ assignedToId: user.id });
+    expect(where.AND).toContainEqual({ campaignId: 'campaign-1' });
+    expect(where.AND).not.toContainEqual({ status: { not: LeadStatus.NEEDS_REVIEW } });
+  });
 });

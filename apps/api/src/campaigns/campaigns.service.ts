@@ -8,7 +8,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { CampaignStatus, Prisma, UserRole } from '@prisma/client';
+import { CampaignStatus, DiscoveryMode, Prisma, UserRole } from '@prisma/client';
 import { AgentsGateway } from '../agents/agents.gateway';
 import { AuditService } from '../audit/audit.service';
 import { dispatchTotal } from '../metrics/metrics.registry';
@@ -50,6 +50,7 @@ const CLIENT_CONFIG_KEYS = [
   'maxCompanies',
   'max_companies',
   'limit',
+  'qualityProfile',
   'enableOsm',
   'enable_osm',
   'enableWikidata',
@@ -130,6 +131,52 @@ function normalizeOwnerConfirmedIcpPolicy(
     normalized.named_person_required = input.named_person_required;
   }
   return normalized;
+}
+
+function hasCampaignInput(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some((item) => hasCampaignInput(item));
+  if (typeof value === 'string') return value.trim().length > 0;
+  return value === true;
+}
+
+function deriveSmartDiscoveryModes(
+  rawConfig: Record<string, unknown>,
+  fallback: DiscoveryMode,
+): DiscoveryMode[] {
+  const modes: DiscoveryMode[] = [];
+  const hasService = [
+    rawConfig.service,
+    rawConfig.serviceCodes,
+    rawConfig.service_codes,
+    rawConfig.service_focus,
+    rawConfig.service_focuses,
+  ].some(hasCampaignInput);
+  const hasLocation = [
+    rawConfig.country,
+    rawConfig.province,
+    rawConfig.provinces,
+    rawConfig.city,
+    rawConfig.cities,
+    rawConfig.area,
+    rawConfig.areas,
+    rawConfig.locationScope,
+  ].some(hasCampaignInput);
+  const hasIndustry = [rawConfig.industry, rawConfig.industries].some(hasCampaignInput);
+
+  if (hasService) modes.push(DiscoveryMode.SERVICE_OPPORTUNITY);
+  if (hasLocation) modes.push(DiscoveryMode.GEOGRAPHIC);
+  if (hasIndustry) modes.push(DiscoveryMode.INDUSTRY_DISCOVERY);
+  if (rawConfig.sourceImport === true || rawConfig.source_import === true) {
+    modes.push(DiscoveryMode.SOURCE_IMPORT);
+  }
+  if (rawConfig.crossSell === true || rawConfig.cross_sell === true) {
+    modes.push(DiscoveryMode.CROSS_SELL);
+  }
+  if (hasCampaignInput(rawConfig.seedCompanies) || hasCampaignInput(rawConfig.seed_companies)) {
+    modes.push(DiscoveryMode.SIMILAR_COMPANY);
+  }
+
+  return Array.from(new Set(modes.length > 0 ? modes : [fallback]));
 }
 
 @Injectable()
@@ -326,8 +373,16 @@ export class CampaignsService {
 
     const rawConfig = (dto.config ?? {}) as Record<string, unknown>;
     const ownerConfirmedIcpPolicy = normalizeOwnerConfirmedIcpPolicy(rawConfig.icp_policy, user);
-    const enableOsm = rawConfig.enableOsm === true || rawConfig.enable_osm === true;
-    const enableWikidata = rawConfig.enableWikidata === true || rawConfig.enable_wikidata === true;
+    const automatedFreeSourceMix = rawConfig.salesOnly === true;
+    const enableOsm = automatedFreeSourceMix || rawConfig.enableOsm === true || rawConfig.enable_osm === true;
+    const enableWikidata = automatedFreeSourceMix || rawConfig.enableWikidata === true || rawConfig.enable_wikidata === true;
+    const fallbackMode = dto.mode ?? DiscoveryMode.INDUSTRY_DISCOVERY;
+    const discoveryModes = deriveSmartDiscoveryModes(rawConfig, fallbackMode);
+    const qualityProfile = rawConfig.qualityProfile === 'MORE_RESULTS' ? 'MORE_RESULTS' : 'BEST_QUALITY';
+    const requestedMaxCompanies = Number(rawConfig.maxCompanies ?? rawConfig.max_companies);
+    const maxCompanies = Number.isFinite(requestedMaxCompanies) && requestedMaxCompanies > 0
+      ? Math.min(500, Math.max(1, Math.trunc(requestedMaxCompanies)))
+      : qualityProfile === 'BEST_QUALITY' ? 25 : 50;
     const requestedSourceLayers = Array.isArray(rawConfig.sourceLayers)
       ? rawConfig.sourceLayers.map((layer) => String(layer)).filter((layer) => !['H', 'J', 'K', 'L'].includes(layer.trim().toUpperCase()))
       : ['A', 'B', 'C', 'E', 'F', 'G'];
@@ -340,6 +395,7 @@ export class CampaignsService {
     );
     delete clientConfig.enable_osm;
     delete clientConfig.enable_wikidata;
+    delete clientConfig.max_companies;
     const campaignConfig: Record<string, unknown> = {
       ...clientConfig,
       enableOsm,
@@ -348,6 +404,11 @@ export class CampaignsService {
       salesOnly: true,
       verifiedOnly: true,
       includeJobSignals: false,
+      discoveryModes,
+      qualityProfile,
+      maxCompanies,
+      require80Accuracy: qualityProfile === 'BEST_QUALITY',
+      aiPreVerify: qualityProfile === 'BEST_QUALITY',
       sourceLayers: requestedSourceLayers,
     };
     const rawServiceCodes = campaignConfig.serviceCodes ?? campaignConfig.service_codes;
@@ -409,7 +470,7 @@ export class CampaignsService {
         icpId,
         name: dto.name.trim(),
         description: dto.description?.trim() || null,
-        mode: dto.mode ?? 'INDUSTRY_DISCOVERY',
+        mode: discoveryModes[0],
         status: CampaignStatus.PENDING,
         config: {
           ...campaignConfig,
@@ -557,11 +618,22 @@ export class CampaignsService {
 
     const summary = campaign.runSummary as Prisma.JsonObject | null;
     const errorLog = Array.isArray(campaign.errorLog) ? campaign.errorLog : [];
-    const runSummary = summary ? { ...summary, errorLog } : null;
+    const problems = summary?.providerProblems;
+    const providerProblems = problems && typeof problems === 'object' && !Array.isArray(problems)
+      ? Object.fromEntries(Object.entries(problems).filter(([, status]) => status !== 'BLOCKED'))
+      : {};
+    const runSummary = summary ? { ...summary, providerProblems, errorLog } : null;
 
     return {
       ...campaign,
       runSummary,
+      leads: campaignLeads.map((lead) => ({
+        id: lead.id,
+        status: lead.status,
+        leadScore: lead.leadScore,
+        leadCategory: lead.leadCategory,
+        company: lead.company,
+      })),
       discoveredCompanies: Array.from(companyMap.values()),
       sourcesUsed: Array.from(sourceCounts.entries()).map(([sourceCode, count]) => ({
         sourceCode,

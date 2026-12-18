@@ -95,6 +95,7 @@ export interface DecisionMakerItem {
   sourceUrl: string | null;
   sourceType: string | null;
   sourceReliability: number | null;
+  fieldEvidence?: Record<string, { value: string; sourceUrl: string; excerpt: string; status: string }>;
   dateFound: string;
   lastVerifiedAt: string | null;
   confidenceScore: number | null;
@@ -236,6 +237,13 @@ export interface LeadRecord {
   createdAt: string;
   updatedAt: string;
   company: CompanyRecord;
+  campaign?: {
+    id: string;
+    name: string;
+    status: string;
+    mode?: string;
+    createdAt?: string;
+  } | null;
   assignedTo?: { id: string; name: string; email: string } | null;
   approvedBy?: { id: string; name: string } | null;
   decisionMakers?: Array<{

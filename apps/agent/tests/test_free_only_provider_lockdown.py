@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 from config import settings
+from agents.a8_scorer import LeadScoringAgent
 from sources.layer_e_search import SearchEngineSource
 from sources.layer_i_b2b import B2BProviderSource
 from sources.layer_k_places import GooglePlacesSource
@@ -126,7 +127,7 @@ def test_lock_is_not_disabled_by_application_config_or_environment(monkeypatch):
     assert ledger["serper"]["lastFailureReason"] == "disabled_by_free_only_policy"
 
 
-def test_gemini_final_validator_still_works_only_when_caps_allow(monkeypatch):
+def test_free_only_lock_blocks_gemini_even_when_caps_allow(monkeypatch):
     _configure_all_paid_providers(monkeypatch)
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "dummy-test-key")
     monkeypatch.setattr(settings, "GEMINI_DAILY_CALL_CAP", 1)
@@ -160,9 +161,28 @@ def test_gemini_final_validator_still_works_only_when_caps_allow(monkeypatch):
     with run_scope("org-free-only") as ledger:
         result = asyncio.run(client.validate_evidence_payload(payload))
 
-    assert result == {"status": "OK", "reason": None, "verdicts": {"claim-1": "SUPPORTED"}}
-    model.ainvoke.assert_awaited_once()
-    assert ledger["gemini"]["answered"] == 1
+    assert result["status"] == "BLOCKED"
+    model.ainvoke.assert_not_awaited()
+    assert ledger["gemini"]["lastFailureReason"] == "disabled_by_free_only_policy"
+
+
+def test_free_only_scoring_does_not_schedule_gemini_validation(monkeypatch):
+    _configure_all_paid_providers(monkeypatch)
+    from agents import a8_scorer
+
+    validator = AsyncMock(return_value={"status": "OK", "decisions": []})
+    monkeypatch.setattr(a8_scorer, "validate_evidence", validator)
+    result = asyncio.run(LeadScoringAgent()._aexecute({
+        "org_id": "org-free-only",
+        "enriched_companies": [{"id": "company-1", "name": "Fixture Company", "_company_key": "fixture"}],
+        "opportunities_by_company": {},
+        "decision_makers_by_company": {},
+        "evidences_by_company": {},
+    }))
+
+    assert len(result["scored_leads"]) == 1
+    validator.assert_not_awaited()
+    assert result["scored_leads"][0]["metadata"]["evidenceShadow"]["geminiValidation"]["status"] == "SKIPPED"
 
 
 def test_generic_gemini_generation_stays_blocked_with_enabled_caps(monkeypatch):
@@ -178,7 +198,7 @@ def test_generic_gemini_generation_stays_blocked_with_enabled_caps(monkeypatch):
 
     model_builder.assert_not_called()
     assert ledger["gemini"]["lastFailure"] == ProviderStatus.BLOCKED.value
-    assert ledger["gemini"]["lastFailureReason"] == "final_validator_only_and_daily_cap_zero"
+    assert ledger["gemini"]["lastFailureReason"] == "disabled_by_free_only_policy"
 
 
 def test_waterfall_never_selects_google_places_from_flags_or_tenant_rows(monkeypatch):

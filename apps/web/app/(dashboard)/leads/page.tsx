@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpDown,
@@ -36,7 +37,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import type { LeadRecord } from '@/lib/types';
 
-type SavedView = 'verified' | 'likely' | 'review';
+type SavedView = 'all' | 'verified' | 'likely' | 'review';
+const EMPTY_LEADS: LeadRecord[] = [];
 
 function serviceLabel(service: string | null | undefined) {
   if (!service) return 'Opportunity not assigned';
@@ -66,10 +68,19 @@ function getNextAction(lead: LeadRecord) {
 }
 
 export default function LeadsPage() {
+  return <Suspense fallback={<p role="status">Loading leads…</p>}><LeadRoute /></Suspense>;
+}
+
+function LeadRoute() {
+  const campaignId = useSearchParams().get('campaignId') || undefined;
+  return <LeadWorkspace key={campaignId ?? 'general'} campaignId={campaignId} />;
+}
+
+function LeadWorkspace({ campaignId }: { campaignId?: string }) {
   const user = useAuthStore((s) => s.user);
   const qc = useQueryClient();
   const [filters, setFilters] = useState<LeadFilterState>(EMPTY_LEAD_FILTERS);
-  const [activeView, setActiveView] = useState<SavedView>('likely');
+  const [activeView, setActiveView] = useState<SavedView>(campaignId ? 'all' : 'likely');
   const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -93,6 +104,7 @@ export default function LeadsPage() {
     limit,
     sortBy,
     sortOrder,
+    campaignId,
   };
 
   const leadsQuery = useLeads(queryParams);
@@ -121,7 +133,7 @@ export default function LeadsPage() {
     },
   });
 
-  const items = leadsQuery.data?.items ?? [];
+  const items = leadsQuery.data?.items ?? EMPTY_LEADS;
   const total = leadsQuery.data?.total ?? 0;
   const totalPages = leadsQuery.data?.totalPages ?? 1;
   const selectedLead = items.find((lead) => lead.id === selectedLeadId);
@@ -167,6 +179,13 @@ export default function LeadsPage() {
         {canManage && <div className="flex items-center gap-2"><a href={api.getLeadsExportUrl({ ...queryParams, format: 'xlsx' })} target="_blank" rel="noreferrer"><Button variant="outline" size="sm" className="gap-2 border-slate-200 bg-white"><Download className="h-4 w-4" />Export Excel</Button></a><a href={api.getLeadsExportUrl({ ...queryParams, format: 'csv' })} target="_blank" rel="noreferrer"><Button variant="outline" size="sm" className="gap-2 border-slate-200 bg-white"><Download className="h-4 w-4" />Export CSV</Button></a></div>}
       </div>
 
+      {campaignId && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-100 bg-cyan-50/70 px-4 py-3 text-xs text-cyan-950">
+          <span><strong>Campaign view:</strong> showing leads attributed to the selected discovery run.</span>
+          <Link href="/leads" className="font-semibold text-cyan-800 hover:underline">Clear filter</Link>
+        </div>
+      )}
+
       <div className="grid gap-3 md:grid-cols-3">
         <div className="rounded-2xl border border-emerald-100 bg-emerald-50/80 px-5 py-4"><p className="flex items-center gap-2 text-sm font-semibold text-emerald-900"><Check className="h-4 w-4" />Ready for outreach</p><div className="mt-2 flex items-end gap-2"><strong className="text-3xl tracking-tight text-emerald-950">{summary.ready}</strong><span className="mb-1 rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-bold text-emerald-700">this view</span></div></div>
         <div className="rounded-2xl border border-amber-100 bg-amber-50/80 px-5 py-4"><p className="flex items-center gap-2 text-sm font-semibold text-amber-900"><CircleAlert className="h-4 w-4" />Needs review</p><div className="mt-2 flex items-end gap-2"><strong className="text-3xl tracking-tight text-amber-950">{summary.review}</strong><span className="mb-1 rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-bold text-amber-700">this view</span></div></div>
@@ -174,6 +193,7 @@ export default function LeadsPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
+        {campaignId && <button type="button" aria-pressed={activeView === 'all'} onClick={() => setView('all')} className={`border-b-2 px-2 py-3 text-sm font-semibold ${activeView === 'all' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>All campaign leads</button>}
         {([
           ['verified', 'Verified', items.filter((lead) => lead.status === 'VERIFIED').length],
           ['likely', 'Likely valid', items.filter((lead) => lead.status !== 'VERIFIED' && lead.status !== 'NEEDS_REVIEW').length],
@@ -219,7 +239,8 @@ export default function LeadsPage() {
             </tbody>
           </table>
           {leadsQuery.isLoading && <p className="p-10 text-center text-xs text-slate-500">Loading leads...</p>}
-          {!leadsQuery.isLoading && items.length === 0 && <p className="p-10 text-center text-xs text-slate-500">No leads match the selected filters.</p>}
+          {leadsQuery.isError && <p role="alert" className="p-10 text-center text-xs text-destructive">Could not load leads. <button type="button" className="underline" onClick={() => void leadsQuery.refetch()}>Retry</button></p>}
+          {leadsQuery.isSuccess && items.length === 0 && <p className="p-10 text-center text-xs text-slate-500">No leads match the selected filters.</p>}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/50 px-4 py-3 text-xs text-slate-500"><div className="flex items-center gap-2"><span>Showing {items.length} of {total}</span><select aria-label="Leads per page" className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs" value={limit} onChange={(event) => { setLimit(Number(event.target.value)); setPage(1); }}>{[10, 20, 50].map((size) => <option key={size} value={size}>{size} / page</option>)}</select></div><div className="flex items-center gap-2"><Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</Button><span>Page {page} of {totalPages}</span><Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((current) => current + 1)}>Next</Button></div></div>

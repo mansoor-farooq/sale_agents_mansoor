@@ -180,9 +180,10 @@ export class AgentsGateway implements OnGatewayConnection {
 
   emitCampaignProgress(campaignId: string, data: unknown, orgId?: string): void {
     if (!this.server) return;
-    this.server.to(`campaign:${campaignId}`).emit('campaign:progress', data);
+    const payload = { ...(data && typeof data === 'object' ? data : {}), campaignId };
+    this.server.to(`campaign:${campaignId}`).emit('campaign:progress', payload);
     if (orgId) {
-      this.server.to(`dashboard:${orgId}`).emit('campaign:progress', data);
+      this.server.to(`dashboard:${orgId}`).emit('campaign:progress', payload);
     }
   }
 

@@ -4,6 +4,8 @@ import { Reflector } from '@nestjs/core';
 import { UserRole } from '@prisma/client';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 describe('Auth Security Boundaries', () => {
@@ -119,6 +121,29 @@ describe('Auth Security Boundaries', () => {
         [UserRole.SUPER_ADMIN],
       );
       expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    });
+
+    it('does not treat the legacy local-admin identity as authenticated', () => {
+      const { guard, context } = createContext(
+        {
+          id: '00000000-0000-0000-0000-000000000001',
+          role: UserRole.PLATFORM_ADMIN,
+          isActive: true,
+        },
+        [UserRole.SUPER_ADMIN],
+      );
+      expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
+    });
+  });
+
+  describe('AuthController', () => {
+    it('rejects public self-registration so accounts are created by an admin', () => {
+      const controller = new AuthController(
+        {} as AuthService,
+        {} as ConfigService,
+      );
+
+      expect(() => controller.register()).toThrow(ForbiddenException);
     });
   });
 });

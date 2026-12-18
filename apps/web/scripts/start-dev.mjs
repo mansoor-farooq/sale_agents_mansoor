@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +6,32 @@ import { dirname, resolve } from 'node:path';
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const nextDir = resolve(appDir, '.next');
+
+function loadRootEnv() {
+  const rootEnvPath = resolve(appDir, '../../.env');
+  if (!existsSync(rootEnvPath)) return;
+
+  const contents = readFileSync(rootEnvPath, 'utf8');
+  for (const line of contents.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const separator = trimmed.indexOf('=');
+    if (separator <= 0) continue;
+
+    const key = trimmed.slice(0, separator).trim();
+    let value = trimmed.slice(separator + 1).trim();
+    if (
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'")))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadRootEnv();
 const port = Number(process.env.WEB_PORT ?? 5000);
 const baseUrl = `http://127.0.0.1:${port}`;
 

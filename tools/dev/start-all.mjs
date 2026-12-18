@@ -1,9 +1,37 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url));
+
+function loadRootEnv() {
+  const rootEnvPath = resolve(rootDir, '.env');
+  if (!existsSync(rootEnvPath)) return;
+
+  for (const line of readFileSync(rootEnvPath, 'utf8').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const separator = trimmed.indexOf('=');
+    if (separator <= 0) continue;
+
+    const key = trimmed.slice(0, separator).trim();
+    let value = trimmed.slice(separator + 1).trim();
+    if (
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'")))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+loadRootEnv();
+const apiPort = Number(process.env.API_PORT ?? process.env.PORT ?? 5001);
+const webPort = Number(process.env.WEB_PORT ?? 5000);
+const agentPort = Number(process.env.AGENT_PORT ?? 5002);
 const pnpmProcess = (args) => process.platform === 'win32'
   ? { command: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `pnpm ${args.join(' ')}`] }
   : { command: 'pnpm', args };
@@ -12,8 +40,8 @@ const webDev = pnpmProcess(['--filter', '@infa/web', 'dev']);
 const services = [
   {
     name: 'api',
-    port: 5001,
-    healthUrl: 'http://127.0.0.1:5001/api/health',
+    port: apiPort,
+    healthUrl: `http://127.0.0.1:${apiPort}/api/health`,
     command: apiDev.command,
     args: apiDev.args,
     cwd: rootDir,
@@ -22,20 +50,20 @@ const services = [
   },
   {
     name: 'web',
-    port: 5000,
-    healthUrl: 'http://127.0.0.1:5000/dashboard',
+    port: webPort,
+    healthUrl: `http://127.0.0.1:${webPort}/dashboard`,
     command: webDev.command,
     args: webDev.args,
     cwd: rootDir,
-    processPatterns: ['next dev -H 0.0.0.0 -p 5000', '--filter @infa/web dev'],
+    processPatterns: [`next dev -H 0.0.0.0 -p ${webPort}`, '--filter @infa/web dev'],
     expected: (body) => body.includes('Sales Agent Team'),
   },
   {
     name: 'agent',
-    port: 5002,
-    healthUrl: 'http://127.0.0.1:5002/health',
+    port: agentPort,
+    healthUrl: `http://127.0.0.1:${agentPort}/health`,
     command: resolve(rootDir, 'apps/agent/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'),
-    args: ['-m', 'uvicorn', 'main:app', '--host', '0.0.0.0', '--port', '5002', '--reload'],
+    args: ['-m', 'uvicorn', 'main:app', '--host', '0.0.0.0', '--port', String(agentPort), '--reload'],
     cwd: resolve(rootDir, 'apps/agent'),
     processPatterns: ['uvicorn main:app'],
     expected: (body) => body.includes('agent_graph_ready'),
@@ -128,6 +156,9 @@ function start(service) {
     throw new Error(`Python virtual environment not found at ${service.command}`);
   }
   const childEnv = { ...process.env };
+  if (service.name === 'api') childEnv.PORT = String(service.port);
+  if (service.name === 'web') childEnv.WEB_PORT = String(service.port);
+  if (service.name === 'agent') childEnv.AGENT_PORT = String(service.port);
   if (childEnv.NO_COLOR) delete childEnv.FORCE_COLOR;
   else childEnv.FORCE_COLOR = '1';
   const child = spawn(service.command, service.args, {

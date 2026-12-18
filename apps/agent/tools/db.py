@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import json
+from datetime import datetime, timezone
 from typing import Any, Iterator
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import psycopg
@@ -18,8 +20,103 @@ from tools.identity_matcher import (
     names_compatible,
     normalize_name,
 )
+from tools.claims import build_person_evidence
 
 logger = structlog.get_logger()
+
+
+def _as_utc(value: datetime | str | None) -> datetime | None:
+    """Normalize PostgreSQL naive UTC timestamps and aware evidence times."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _should_update_person_field(status: str, current_value: Any,
+                                incoming_at: datetime | str | None,
+                                prior_at: datetime | str | None) -> bool:
+    incoming = _as_utc(incoming_at)
+    prior = _as_utc(prior_at)
+    return status == "VERIFIED" and (
+        not current_value or (prior is not None and incoming is not None and incoming > prior)
+    )
+
+
+def _upsert_source_document(cur, org_id: str, company_id: str, source: dict[str, Any]) -> str:
+    cur.execute(
+        'INSERT INTO "SourceDocument" ("id", "orgId", "companyId", "url", "contentHash", "retrievedAt", "observedAt", "createdAt") '
+        'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, NOW()) '
+        'ON CONFLICT ("orgId", "companyId", "contentHash") DO UPDATE '
+        'SET "contentHash" = EXCLUDED."contentHash" RETURNING id',
+        (str(source["id"]), org_id, company_id, source["url"], source["content_hash"],
+         source["retrieved_at"], source.get("observed_at")),
+    )
+    return str(cur.fetchone()["id"])
+
+
+def _persist_person_evidence(cur, org_id: str, company_id: str, person_id: str,
+                             field_evidence: dict[str, Any], company_domain: str | None = None,
+                             prior_updated_at: datetime | None = None) -> None:
+    first_source = next((item for item in field_evidence.values() if isinstance(item, dict) and item.get("source_url")), {})
+    domain = company_domain or urlsplit(str(first_source.get("source_url") or "")).hostname or ""
+    evidence = build_person_evidence(
+        org_id=org_id, company_id=company_id, person_id=person_id,
+        company_domain=domain, field_evidence=field_evidence,
+    )
+    columns = {"person.name": "fullName", "person.role": "jobTitle",
+               "person.email": "businessEmail", "person.phone": "workPhone"}
+    source_ids = {source["id"]: _upsert_source_document(cur, org_id, company_id, source)
+                  for source in evidence["sources"]}
+    for claim in evidence["claims"]:
+        column = columns.get(claim["field"])
+        if not column:
+            continue
+        cur.execute(
+            'SELECT "retrievedAt" FROM "Claim" WHERE "orgId" = %s::uuid AND "companyId" = %s::uuid '
+            'AND "subjectId" = %s AND "field" = %s ORDER BY "retrievedAt" DESC LIMIT 1',
+            (org_id, company_id, person_id, claim["field"]),
+        )
+        prior = cur.fetchone()
+        prior_at = prior.get("retrievedAt") if prior else None
+        current_value = None
+        cur.execute(f'SELECT "{column}" AS value, "updatedAt" FROM "DecisionMaker" WHERE id = %s::uuid AND "companyId" = %s::uuid',
+                    (person_id, company_id))
+        current = cur.fetchone()
+        if current:
+            current_value = current.get("value")
+        incoming_at = claim["retrieved_at"]
+        should_update = _should_update_person_field(
+            claim["status"], current_value, incoming_at,
+            prior_at or prior_updated_at or (current.get("updatedAt") if current else None),
+        )
+        cur.execute(
+            'INSERT INTO "Claim" ("id", "orgId", "companyId", "subjectId", "subjectType", "field", "value", '
+            '"sourceDocumentId", "excerpt", "basis", "sourceUrl", "sourceContentHash", "retrievedAt", "observedAt", '
+            '"validUntil", "status", "verificationMethod", "reason", "createdAt") '
+            'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()) '
+            'ON CONFLICT ("id") DO NOTHING',
+            (claim["id"], org_id, company_id, person_id, "PERSON", claim["field"], claim["value"],
+             source_ids[claim["source_document_id"]], claim["excerpt"], claim["basis"], claim["source_url"],
+             claim["source_content_hash"], claim["retrieved_at"], claim.get("observed_at"),
+             claim.get("valid_until"), claim["status"], claim["verification_method"], claim["reason"]),
+        )
+        if should_update:
+            if column == "fullName":
+                cur.execute('UPDATE "DecisionMaker" SET "fullName" = %s, "normalizedName" = %s, "updatedAt" = NOW() WHERE id = %s::uuid AND "companyId" = %s::uuid',
+                            (claim["value"], normalize_name(claim["value"]), person_id, company_id))
+            elif column == "businessEmail":
+                cur.execute('UPDATE "DecisionMaker" SET "businessEmail" = %s, "emailStatus" = \'UNVERIFIED\'::"EmailStatus", "updatedAt" = NOW() WHERE id = %s::uuid AND "companyId" = %s::uuid',
+                            (claim["value"], person_id, company_id))
+            elif column == "workPhone":
+                cur.execute('UPDATE "DecisionMaker" SET "workPhone" = %s, "phoneSource" = \'PUBLICLY_LISTED\'::"PhoneSource", "updatedAt" = NOW() WHERE id = %s::uuid AND "companyId" = %s::uuid',
+                            (claim["value"], person_id, company_id))
+            else:
+                cur.execute(f'UPDATE "DecisionMaker" SET "{column}" = %s, "updatedAt" = NOW() WHERE id = %s::uuid AND "companyId" = %s::uuid',
+                            (claim["value"], person_id, company_id))
 
 DEFAULT_SCORING_CONFIG: dict[str, Any] = {
     "weights": {
@@ -87,6 +184,9 @@ class DatabaseClient:
                 self.dsn,
                 connect_timeout=2,
                 row_factory=dict_row,
+                # Prisma stores TIMESTAMP(3) columns as UTC; NOW() must match,
+                # whatever timezone the database server is set to.
+                options="-c timezone=UTC",
             )
         except Exception as exc:
             logger.warning("db_unavailable", error=type(exc).__name__)
@@ -256,13 +356,18 @@ class DatabaseClient:
                         continue
                     cur.execute(
                         'SELECT id FROM "DecisionMaker" WHERE "companyId" = %s::uuid AND '
-                        '((%s::text IS NOT NULL AND lower("businessEmail") = lower(%s::text)) OR '
-                        '(lower("fullName") = lower(%s) AND "sourceUrl" = %s)) LIMIT 1',
-                        (company_id, dm.get("business_email"), dm.get("business_email"), full_name, source_url),
+                        '(lower(COALESCE("normalizedName", "fullName")) = lower(%s)) LIMIT 1',
+                        (company_id, dm.get("normalized_name") or normalize_name(full_name)),
                     )
                     existing = cur.fetchone()
                     if existing:
                         dm_id = str(existing["id"])
+                        cur.execute(
+                            'UPDATE "DecisionMaker" SET "jobTitle" = COALESCE("jobTitle", %s), '
+                            '"businessEmail" = COALESCE("businessEmail", %s), "workPhone" = COALESCE("workPhone", %s), '
+                            '"sourceUrl" = COALESCE("sourceUrl", %s), "updatedAt" = NOW() WHERE id = %s::uuid AND "companyId" = %s::uuid',
+                            (dm.get("job_title"), dm.get("business_email"), dm.get("work_phone"), source_url, dm_id, company_id),
+                        )
                     else:
                         dm_id = str(uuid4())
                         cur.execute(
@@ -285,6 +390,8 @@ class DatabaseClient:
                         'ON CONFLICT ("leadId", "decisionMakerId") DO NOTHING',
                         (lead_id, dm_id, int(dm.get("priority") or 1), lead_id, org_id, company_id),
                     )
+                    _persist_person_evidence(cur, org_id, company_id, dm_id, dm.get("field_evidence") or {},
+                                              company.get("domain") or company.get("website"))
 
     def update_campaign_run_data(
         self,
@@ -471,7 +578,7 @@ class DatabaseClient:
                 raw_data = company.get("raw_data") or {}
                 source_rows = raw_data.get("evidence_sources") if isinstance(raw_data, dict) else []
                 claim_rows = raw_data.get("evidence_claims") if isinstance(raw_data, dict) else []
-                source_ids: set[str] = set()
+                source_ids: dict[str, str] = {}
                 if isinstance(source_rows, list) or isinstance(claim_rows, list):
                     try:
                         cur.execute("SAVEPOINT evidence_persistence")
@@ -482,16 +589,7 @@ class DatabaseClient:
                                 required = ("id", "url", "content_hash", "retrieved_at")
                                 if any(not source.get(key) for key in required):
                                     continue
-                                source_ids.add(str(source["id"]))
-                                cur.execute(
-                                    'INSERT INTO "SourceDocument" ("id", "orgId", "companyId", "url", "contentHash", "retrievedAt", "observedAt", "createdAt") '
-                                    'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, NOW()) '
-                                    'ON CONFLICT ("id") DO UPDATE SET "orgId" = EXCLUDED."orgId", "companyId" = EXCLUDED."companyId", '
-                                    '"url" = EXCLUDED."url", "contentHash" = EXCLUDED."contentHash", "retrievedAt" = EXCLUDED."retrievedAt", '
-                                    '"observedAt" = EXCLUDED."observedAt"',
-                                    (str(source["id"]), org_id, cid, source["url"], source["content_hash"],
-                                     source["retrieved_at"], source.get("observed_at")),
-                                )
+                                source_ids[str(source["id"])] = _upsert_source_document(cur, org_id, cid, source)
 
                         if isinstance(claim_rows, list):
                             for claim in claim_rows:
@@ -515,7 +613,7 @@ class DatabaseClient:
                                     '"status" = EXCLUDED."status", "verificationMethod" = EXCLUDED."verificationMethod", "reason" = EXCLUDED."reason"',
                                     (str(claim["id"]), org_id, cid, str(claim.get("subject_id") or cid),
                                      claim.get("subject_type") or "COMPANY", claim["field"], str(claim["value"]),
-                                     claim["source_document_id"], claim["excerpt"], claim["basis"], claim["source_url"],
+                                     source_ids[claim["source_document_id"]], claim["excerpt"], claim["basis"], claim["source_url"],
                                      claim["source_content_hash"], claim["retrieved_at"], claim.get("observed_at"),
                                      claim.get("valid_until"), claim["status"], claim["verification_method"], claim["reason"]),
                                 )
@@ -544,6 +642,7 @@ class DatabaseClient:
         sales_intel: dict[str, Any],
         decision_makers: list[dict[str, Any]],
         evidences: list[dict[str, Any]],
+        company_domain: str | None = None,
     ) -> str | None:
         if not (_is_valid_uuid(org_id) and _is_valid_uuid(company_id)):
             return None
@@ -552,6 +651,8 @@ class DatabaseClient:
         shadow = (lead.get("metadata") or {}).get("evidenceShadow")
         if shadow is not None:
             scoring_breakdown["_evidenceShadow"] = shadow
+        if lead.get("contact_research") is not None:
+            scoring_breakdown["_contactResearch"] = lead["contact_research"]
         with self.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -618,17 +719,31 @@ class DatabaseClient:
                     # The same person on a rerun: same mailbox, or same name from the same page.
                     cur.execute(
                         'SELECT id FROM "DecisionMaker" WHERE "companyId" = %s::uuid AND ('
-                        '(%s::text IS NOT NULL AND lower("businessEmail") = lower(%s::text)) '
-                        'OR (lower("fullName") = lower(%s) AND "sourceUrl" = %s)) LIMIT 1',
-                        (company_id, dm.get("business_email"), dm.get("business_email"), dm["full_name"], dm["source_url"]),
+                        'lower(COALESCE("normalizedName", "fullName")) = lower(%s)) LIMIT 1',
+                        (company_id, dm.get("normalized_name") or normalize_name(dm["full_name"])),
                     )
                     existing_dm = cur.fetchone()
                     if existing_dm:
+                        dm_id = str(existing_dm["id"])
+                        cur.execute(
+                            'SELECT "updatedAt" FROM "DecisionMaker" WHERE id = %s::uuid AND "companyId" = %s::uuid',
+                            (dm_id, company_id),
+                        )
+                        prior_row = cur.fetchone()
+                        prior_updated_at = prior_row.get("updatedAt") if prior_row else None
+                        cur.execute(
+                            'UPDATE "DecisionMaker" SET "jobTitle" = COALESCE("jobTitle", %s), '
+                            '"businessEmail" = COALESCE("businessEmail", %s), "workPhone" = COALESCE("workPhone", %s), '
+                            '"sourceUrl" = COALESCE("sourceUrl", %s), "updatedAt" = NOW() WHERE id = %s::uuid AND "companyId" = %s::uuid',
+                            (dm.get("job_title"), dm.get("business_email"), dm.get("work_phone"), dm["source_url"], dm_id, company_id),
+                        )
+                        _persist_person_evidence(cur, org_id, company_id, dm_id, dm.get("field_evidence") or {},
+                                                 company_domain, prior_updated_at)
                         cur.execute(
                             'INSERT INTO "LeadDecisionMaker" ("leadId", "decisionMakerId", priority, "relevanceToService", "createdAt") '
                             'VALUES (%s::uuid, %s::uuid, %s, %s, NOW()) '
                             'ON CONFLICT ("leadId", "decisionMakerId") DO NOTHING',
-                            (lead_id, str(existing_dm["id"]), int(dm.get("priority") or 1), dm.get("relevance_to_service")),
+                            (lead_id, dm_id, int(dm.get("priority") or 1), dm.get("relevance_to_service")),
                         )
                         continue
                     dm_id = str(uuid4())
@@ -672,6 +787,7 @@ class DatabaseClient:
                         'ON CONFLICT ("leadId", "decisionMakerId") DO NOTHING',
                         (lead_id, dm_id, int(dm.get("priority") or 1), dm.get("relevance_to_service")),
                     )
+                    _persist_person_evidence(cur, org_id, company_id, dm_id, dm.get("field_evidence") or {}, company_domain)
 
                 for ev in evidences:
                     if not ev.get("source_url"):

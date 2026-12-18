@@ -235,6 +235,7 @@ class DecisionMakerFinderAgent(BaseAgent):
             comp_id = comp.get("id")
             raw_data = comp.get("raw_data") or {}
             candidates: list[RawDecisionMaker] = []
+            person_evidence: dict[tuple[str, str], dict[str, Any]] = {}
             free_only = bool((state.get("config") or {}).get("free_only"))
             service_opportunities = (state.get("opportunities_by_company") or {}).get(key, [])
             preferred_roles = [
@@ -272,6 +273,20 @@ class DecisionMakerFinderAgent(BaseAgent):
                         priority=len(candidates) + 1,
                     )
                 )
+                person_evidence[(normalize_name(full_name), src_url)] = {
+                    "person.name": {
+                        "value": full_name,
+                        "source_url": src_url,
+                        "excerpt": excerpt,
+                        "observed_at": contact.get("observed_at"),
+                    },
+                    **({"person.role": {"value": title, "source_url": src_url, "excerpt": excerpt,
+                                       "observed_at": contact.get("observed_at")}} if title else {}),
+                    **({"person.email": {"value": business_email, "source_url": src_url, "excerpt": excerpt,
+                                         "observed_at": contact.get("observed_at")}} if business_email else {}),
+                    **({"person.phone": {"value": work_phone, "source_url": src_url, "excerpt": excerpt,
+                                         "observed_at": contact.get("observed_at")}} if work_phone else {}),
+                }
             team_snippets = raw_data.get("website_team_snippets") or []
             candidates.extend(self._extract_from_team_snippets(team_snippets, comp_id, preferred_roles))
             if not free_only and not candidates and team_snippets:
@@ -400,6 +415,10 @@ class DecisionMakerFinderAgent(BaseAgent):
                 deduped.append(dm)
 
             serialized = [dm.model_dump(mode="json") for dm in deduped]
+            for item in serialized:
+                evidence = person_evidence.get((item.get("normalized_name") or "", item.get("source_url") or ""))
+                if evidence:
+                    item["field_evidence"] = evidence
             dm_by_company[key] = serialized
             flat_dms.extend(serialized)
 

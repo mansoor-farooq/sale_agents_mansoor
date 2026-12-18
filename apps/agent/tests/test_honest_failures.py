@@ -384,3 +384,20 @@ def test_run_outcome_follows_failure_precedence(providers, saved_leads, save_fai
     assert decide_run_outcome(
         providers=providers, saved_leads=saved_leads, save_failures=save_failures
     ) is expected
+
+
+def test_policy_skip_does_not_hide_an_earlier_provider_failure():
+    from tools.run_context import ProviderStatus, merge_ledgers, record_call, run_scope, status_from_exception
+    from tools.run_outcome import provider_problems
+
+    request = httpx.Request("GET", "https://example.test")
+    refused = httpx.HTTPStatusError("Forbidden", request=request, response=httpx.Response(403, request=request))
+    with run_scope() as failed:
+        record_call("search", "search", status_from_exception(refused))
+    with run_scope() as skipped:
+        record_call("search", "search", ProviderStatus.BLOCKED, "disabled_by_free_only_policy")
+        record_call("gemini", "validation", ProviderStatus.BLOCKED, "final_validator_rpm_zero")
+
+    assert provider_problems(skipped) == {}
+    assert decide_run_outcome(providers=skipped, saved_leads=2, save_failures=0) is RunOutcome.COMPLETE
+    assert provider_problems(merge_ledgers(failed, skipped)) == {"search": "ACCESS_DENIED"}

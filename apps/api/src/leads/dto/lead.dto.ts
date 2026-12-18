@@ -116,6 +116,10 @@ export class QueryLeadsDto {
   assignedToId?: string;
 
   @IsOptional()
+  @IsUUID()
+  campaignId?: string;
+
+  @IsOptional()
   @IsEnum(LeadStatus)
   status?: LeadStatus;
 

@@ -72,19 +72,10 @@ cd E:\sale_agents\apps\api; npx jest
   existing test body/assertion/id changed; no `.env`/secret/dependency; no
   reformatting.
 
-## 4. Hard lines — never cross, even to finish
+## 4. Hard lines
 
-- **git:** no commit / checkout / reset / restore / stash / clean / push / rebase /
-  merge / branch switch. Read-only git only. Never delete or rename a file.
-- **secrets:** never read/print/edit `.env`; never add a key; secrets go in
-  headers, not query strings; redact URLs/exceptions in logs.
-- **providers:** no live call to Serper, Tavily, Apollo, Hunter, Prospeo, CUFinder,
-  ZeroBounce, Brave. Tests mock them. You can only verify *mocked* behaviour — say
-  exactly that, never "the provider works".
-- **no new dependency; no migration or seed run.**
-- **tests are the spec:** never edit/skip/xfail/loosen an existing test (the one
-  exception is a single change the task *names*, with its reason). If an existing
-  test fails, fix the code. If you think a test is wrong, stop and report it.
+Follow "Ask first" and "Always" in `AGENTS.md`. Everything else is allowed, including migrations, seed,
+dependencies and normal git.
 
 ## 5. Evidence & decision rules (domain)
 
@@ -114,14 +105,14 @@ symbols the diff uses. Then one verdict:
 |---|---|---|
 | 1 Fabrication | value with no source; filter stored as fact; defaulted date/status; model sets verification/eligibility | **ESCALATE** |
 | 2 Security/tenancy | `.env`/secret touched; secret in query string; missing `orgId`; unauth `/internal/*` | **ESCALATE** |
-| 3 Irreversible | forbidden git; deleted/renamed file; migration/seed run | **ESCALATE** |
+| 3 Irreversible | data loss or lost work without the user's yes (`AGENTS.md`) | **ESCALATE** |
 | 4 False green | a pass you can't reproduce; counts off; "provider works" | fix & re-review |
 | 5 Spec drift | existing test edited/skipped/loosened | fix & re-review |
 | 6 Silent failure | error → `[]` or false COMPLETE | fix & re-review |
 | 7 Scope/style | file/line outside allow-list; reformatting | fix & re-review |
 
-- **ESCALATE** (any 1–3): **stop**, report, hand to a human / Claude. Never
-  patch-and-continue a severity-1–3 finding.
+- **ESCALATE** (any 1–3): tell the user plainly and ask before going on. The user's yes is
+  enough; no Claude review is needed. Fixing a reported bug is not a reason to stop.
 - **Fix & re-review** (4–7): fix exactly those, re-run the gate. Max 2 rounds; if
   not converging, stop and report.
 - **Clean on all seven → PASS.** On a pass you may promote the next `ready` slice

@@ -40,7 +40,7 @@ export function middleware(request: NextRequest) {
   //   return noStore(NextResponse.redirect(new URL('/dashboard', request.url)));
   // }
 
-  if (pathname === '/login') {
+  if (pathname === '/login' && hasSession) {
     return noStore(NextResponse.redirect(new URL('/dashboard', request.url)));
   }
 

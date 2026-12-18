@@ -17,7 +17,7 @@ from tools.identity_matcher import normalize_phone
 
 EXPECTED_FIELDS = ("organization_name", "email", "phone", "address")
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
-PHONE_REGEX = re.compile(r"(?:\+92|0092|0)[\s-]?[23]\d{1,2}[\s-]?\d{7,8}")
+PHONE_REGEX = re.compile(r"(?:\+92|0092|0)[\s-]?[2345]\d{1,2}[\s-]?\d{7,8}")
 _EXCLUDED_COMPANY_DOMAINS = frozenset({
     "panjiva.com", "importgenius.com", "rocketreach.co", "cbinsights.com",
     "investing.com", "latitude.to", "milkiyat.com", "list.com.pk",
@@ -484,6 +484,15 @@ def _is_person_name(value: str) -> bool:
     return bool(_PERSON_NAME_RE.fullmatch(normalized)) and not _NON_PERSON_NAME_RE.search(normalized)
 
 
+def email_belongs_to(full_name: str | None, email: str | None) -> bool:
+    words = re.findall(r"[^\W\d_]+", (full_name or "").lower())
+    if len(words) < 2 or "@" not in (email or ""):
+        return False
+    first, last = words[0], words[-1]
+    mailbox = re.sub(r"[._\-]|\d+$", "", email.split("@", 1)[0].lower())
+    return mailbox in {first + last, last + first, first[0] + last, first + last[0]}
+
+
 def extract_contact_evidence(
     *,
     url: str,
@@ -514,7 +523,7 @@ def extract_contact_evidence(
             item["job_title"] = job_title
         observations.append(item)
 
-    def attach_person_channels(full_name: str, block_excerpt: str) -> None:
+    def attach_person_channels(full_name: str, block_excerpt: str, person_data: dict[str, Any] | None = None) -> None:
         """Attach channels only when they occur in the same grounded person block."""
         person = next(
             (
@@ -526,13 +535,20 @@ def extract_contact_evidence(
         )
         if person is None:
             return
-        for email in EMAIL_REGEX.findall(block_excerpt):
-            if is_allowed_company_email(email):
-                person["business_email"] = email
-                break
-        for match in PHONE_REGEX.finditer(block_excerpt):
-            person["work_phone"] = match.group(0).strip()
-            break
+        if person_data is not None:
+            email = person_data.get("email")
+            phone = person_data.get("telephone")
+            if isinstance(email, str) and is_allowed_company_email(email.removeprefix("mailto:")):
+                person["business_email"] = email.removeprefix("mailto:").strip()
+            if isinstance(phone, str) and phone.strip():
+                person["work_phone"] = phone.removeprefix("tel:").strip()
+            return
+        emails = list(dict.fromkeys(email for email in EMAIL_REGEX.findall(block_excerpt) if is_allowed_company_email(email)))
+        if len(emails) == 1 and emails[0].split("@", 1)[0].casefold() not in {"info", "sales", "contact", "hr", "admin", "support", "careers", "hello", "office"} and email_belongs_to(full_name, emails[0]):
+            person["business_email"] = emails[0]
+        phones = list(dict.fromkeys(match.group(0).strip() for match in PHONE_REGEX.finditer(block_excerpt)))
+        if len(phones) == 1:
+            person["work_phone"] = phones[0]
 
     visible_links = BeautifulSoup(raw_html or "", "html.parser")
     for tag in visible_links(["script", "style", "noscript", "template"]):
@@ -594,7 +610,7 @@ def extract_contact_evidence(
             title = value.get("jobTitle") or value.get("job_title")
             if "person" in kind_names and isinstance(name, str) and isinstance(title, str) and _is_person_name(name):
                 add("person", name, source, "jsonld_person", title.strip())
-                attach_person_channels(name, source)
+                attach_person_channels(name, source, value)
                 email = value.get("email")
                 phone = value.get("telephone")
                 if isinstance(email, str):

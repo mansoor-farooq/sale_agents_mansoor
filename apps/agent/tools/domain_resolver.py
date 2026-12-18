@@ -44,6 +44,49 @@ _DEFAULT_CACHE = CacheManager()
 _DEFAULT_RATE_LIMITER = RateLimiter()
 _TRANSIENT_FETCH_OUTCOMES = frozenset({"NETWORK_ERROR", "HTTP_ERROR", "RATE_LIMITED"})
 
+FREE_EMAIL_DOMAINS = frozenset(
+    {
+        "gmail.com",
+        "googlemail.com",
+        "yahoo.com",
+        "yahoo.co.uk",
+        "ymail.com",
+        "outlook.com",
+        "hotmail.com",
+        "live.com",
+        "msn.com",
+        "icloud.com",
+        "me.com",
+        "mac.com",
+        "aol.com",
+        "protonmail.com",
+        "proton.me",
+        "zoho.com",
+        "mail.com",
+        "gmx.com",
+    }
+)
+
+
+def extract_email_domain_candidate(company: dict[str, Any]) -> str | None:
+    """Return a candidate URL from the lead's observed public email, excluding free-mail providers."""
+    raw_emails: list[str] = []
+    if company.get("email"):
+        raw_emails.append(str(company["email"]))
+    if isinstance(company.get("emails"), list):
+        raw_emails.extend(str(e) for e in company["emails"] if e)
+    for raw in raw_emails:
+        email = raw.strip().casefold()
+        if "@" not in email:
+            continue
+        domain = email.split("@", 1)[1].strip().lstrip("www.")
+        if not domain or "." not in domain:
+            continue
+        if _matches_host(domain, FREE_EMAIL_DOMAINS) or _matches_host(domain, _NON_COMPANY_DOMAINS):
+            continue
+        return f"https://{domain}"
+    return None
+
 
 def _matches_host(host: str, domains: frozenset[str]) -> bool:
     return any(host == domain or host.endswith(f".{domain}") for domain in domains)
@@ -257,35 +300,19 @@ def score_domain_candidate(company: dict[str, Any], candidate_url: str, page: Sc
     )
 
 
-async def resolve_official_domain(
+async def _evaluate_candidate(
     company: dict[str, Any],
+    candidate_url: str,
     *,
-    org_id: str,
-    cache: Any | None = None,
-    rate_limiter: Any | None = None,
-    fetch: Any | None = None,
+    rate_limiter: Any,
+    fetch: Any,
 ) -> dict[str, Any]:
-    """Evaluate the explicit website supplied by an approved public source; never guess."""
-    source = str(company.get("primary_source") or "")
-    candidate_url = str(company.get("website") or "").strip()
-    if source not in SOURCE_PROVIDED_WEBSITE_SOURCES:
-        return {"status": "UNKNOWN", "candidate_scores": [], "reasons": ["source_not_allowed_for_domain_candidate"], "review_required": True}
-    if not candidate_url:
-        return {"status": "UNKNOWN", "candidate_scores": [], "reasons": ["no_source_provided_website_slug_guessing_prohibited"], "review_required": True}
-
-    cache = cache or _DEFAULT_CACHE
-    rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
     candidate_domain = extract_domain(candidate_url)
-    identity = str(company.get("ntn") or company.get("secp_id") or company.get("normalized_name") or normalize_name(str(company.get("name") or "")))
-    cache_key = f"{org_id}:{source}:{identity}:{candidate_url.casefold()}"
-    cached = cache.get("official_domain_resolution", cache_key)
-    if cached is not None:
-        return cached
-
     hard_non_company = bool(
         candidate_domain
         and (
             _matches_host(candidate_domain, _NON_COMPANY_DOMAINS)
+            or _matches_host(candidate_domain, FREE_EMAIL_DOMAINS)
             or is_disallowed_company_domain(candidate_url)
             or re.search(r"(^|\.)[^.]*jobs?\.[^.]+$", candidate_domain)
         )
@@ -296,14 +323,8 @@ async def resolve_official_domain(
         if not hard_non_company and policy is CrawlPolicy.BLOCKED:
             result["status"] = "UNKNOWN"
             result["reasons"] = [policy_reason or "candidate_not_allowed_by_crawl_policy"]
-        result["candidate_scores"] = [result.copy()]
-        cache.set("official_domain_resolution", cache_key, result)
         return result
 
-    if fetch is None:
-        from tools.scraper import scrape_url
-
-        fetch = scrape_url
     page: ScrapedPage | None = None
     for attempt in range(2):
         await rate_limiter.acquire("website", 25)
@@ -313,12 +334,74 @@ async def resolve_official_domain(
         retry_after = page.retry_after_sec or 0.25
         await asyncio.sleep(min(max(float(retry_after), 0.1), 2.0))
     assert page is not None
-    candidate = score_domain_candidate(company, candidate_url, page)
-    result = {
-        "status": candidate["status"],
-        "candidate_scores": [candidate],
-        "reasons": candidate["reasons"],
-        "review_required": True,
-    }
+    return score_domain_candidate(company, candidate_url, page)
+
+
+async def resolve_official_domain(
+    company: dict[str, Any],
+    *,
+    org_id: str,
+    cache: Any | None = None,
+    rate_limiter: Any | None = None,
+    fetch: Any | None = None,
+) -> dict[str, Any]:
+    """Evaluate explicit website or observed email domain; never guess from company name."""
+    source = str(company.get("primary_source") or "")
+    website_url = str(company.get("website") or "").strip()
+    email_url = extract_email_domain_candidate(company)
+
+    candidates: list[str] = []
+    if source in SOURCE_PROVIDED_WEBSITE_SOURCES and website_url:
+        candidates.append(website_url)
+    if email_url:
+        email_domain = extract_domain(email_url)
+        if not any(extract_domain(c) == email_domain for c in candidates):
+            candidates.append(email_url)
+
+    if not candidates:
+        if source not in SOURCE_PROVIDED_WEBSITE_SOURCES and not email_url:
+            return {"status": "UNKNOWN", "candidate_scores": [], "reasons": ["source_not_allowed_for_domain_candidate"], "review_required": True}
+        return {"status": "UNKNOWN", "candidate_scores": [], "reasons": ["no_source_provided_website_slug_guessing_prohibited"], "review_required": True}
+
+    cache = cache or _DEFAULT_CACHE
+    rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
+    identity = str(company.get("ntn") or company.get("secp_id") or company.get("normalized_name") or normalize_name(str(company.get("name") or "")))
+    cache_key = f"{org_id}:{source}:{identity}:{'|'.join(c.casefold() for c in candidates)}"
+    cached = cache.get("official_domain_resolution", cache_key)
+    if cached is not None:
+        return cached
+
+    if fetch is None:
+        from tools.scraper import scrape_url
+
+        fetch = scrape_url
+
+    scored: list[dict[str, Any]] = []
+    for cand_url in candidates:
+        scored.append(await _evaluate_candidate(company, cand_url, rate_limiter=rate_limiter, fetch=fetch))
+
+    verified = [c for c in scored if c.get("status") == "VERIFIED"]
+    if verified:
+        best = verified[0]
+        # Keep non-verified candidates as UNKNOWN so spelling mismatches are explicit
+        for c in scored:
+            if c is not best and c.get("status") != "VERIFIED":
+                c["status"] = "UNKNOWN"
+        result = {
+            "status": "VERIFIED",
+            "official_domain": best.get("official_domain"),
+            "candidate_url": best.get("candidate_url"),
+            "candidate_scores": scored,
+            "reasons": best.get("reasons", []),
+            "review_required": True,
+        }
+    else:
+        best = scored[0]
+        result = {
+            "status": best.get("status", "UNKNOWN"),
+            "candidate_scores": scored,
+            "reasons": best.get("reasons", []),
+            "review_required": True,
+        }
     cache.set("official_domain_resolution", cache_key, result)
     return result

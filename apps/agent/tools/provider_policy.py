@@ -38,6 +38,9 @@ def is_allowed(provider: str) -> bool:
 def guard(provider: str, capability: str) -> bool:
     """Return whether this call is allowed; denied calls remain visible in ledger."""
     normalized = provider.strip().lower()
+    if FREE_ONLY_LOCKDOWN:
+        record_call(normalized, capability, ProviderStatus.BLOCKED, "disabled_by_free_only_policy")
+        return False
     if normalized == "gemini":
         allowed = (capability == "final_evidence_validation"
                    and settings.GEMINI_DAILY_CALL_CAP > 0 and settings.GEMINI_RPM > 0)
@@ -46,15 +49,6 @@ def guard(provider: str, capability: str) -> bool:
         reason = ("final_validator_only_and_daily_cap_zero" if capability != "final_evidence_validation"
                   or settings.GEMINI_DAILY_CALL_CAP <= 0 else "final_validator_rpm_zero")
         record_call(normalized, capability, ProviderStatus.BLOCKED, reason)
-        return False
-
-    if normalized in KNOWN_PROVIDER_NAMES and FREE_ONLY_LOCKDOWN:
-        record_call(
-            normalized,
-            capability,
-            ProviderStatus.BLOCKED,
-            "disabled_by_free_only_policy",
-        )
         return False
 
     if is_allowed(normalized):

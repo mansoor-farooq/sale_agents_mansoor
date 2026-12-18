@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, BookmarkPlus, CheckCircle2, Eye, Plus, Radio, Sparkles, Trash2, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, BookmarkPlus, Building2, CheckCircle2, Eye, Layers3, Plus, Radio, Sparkles, Target, Trash2, Users, XCircle } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { useCampaigns, useCreateCampaign } from '@/hooks/useCampaign';
@@ -27,6 +27,8 @@ type CampaignProgressSnapshot = {
   failed?: number;
 };
 
+const EMPTY_CAMPAIGNS: CampaignRecord[] = [];
+
 function splitCsv(val: string): string[] {
   return val
     .split(',')
@@ -40,6 +42,14 @@ function formatCampaignDate(value: string): string {
     month: 'short',
     year: 'numeric',
   }).format(new Date(value));
+}
+
+function campaignStatusTone(status: string): string {
+  if (status === 'COMPLETED') return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  if (status === 'RUNNING') return 'border-blue-200 bg-blue-50 text-blue-700';
+  if (status === 'FAILED') return 'border-rose-200 bg-rose-50 text-rose-700';
+  if (status === 'PAUSED') return 'border-amber-200 bg-amber-50 text-amber-700';
+  return 'border-slate-200 bg-slate-50 text-slate-600';
 }
 
 const PAKISTAN_GEO: Record<string, Record<string, string[]>> = {
@@ -88,14 +98,21 @@ const STANDARD_SALES_BUYING_SIGNALS = [
   'WAREHOUSE_GROWTH',
 ];
 
-const DISCOVERY_MODE_OPTIONS = [
-  { value: 'INDUSTRY_DISCOVERY', label: 'Industry & market search', description: 'Find companies in the selected industries.' },
-  { value: 'SERVICE_OPPORTUNITY', label: 'Service need search', description: 'Find companies likely to need your selected services.' },
-  { value: 'GEOGRAPHIC', label: 'Location-focused search', description: 'Prioritize the selected country, province, city, and area.' },
-  { value: 'SOURCE_IMPORT', label: 'Imported list search', description: 'Process companies from an uploaded or imported list.' },
-  { value: 'CROSS_SELL', label: 'Existing customer cross-sell', description: 'Find another service opportunity in companies you already know.' },
-  { value: 'SIMILAR_COMPANY', label: 'Lookalike company search', description: 'Find companies similar to your selected examples.' },
-];
+function deriveSmartDiscoveryModes({
+  hasService,
+  hasLocation,
+  hasIndustry,
+}: {
+  hasService: boolean;
+  hasLocation: boolean;
+  hasIndustry: boolean;
+}): string[] {
+  return [
+    hasService ? 'SERVICE_OPPORTUNITY' : null,
+    hasLocation ? 'GEOGRAPHIC' : null,
+    hasIndustry ? 'INDUSTRY_DISCOVERY' : null,
+  ].filter((mode): mode is string => Boolean(mode));
+}
 
 function SelectionDropdown({
   label,
@@ -103,12 +120,16 @@ function SelectionDropdown({
   selected,
   onChange,
   formatOption = (value) => value,
+  required = false,
+  disabled = false,
 }: {
   label: string;
   options: string[];
   selected: string[];
   onChange: (values: string[]) => void;
   formatOption?: (value: string) => string;
+  required?: boolean;
+  disabled?: boolean;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -136,13 +157,14 @@ function SelectionDropdown({
       <button
         type="button"
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => setOpen((current) => !current)}
-        className="flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-left text-sm"
+        className={`flex h-10 w-full items-center justify-between rounded-md border bg-background px-3 text-left text-sm disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-70 ${required && selected.length === 0 ? 'border-amber-300' : 'border-input'}`}
       >
         <span className={selected.length === 0 ? 'text-muted-foreground' : 'text-foreground'}>{summary}</span>
         <span className={open ? 'rotate-180 text-muted-foreground transition-transform' : 'text-muted-foreground transition-transform'}>⌄</span>
       </button>
-      {open && (
+      {open && !disabled && (
         <div className="absolute left-0 right-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-md border bg-background p-2 shadow-lg">
           {options.map((option) => (
             <label key={option} className="flex items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-muted">
@@ -159,6 +181,9 @@ function SelectionDropdown({
             </label>
           ))}
         </div>
+      )}
+      {required && selected.length === 0 && (
+        <p className="mt-1 text-[11px] text-amber-700">Select at least one {label.toLowerCase()} to continue.</p>
       )}
     </div>
   );
@@ -186,11 +211,6 @@ export default function CampaignsPage() {
   const qc = useQueryClient();
 
   const [name, setName] = useState('');
-  const [selectedModes, setSelectedModes] = useState<string[]>([
-    'INDUSTRY_DISCOVERY',
-    'SERVICE_OPPORTUNITY',
-    'GEOGRAPHIC',
-  ]);
   const [country, setCountry] = useState('Pakistan');
   const [selectedProvinces, setSelectedProvinces] = useState<string[]>(['Sindh']);
   const [selectedCities, setSelectedCities] = useState<string[]>(['Karachi']);
@@ -199,23 +219,26 @@ export default function CampaignsPage() {
   const [selectedServiceCodes, setSelectedServiceCodes] = useState<string[]>([]);
   const [companySize, setCompanySize] = useState('');
   const [selectedBusinessTypes, setSelectedBusinessTypes] = useState<string[]>([]);
-  const [enableOsm, setEnableOsm] = useState(false);
-  const [enableWikidata, setEnableWikidata] = useState(false);
   const [selectedIcpId, setSelectedIcpId] = useState<string | undefined>(undefined);
   const [saveAsTemplate, setSaveAsTemplate] = useState(true);
-  const [maxCompanies, setMaxCompanies] = useState('50');
+  const [maxCompanies, setMaxCompanies] = useState('25');
+  const [qualityProfile, setQualityProfile] = useState<'BEST_QUALITY' | 'MORE_RESULTS'>('BEST_QUALITY');
   const [selectedCampaign, setSelectedCampaign] = useState<CampaignRecord | null>(null);
   const [selectedCampaignIds, setSelectedCampaignIds] = useState<string[]>([]);
   const [campaignDate, setCampaignDate] = useState('ALL');
   const [liveProgress, setLiveProgress] = useState<CampaignProgressSnapshot | null>(null);
   const [matchPreview, setMatchPreview] = useState<IcpMatchPreviewResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [modeDropdownOpen, setModeDropdownOpen] = useState(false);
-  const modeDropdownRef = useRef<HTMLDivElement>(null);
-  const serviceDefaultsInitializedRef = useRef(false);
+  const [campaignIdFromUrl, setCampaignIdFromUrl] = useState<string | null>(null);
 
   const campaignsQuery = useCampaigns();
-  const campaignItems = campaignsQuery.data?.items ?? [];
+  const campaignItems = campaignsQuery.data?.items ?? EMPTY_CAMPAIGNS;
+  const campaignStats = useMemo(() => ({
+    total: campaignItems.length,
+    active: campaignItems.filter((campaign) => ['RUNNING', 'PENDING', 'PAUSED'].includes(campaign.status)).length,
+    qualified: campaignItems.reduce((sum, campaign) => sum + campaign.totalQualified, 0),
+    leads: campaignItems.reduce((sum, campaign) => sum + (campaign._count?.leads ?? 0), 0),
+  }), [campaignItems]);
   const campaignDates = useMemo(
     () => Array.from(new Set(campaignItems.map((campaign) => campaign.createdAt.slice(0, 10)))).sort().reverse(),
     [campaignItems],
@@ -241,7 +264,12 @@ export default function CampaignsPage() {
   const area = selectedAreas.join(', ');
   const industry = selectedIndustries.join(', ');
   const businessType = selectedBusinessTypes.join(', ');
-  const mode = selectedModes[0] ?? 'INDUSTRY_DISCOVERY';
+  const smartDiscoveryModes = deriveSmartDiscoveryModes({
+    hasService: selectedServices.length > 0,
+    hasLocation: Boolean(country.trim() || selectedProvinces.length || selectedCities.length || selectedAreas.length),
+    hasIndustry: selectedIndustries.length > 0,
+  });
+  const mode = smartDiscoveryModes[0] ?? 'INDUSTRY_DISCOVERY';
   const campaignDetailQuery = useQuery({
     queryKey: ['campaign', selectedCampaign?.id],
     queryFn: () => api.getCampaign(selectedCampaign!.id),
@@ -261,21 +289,37 @@ export default function CampaignsPage() {
   }, [selectedCampaign?.id]);
 
   useEffect(() => {
+    setCampaignIdFromUrl(new URLSearchParams(window.location.search).get('campaignId'));
+  }, []);
+
+  useEffect(() => {
+    if (!campaignIdFromUrl) return;
+    const campaign = campaignItems.find((item) => item.id === campaignIdFromUrl);
+    if (campaign) {
+      setSelectedCampaign(campaign);
+      setCampaignIdFromUrl(null);
+    }
+  }, [campaignIdFromUrl, campaignItems]);
+
+  useEffect(() => {
     const event = socketState.lastEvent;
     const campaignId = selectedCampaign?.id;
-    if (!event || !campaignId) return;
+    if (!event || !campaignId || !event.event.startsWith('campaign:')) return;
 
     const payload = (event.payload ?? {}) as {
       campaignId?: string;
-      summary?: CampaignProgressSnapshot;
+      summary?: CampaignProgressSnapshot & { totalDiscovered?: number; totalResearched?: number; totalQualified?: number; totalFailed?: number };
     } & CampaignProgressSnapshot;
-    const snapshot = event.event === 'campaign:completed' || event.event === 'campaign:failed'
-      ? (payload.summary ?? payload)
-      : payload;
+    if (payload.campaignId !== campaignId) return;
+    const snapshot = payload.summary ?? payload;
     setLiveProgress({
       ...snapshot,
+      discovered: payload.summary?.totalDiscovered ?? snapshot.discovered,
+      researched: payload.summary?.totalResearched ?? snapshot.researched,
+      qualified: payload.summary?.totalQualified ?? snapshot.qualified,
+      failed: payload.summary?.totalFailed ?? snapshot.failed,
       status: event.event === 'campaign:completed'
-        ? 'COMPLETED'
+        ? (snapshot.status ?? 'COMPLETED')
         : event.event === 'campaign:failed'
           ? 'FAILED'
           : snapshot.status,
@@ -294,13 +338,6 @@ export default function CampaignsPage() {
   }, [campaignsQuery.data?.items, qc]);
 
   useEffect(() => {
-    if (!serviceDefaultsInitializedRef.current && activeServices.length > 0) {
-      serviceDefaultsInitializedRef.current = true;
-      setSelectedServiceCodes(activeServices.map((item) => item.code));
-    }
-  }, [activeServices]);
-
-  useEffect(() => {
     const isPakistan = country.trim().toLowerCase() === 'pakistan';
     const validCities = isPakistan
       ? selectedProvinces.flatMap((province) => Object.keys(PAKISTAN_GEO[province] ?? {}))
@@ -317,23 +354,6 @@ export default function CampaignsPage() {
       return next.length === current.length ? current : next;
     });
   }, [country, selectedProvinces, selectedCities]);
-
-  useEffect(() => {
-    if (!modeDropdownOpen) return undefined;
-
-    const closeOnOutsideClick = (event: MouseEvent) => {
-      if (!modeDropdownRef.current?.contains(event.target as Node)) setModeDropdownOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setModeDropdownOpen(false);
-    };
-    document.addEventListener('mousedown', closeOnOutsideClick);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('mousedown', closeOnOutsideClick);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [modeDropdownOpen]);
 
   const saveIcpMutation = useMutation({
     mutationFn: () =>
@@ -407,7 +427,6 @@ export default function CampaignsPage() {
   function loadIcpIntoForm(icp: SavedIcpItem) {
     setSelectedIcpId(icp.id);
     setName(`${icp.name} Run`);
-    setSelectedModes(icp.discoveryMode ? [icp.discoveryMode] : ['INDUSTRY_DISCOVERY', 'SERVICE_OPPORTUNITY', 'GEOGRAPHIC']);
     const restoredCities = icp.cities.filter((cityName) => cityOptions.includes(cityName));
     setSelectedCities(restoredCities);
     setSelectedIndustries(icp.industries);
@@ -421,7 +440,7 @@ export default function CampaignsPage() {
 
   function handleCreate(e: FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || selectedServices.length === 0) return;
     setNotice(null);
     createMutation.mutate(
       {
@@ -431,7 +450,7 @@ export default function CampaignsPage() {
         config: {
           city,
           country,
-          discoveryModes: selectedModes,
+          discoveryModes: smartDiscoveryModes,
           area,
           industry,
           province: selectedProvinces[0] ?? '',
@@ -456,13 +475,14 @@ export default function CampaignsPage() {
           businessTypes: splitCsv(businessType),
           technologies: [],
           buyingSignals: STANDARD_SALES_BUYING_SIGNALS,
-          maxCompanies: Number(maxCompanies) || 50,
-          enableOsm,
-          enableWikidata,
+          maxCompanies: Number(maxCompanies) || (qualityProfile === 'BEST_QUALITY' ? 25 : 50),
+          qualityProfile,
+          require80Accuracy: qualityProfile === 'BEST_QUALITY',
+          aiPreVerify: qualityProfile === 'BEST_QUALITY',
+          enableOsm: true,
+          enableWikidata: true,
           sourceLayers: [
-            'A', 'B', 'C', 'E', 'F', 'G',
-            ...(enableOsm ? ['J'] : []),
-            ...(enableWikidata ? ['L'] : []),
+            'A', 'B', 'C', 'E', 'F', 'G', 'J', 'L',
           ],
         },
       },
@@ -488,20 +508,49 @@ export default function CampaignsPage() {
 
   const readySources = (icpsQuery.data?.sourceReadiness ?? []).filter((s) => s.ready);
   const allSources = icpsQuery.data?.sourceReadiness ?? [];
+  const linkedLeads = campaignDetailQuery.data?._count?.leads ?? selectedCampaign?._count?.leads ?? 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">ICP Discovery & Campaign Manager</h2>
-          <p className="text-sm text-muted-foreground">
-            Build reusable ICP playbooks, inspect source readiness, and launch B2B discovery campaigns
-          </p>
+    <div className="space-y-4">
+      <section className="overflow-hidden rounded-2xl border border-slate-800 bg-[#0d1b2a] text-white shadow-sm">
+        <div className="flex flex-wrap items-end justify-between gap-5 px-5 py-5 sm:px-6">
+          <div>
+            <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" /> Sales command center
+            </div>
+            <h2 className="text-2xl font-semibold tracking-tight">Campaigns</h2>
+            <p className="mt-1 max-w-xl text-sm text-slate-300">
+              Launch focused discovery runs, then move from campaign signal to company and lead in one click.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-300">
+            <Radio className={`h-3.5 w-3.5 ${socketState.connected ? 'text-emerald-300' : 'text-slate-400'}`} />
+            {socketState.connected ? 'Live updates on' : 'Live updates standby'}
+          </div>
         </div>
-        <Badge variant="outline" className="gap-1.5">
-          <Radio className={`h-3 w-3 ${socketState.connected ? 'text-emerald-600' : 'text-slate-400'}`} />
-          WebSocket {socketState.connected ? 'Connected' : 'Standby'}
-        </Badge>
+        <div className="grid grid-cols-2 border-t border-white/10 sm:grid-cols-4">
+          {[
+            { label: 'Campaigns', value: campaignStats.total, icon: Layers3 },
+            { label: 'Active runs', value: campaignStats.active, icon: Radio },
+            { label: 'Qualified', value: campaignStats.qualified, icon: Target },
+            { label: 'Saved leads', value: campaignStats.leads, icon: Users },
+          ].map(({ label, value, icon: Icon }) => (
+            <div key={label} className="flex items-center gap-3 border-white/10 px-4 py-3 first:border-l-0 sm:border-l">
+              <Icon className="h-4 w-4 text-cyan-300" />
+              <div>
+                <p className="text-lg font-semibold leading-none">{value}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-slate-400">{label}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div>
+          <p className="text-sm font-semibold text-foreground">Build a focused run</p>
+          <p className="text-xs text-muted-foreground">Smart discovery selects the right sources from your service, industry, and location inputs.</p>
+        </div>
       </div>
 
       {notice && (
@@ -546,86 +595,25 @@ export default function CampaignsPage() {
                 />
               </div>
               <div className="space-y-1">
-                <Label>Discovery approach</Label>
-                <div ref={modeDropdownRef} className="relative">
-                  <button
-                    type="button"
-                    aria-expanded={modeDropdownOpen}
-                    onClick={() => setModeDropdownOpen((current) => !current)}
-                    className="flex min-h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-left text-sm"
-                  >
-                    <span>{selectedModes.length} approach{selectedModes.length === 1 ? '' : 'es'} selected</span>
-                    <span className={modeDropdownOpen ? 'rotate-180 text-muted-foreground transition-transform' : 'text-muted-foreground transition-transform'}>⌄</span>
-                  </button>
-                  {modeDropdownOpen && (
-                    <div className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-md border bg-background p-2 shadow-lg">
-                      <div className="mb-2 flex gap-2">
-                        <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setSelectedModes(DISCOVERY_MODE_OPTIONS.map((item) => item.value))}>
-                          Select all
-                        </Button>
-                        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedModes([])}>
-                          Clear
-                        </Button>
-                      </div>
-                      {DISCOVERY_MODE_OPTIONS.map((item) => (
-                        <label key={item.value} className="flex items-start gap-2 rounded px-2 py-2 text-xs hover:bg-muted">
-                          <input
-                            type="checkbox"
-                            className="mt-0.5"
-                            checked={selectedModes.includes(item.value)}
-                            onChange={(event) => setSelectedModes((current) =>
-                              event.target.checked
-                                ? [...current, item.value]
-                                : current.filter((value) => value !== item.value),
-                            )}
-                          />
-                          <span><strong>{item.label}</strong><br /><span className="text-muted-foreground">{item.description}</span></span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <p className="text-[11px] text-muted-foreground">Use the focused approaches you need; selecting every approach broadens search and uses more provider quota.</p>
-              </div>
-              <div className="space-y-1">
-                <Label>Services / Products to search</Label>
-                <fieldset className="rounded-md border border-input p-2.5" disabled={servicesQuery.isLoading || activeServices.length === 0}>
-                  <legend className="sr-only">Services / Products to search</legend>
-                  <div className="mb-2 flex flex-wrap gap-2">
-                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setSelectedServiceCodes(activeServices.map((item) => item.code))}>
-                      Select all
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedServiceCodes([])}>
-                      Clear
-                    </Button>
-                  </div>
-                  <div className="grid gap-1.5">
-                    {activeServices.map((item) => (
-                      <label key={item.id} className="flex items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={selectedServiceCodes.includes(item.code)}
-                          onChange={(event) => setSelectedServiceCodes((current) =>
-                            event.target.checked
-                              ? [...current, item.code]
-                              : current.filter((code) => code !== item.code),
-                          )}
-                        />
-                        <span>{item.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                {selectedServices.length > 0 && (
-                  <p className="text-xs text-muted-foreground">{selectedServices.length} service{selectedServices.length === 1 ? '' : 's'} selected. Their signals will be combined for discovery.</p>
-                )}
+                <Label>Service / Product <span className="text-rose-600">*</span></Label>
+                <SelectionDropdown
+                  label="services or products"
+                  options={activeServices.map((item) => item.code)}
+                  selected={selectedServiceCodes}
+                  onChange={setSelectedServiceCodes}
+                  formatOption={(code) => activeServices.find((item) => item.code === code)?.name ?? code}
+                  required
+                  disabled={servicesQuery.isLoading || activeServices.length === 0}
+                />
                 {activeServices.length === 0 && (
                   <p className="text-xs text-destructive">Add and enable at least one service in Settings → Services.</p>
                 )}
               </div>
               <div className="space-y-1">
                 <Label>Country / Market</Label>
-                <Input
+                <select
+                  required
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                   value={country}
                   onChange={(e) => {
                     const nextCountry = e.target.value;
@@ -636,85 +624,42 @@ export default function CampaignsPage() {
                       setSelectedAreas([]);
                     }
                   }}
-                  placeholder="Pakistan, United Arab Emirates"
-                />
+                >
+                  <option value="Pakistan">Pakistan</option>
+                </select>
               </div>
               <div className="space-y-1">
                 <Label>Provinces / Regions</Label>
-                <fieldset className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-input p-2.5" disabled={provinceOptions.length === 0}>
-                  <legend className="sr-only">Provinces / Regions</legend>
-                  <div className="mb-1 flex gap-2">
-                    <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setSelectedProvinces(provinceOptions)}>
-                      All four provinces
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setSelectedProvinces([])}>
-                      Pakistan-wide
-                    </Button>
-                  </div>
-                  {provinceOptions.map((province) => (
-                    <label key={province} className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={selectedProvinces.includes(province)}
-                        onChange={(event) => setSelectedProvinces((current) =>
-                          event.target.checked
-                            ? [...current, province]
-                            : current.filter((item) => item !== province),
-                        )}
-                      />
-                      <span>{province}</span>
-                    </label>
-                  ))}
-                </fieldset>
+                <SelectionDropdown
+                  label="provinces or regions"
+                  options={provinceOptions}
+                  selected={selectedProvinces}
+                  onChange={setSelectedProvinces}
+                  disabled={provinceOptions.length === 0}
+                />
                 <p className="text-[11px] text-muted-foreground">
-                  No province means all of {country || 'the selected country'}; province + city narrows to the selected cities.
+                  Leave empty for all of {country || 'the selected country'}.
                 </p>
               </div>
               <div className="space-y-1">
                 <Label>City / Geography</Label>
-                <fieldset className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-input p-2.5" disabled={cityOptions.length === 0}>
-                  <legend className="sr-only">City / Geography</legend>
-                  {cityOptions.map((cityName) => (
-                    <label key={cityName} className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={selectedCities.includes(cityName)}
-                        onChange={(event) => setSelectedCities((current) =>
-                          event.target.checked
-                            ? [...current, cityName]
-                            : current.filter((item) => item !== cityName),
-                        )}
-                      />
-                      <span>{cityName}</span>
-                    </label>
-                  ))}
-                </fieldset>
-                {selectedCities.length > 0 && (
-                  <p className="text-[11px] text-muted-foreground">Selected: {selectedCities.join(', ')}</p>
-                )}
+                <SelectionDropdown
+                  label="cities or geographies"
+                  options={cityOptions}
+                  selected={selectedCities}
+                  onChange={setSelectedCities}
+                  disabled={cityOptions.length === 0}
+                />
               </div>
               <div className="space-y-1">
                 <Label>Specific Areas</Label>
-                <fieldset className="max-h-36 space-y-1 overflow-y-auto rounded-md border border-input p-2.5" disabled={areaOptions.length === 0}>
-                  <legend className="sr-only">Specific Areas</legend>
-                  {areaOptions.map((areaName) => (
-                    <label key={areaName} className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={selectedAreas.includes(areaName)}
-                        onChange={(event) => setSelectedAreas((current) =>
-                          event.target.checked
-                            ? [...current, areaName]
-                            : current.filter((item) => item !== areaName),
-                        )}
-                      />
-                      <span>{areaName}</span>
-                    </label>
-                  ))}
-                </fieldset>
-                {selectedAreas.length > 0 && (
-                  <p className="text-[11px] text-muted-foreground">Selected: {selectedAreas.join(', ')}</p>
-                )}
+                <SelectionDropdown
+                  label="specific areas"
+                  options={areaOptions}
+                  selected={selectedAreas}
+                  onChange={setSelectedAreas}
+                  disabled={areaOptions.length === 0}
+                />
               </div>
               <div className="space-y-1">
                 <Label>Industry</Label>
@@ -724,9 +669,10 @@ export default function CampaignsPage() {
                   selected={selectedIndustries}
                   onChange={setSelectedIndustries}
                 />
+                <p className="text-xs text-muted-foreground">Leave empty for broader discovery. Public source coverage, location and Max Companies still limit results.</p>
               </div>
-              <div className="space-y-1">
-                <Label>Max Companies</Label>
+               <div className="space-y-1">
+                 <Label>Max Companies</Label>
                 <Input
                   type="number"
                   min={1}
@@ -734,11 +680,21 @@ export default function CampaignsPage() {
                   value={maxCompanies}
                   onChange={(e) => setMaxCompanies(e.target.value)}
                 />
+                 <p className="text-[11px] text-muted-foreground">Best Quality starts with 25 focused companies.</p>
               </div>
-              <div className="space-y-1">
-                <Label>Company Size <span className="font-normal text-muted-foreground">(optional)</span></Label>
-                <Input value={companySize} onChange={(e) => setCompanySize(e.target.value)} placeholder="Leave blank for future enrichment" />
-              </div>
+               <div className="space-y-1">
+                 <Label>Result quality</Label>
+                 <div className="grid gap-2 sm:grid-cols-2">
+                   <button type="button" onClick={() => setQualityProfile('BEST_QUALITY')} className={`rounded-md border px-3 py-2 text-left text-xs ${qualityProfile === 'BEST_QUALITY' ? 'border-blue-400 bg-blue-50 text-blue-900' : 'border-input bg-background'}`}>
+                     <strong className="block">Best Quality</strong>
+                     <span className="text-muted-foreground">Stronger evidence, focused results</span>
+                   </button>
+                   <button type="button" onClick={() => setQualityProfile('MORE_RESULTS')} className={`rounded-md border px-3 py-2 text-left text-xs ${qualityProfile === 'MORE_RESULTS' ? 'border-blue-400 bg-blue-50 text-blue-900' : 'border-input bg-background'}`}>
+                     <strong className="block">More Results</strong>
+                     <span className="text-muted-foreground">Broader search with evidence retained</span>
+                   </button>
+                 </div>
+               </div>
               <div className="space-y-1">
                 <Label>Business Type</Label>
                 <SelectionDropdown
@@ -748,32 +704,9 @@ export default function CampaignsPage() {
                   onChange={setSelectedBusinessTypes}
                 />
               </div>
-              <fieldset className="space-y-2 rounded-md border border-input p-3 md:col-span-2">
-                <legend className="px-1 text-sm font-medium">Free public discovery sources</legend>
-                <label className="flex items-start gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={enableOsm}
-                    onChange={(event) => setEnableOsm(event.target.checked)}
-                  />
-                  <span>
-                    <strong>OpenStreetMap</strong> — local business records with map/source links; ODbL attribution applies.
-                  </span>
-                </label>
-                <label className="flex items-start gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={enableWikidata}
-                    onChange={(event) => setEnableWikidata(event.target.checked)}
-                  />
-                  <span>
-                    <strong>Wikidata</strong> — structured company candidates and official website references under CC0.
-                  </span>
-                </label>
-              </fieldset>
               <div className="md:col-span-4 flex flex-wrap items-center gap-2 pt-1">
-                <Button type="submit" disabled={createMutation.isPending || servicesQuery.isLoading || selectedServices.length === 0 || selectedModes.length === 0}>
-                  <Plus className="mr-1.5 h-4 w-4" /> Launch Campaign
+               <Button type="submit" disabled={createMutation.isPending || servicesQuery.isLoading || selectedServices.length === 0 || smartDiscoveryModes.length === 0}>
+                 <Plus className="mr-1.5 h-4 w-4" /> Find Candidate Companies
                 </Button>
                 {canAuthorIcp && (
                   <Button
@@ -894,12 +827,12 @@ export default function CampaignsPage() {
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.85fr)]">
+        <div className="min-w-0 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
             <div>
               <p className="text-sm font-semibold">Campaign runs</p>
-              <p className="text-xs text-muted-foreground">One compact row per run — open a row for details.</p>
+              <p className="text-xs text-muted-foreground">Select a run to inspect companies, leads, sources, and failures.</p>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
               {canManage && (
@@ -947,13 +880,13 @@ export default function CampaignsPage() {
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-lg border bg-card">
+          <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
             {visibleCampaigns.map((campaign) => {
               const isSelected = selectedCampaign?.id === campaign.id;
               return (
                 <div
                   key={campaign.id}
-                  className={`grid gap-3 border-b p-4 last:border-b-0 sm:grid-cols-[28px_minmax(0,1fr)_150px_120px] sm:items-center ${isSelected ? 'bg-primary/5' : 'hover:bg-muted/20'}`}
+                  className={`grid gap-3 border-b p-3.5 last:border-b-0 sm:grid-cols-[28px_minmax(0,1fr)_180px_138px] sm:items-center ${isSelected ? 'bg-cyan-50/60 ring-inset ring-1 ring-cyan-100' : 'hover:bg-slate-50'}`}
                 >
                   {canManage ? (
                     <input
@@ -971,7 +904,7 @@ export default function CampaignsPage() {
                   <button type="button" className="min-w-0 text-left" onClick={() => setSelectedCampaign(campaign)}>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="truncate text-sm font-semibold">{campaign.name}</span>
-                      <Badge variant="outline" className="shrink-0 text-[10px]">{campaign.status}</Badge>
+                      <Badge variant="outline" className={`shrink-0 text-[10px] ${campaignStatusTone(campaign.status)}`}>{campaign.status}</Badge>
                       {campaign.status === 'COMPLETED' && campaign.totalQualified === 0 && campaign.totalDiscovered > 0 && (
                         <Badge variant="secondary" className="shrink-0 text-[10px] gap-1 text-destructive border-destructive/30">
                           <AlertTriangle className="h-2.5 w-2.5" /> No qualified leads
@@ -983,12 +916,15 @@ export default function CampaignsPage() {
                       {' · '}
                       <span className={campaign.totalQualified > 0 ? 'text-emerald-600 font-medium' : ''}>{campaign.totalQualified} qualified</span>
                       {' · '}
-                      <span className={campaign.totalFailed > 0 ? 'text-destructive' : ''}>{campaign.totalFailed} failed</span>
+                      <span>{campaign._count?.leads ?? 0} linked leads</span>
+                      {' · '}
+                      <span className={campaign.totalFailed > 0 ? 'text-destructive' : ''}>{campaign.totalFailed} error entries</span>
                     </p>
                   </button>
                   <div className="text-xs text-muted-foreground">
                     <div className="mb-1 flex justify-between"><span>Discovered</span><span className="font-medium text-foreground">{campaign.totalDiscovered}</span></div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${getCampaignProgressPercent({ discovered: campaign.totalDiscovered, researched: campaign.totalResearched, qualified: campaign.totalQualified, failed: campaign.totalFailed, total: Number(campaign.config?.maxCompanies || 50), status: campaign.status })}%` }} /></div>
+                    <div className="mt-1 flex items-center justify-between text-[10px]"><span>{campaign.totalQualified} qualified</span><span>{campaign._count?.leads ?? 0} leads</span></div>
                   </div>
                   <div className="flex items-center gap-1 sm:justify-end" onClick={(event) => event.stopPropagation()}>
                     {campaign.status === 'RUNNING' && <Button size="sm" variant="outline" onClick={() => pauseMutation.mutate(campaign.id)}>Pause</Button>}
@@ -1006,13 +942,34 @@ export default function CampaignsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Campaign Progress Drawer</CardTitle>
+            <CardTitle className="flex items-center justify-between text-base">
+              <span>Run intelligence</span>
+              {selectedCampaign && <span className="text-[10px] font-normal uppercase tracking-[0.12em] text-muted-foreground">Selected run</span>}
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             {selectedCampaign ? (
               <>
                 <p className="font-semibold text-sm">{selectedCampaign.name}</p>
-                <Badge>{selectedCampaign.status}</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline" className={`text-[10px] ${campaignStatusTone(selectedCampaign.status)}`}>{selectedCampaign.status}</Badge>
+                  <Link href={`/leads?campaignId=${selectedCampaign.id}`} className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline">
+                    Open lead workspace <ArrowUpRight className="h-3 w-3" />
+                  </Link>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
+                  {[
+                    ['Discovered', campaignDetailQuery.data?.totalDiscovered ?? selectedCampaign.totalDiscovered],
+                    ['Researched', campaignDetailQuery.data?.totalResearched ?? selectedCampaign.totalResearched],
+                    ['Qualified', campaignDetailQuery.data?.totalQualified ?? selectedCampaign.totalQualified],
+                    ['Linked leads', linkedLeads],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-md border bg-slate-50 px-2.5 py-2">
+                      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+                      <p className="mt-0.5 text-base font-semibold text-foreground">{value}</p>
+                    </div>
+                  ))}
+                </div>
                 <AgentProgressBar
                   discovered={liveProgress?.discovered ?? campaignDetailQuery.data?.totalDiscovered ?? selectedCampaign.totalDiscovered}
                   researched={liveProgress?.researched ?? campaignDetailQuery.data?.totalResearched ?? selectedCampaign.totalResearched}
@@ -1028,7 +985,8 @@ export default function CampaignsPage() {
                   const hasProblems = Object.keys(rs.providerProblems).length > 0;
                   const errors = rs.errorLog ?? [];
                   const stageGroups = errors.reduce<Record<string, string[]>>((acc, e) => {
-                    const stage = e.stage || 'UNKNOWN';
+                    const stage = e.stage === 'COMPLETED' && e.error.startsWith('Could not save ')
+                      ? 'PERSISTENCE' : (e.stage || 'UNKNOWN');
                     acc[stage] = acc[stage] ?? [];
                     acc[stage].push(e.error);
                     return acc;
@@ -1042,8 +1000,7 @@ export default function CampaignsPage() {
                         <p className="font-semibold text-sm">
                           {rs.outcome.replaceAll('_', ' ')}
                           {' — '}
-                          {rs.savedLeads} lead{rs.savedLeads !== 1 ? 's' : ''} saved
-                          {rs.discovered > 0 && ` from ${rs.discovered} discovered`}
+                          {rs.savedLeads} lead{rs.savedLeads !== 1 ? 's' : ''} saved or updated in latest run
                         </p>
                       </div>
                       {hasProblems && (
@@ -1077,7 +1034,7 @@ export default function CampaignsPage() {
                       )}
                       {rs.saveFailures > 0 && (
                         <p className="text-xs text-muted-foreground">
-                          {rs.saveFailures} records could not be saved to the database.
+                          {rs.saveFailures} save operation{rs.saveFailures !== 1 ? 's' : ''} failed in the latest run.
                         </p>
                       )}
                     </div>
@@ -1111,10 +1068,42 @@ export default function CampaignsPage() {
                     </div>
                   </div>
                 )}
+                {(campaignDetailQuery.data?.leads?.length ?? 0) > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-[11px] uppercase text-muted-foreground">
+                        Leads in this campaign ({linkedLeads})
+                      </p>
+                      <Link href={`/leads?campaignId=${selectedCampaign.id}`} className="text-[11px] font-medium text-primary hover:underline">
+                        View all
+                      </Link>
+                    </div>
+                    <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                      {campaignDetailQuery.data!.leads!.map((lead) => (
+                        <Link
+                          key={lead.id}
+                          href={`/leads/${lead.id}`}
+                          className="group flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 transition-colors hover:border-cyan-200 hover:bg-cyan-50/50"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-foreground">{lead.company?.name ?? 'Company unavailable'}</p>
+                            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                              {lead.status.replaceAll('_', ' ')}{lead.company?.city ? ` · ${lead.company.city}` : ''}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="text-[10px] font-semibold text-emerald-700">{Math.round(lead.leadScore)} score</span>
+                            <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {(campaignDetailQuery.data?.discoveredCompanies?.length ?? 0) > 0 && (
                   <div className="space-y-1.5">
                     <p className="font-semibold text-[11px] text-muted-foreground uppercase">
-                      Qualified Companies ({campaignDetailQuery.data!.discoveredCompanies!.length})
+                      Companies in saved leads ({campaignDetailQuery.data!.discoveredCompanies!.length} shown)
                     </p>
                     <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
                       {campaignDetailQuery.data!.discoveredCompanies!.map((comp) => (

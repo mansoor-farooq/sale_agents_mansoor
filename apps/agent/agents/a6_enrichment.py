@@ -51,7 +51,7 @@ class ContactEnrichmentAgent(BaseAgent):
                 if not (item.get("source_url") or "").strip():
                     continue
 
-                if item.get("is_fallback_route"):
+                if item.get("is_fallback_route") and not item.get("full_name"):
                     # The company's own route may carry the company's contacts.
                     if not item.get("business_email") and observed_emails:
                         item["business_email"] = observed_emails[0]
@@ -61,7 +61,7 @@ class ContactEnrichmentAgent(BaseAgent):
                             item["phone_source"] = PhoneSource.PUBLICLY_LISTED.value
                     if not item.get("whatsapp_business") and comp.get("whatsapp_number"):
                         item["whatsapp_business"] = comp["whatsapp_number"]
-                elif not item.get("business_email"):
+                elif item.get("full_name") and not item.get("business_email"):
                     # A named person gets only an address that is evidently theirs. The
                     # switchboard and company WhatsApp stay on the company record.
                     matched_work = next(

@@ -319,7 +319,7 @@ async def preview_website(payload: WebsitePreviewRequest) -> dict[str, Any]:
     crawl = await crawl_site(
         payload.url,
         fetch=scrape_url,
-        guess_paths=("/contact", "/contact-us", "/about", "/team", "/leadership"),
+        guess_paths=("/contact", "/contact-us", "/about", "/team", "/careers", "/sitemap.xml", "/leadership"),
         limits=CrawlLimits(max_pages=8, max_depth=2, max_seconds=30, max_retries=1),
     )
     claims = [claim for page in crawl.pages for claim in page.claims]
@@ -334,7 +334,7 @@ async def preview_website(payload: WebsitePreviewRequest) -> dict[str, Any]:
                 text=page.text,
                 observed_at=observed_at,
             )
-            if item.get("field") in {"email", "phone"}
+            if item.get("field") in {"email", "phone", "person"}
         )
     # Evidence-first extraction drops legacy claims that have no verbatim excerpt;
     # merging then keeps one row per normalized value and all source URLs.

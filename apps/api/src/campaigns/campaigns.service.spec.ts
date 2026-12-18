@@ -23,6 +23,25 @@ describe('CampaignsService tenant boundaries', () => {
     isActive: true,
   };
 
+  it('filters legacy policy blocks without hiding persisted failures or linked leads', async () => {
+    const errorLog = [{ stage: 'COMPLETED', error: 'Could not save company' }];
+    const campaign = {
+      id: 'campaign-1', _count: { leads: 4 }, errorLog,
+      runSummary: { savedLeads: 2, saveFailures: 2, providerProblems: { gemini: 'BLOCKED', zerobounce: 'BLOCKED', osm: 'ERROR' } },
+    };
+    const prisma = {
+      campaign: { findFirst: jest.fn().mockResolvedValue(campaign) },
+      lead: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new CampaignsService(prisma as never, {} as never);
+    const result = await service.findOne(user, campaign.id);
+
+    expect(result._count.leads).toBe(4);
+    expect(result.runSummary).toMatchObject({ savedLeads: 2, saveFailures: 2, providerProblems: { osm: 'ERROR' }, errorLog });
+    expect(result.runSummary?.providerProblems).not.toHaveProperty('gemini');
+    expect(result.runSummary?.providerProblems).not.toHaveProperty('zerobounce');
+  });
+
   it('scopes campaign details to the authenticated organization', async () => {
     const prisma: any = {
       campaign: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -423,6 +442,58 @@ describe('CampaignsService tenant boundaries', () => {
       expect(dispatch.config).not.toHaveProperty('enableGooglePlaces');
       expect(dispatch.config).not.toHaveProperty('enable_google_places');
       expect(prisma.sourceConfig.upsert).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('derives smart discovery modes and quality settings from campaign inputs', async () => {
+    const campaign = {
+      id: 'campaign-smart', orgId: user.orgId, userId: user.id, icpId: null,
+      name: 'Smart campaign', description: null, mode: 'SERVICE_OPPORTUNITY', status: 'PENDING', config: {},
+      totalDiscovered: 0, totalResearched: 0, totalQualified: 0, totalFailed: 0,
+      startedAt: null, completedAt: null, createdAt: new Date(), updatedAt: new Date(),
+    };
+    const prisma: any = {
+      serviceConfig: { findMany: jest.fn().mockResolvedValue([{ code: 'ORDER_BOOKING_SALES_AUTOMATION' }]) },
+      suppressionEntry: { findMany: jest.fn().mockResolvedValue([]) },
+      campaign: {
+        create: jest.fn(({ data }: any) => Promise.resolve({ ...campaign, config: data.config })),
+        update: jest.fn().mockResolvedValue({ ...campaign, status: 'RUNNING' }),
+      },
+    };
+    const service = new CampaignsService(prisma, { log: jest.fn() } as any);
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+
+    try {
+      await service.create(user, {
+        name: 'Smart campaign',
+        mode: 'SOURCE_IMPORT',
+        config: {
+          discoveryModes: ['SOURCE_IMPORT'],
+          serviceCodes: ['ORDER_BOOKING_SALES_AUTOMATION'],
+          country: 'Pakistan',
+          provinces: ['Sindh'],
+          cities: ['Karachi'],
+          industry: 'FMCG',
+          qualityProfile: 'BEST_QUALITY',
+        },
+      } as any);
+
+      const stored = prisma.campaign.create.mock.calls[0][0].data;
+      expect(stored.mode).toBe('SERVICE_OPPORTUNITY');
+      expect(stored.config.discoveryModes).toEqual([
+        'SERVICE_OPPORTUNITY',
+        'GEOGRAPHIC',
+        'INDUSTRY_DISCOVERY',
+      ]);
+      expect(stored.config.qualityProfile).toBe('BEST_QUALITY');
+      expect(stored.config.maxCompanies).toBe(25);
+      expect(stored.config.require80Accuracy).toBe(true);
+      expect(stored.config.aiPreVerify).toBe(true);
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).config.discoveryModes).toEqual(
+        stored.config.discoveryModes,
+      );
     } finally {
       fetchSpy.mockRestore();
     }

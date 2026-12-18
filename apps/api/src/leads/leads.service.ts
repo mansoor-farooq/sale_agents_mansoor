@@ -199,6 +199,10 @@ export class LeadsService {
       andConditions.push({ assignedToId: query.assignedToId });
     }
 
+    if (query.campaignId) {
+      andConditions.push({ campaignId: query.campaignId });
+    }
+
     if (query.search) {
       const s = query.search.trim();
       andConditions.push({
@@ -330,9 +334,9 @@ export class LeadsService {
 
     if (query.status) {
       andConditions.push({ status: query.status });
-    } else {
-      // Pending/unknown-domain leads belong exclusively to the Review Queue.
-      // An explicit status=NEEDS_REVIEW request still reaches that queue.
+    } else if (!query.campaignId) {
+      // The general sales list excludes leads awaiting review. An explicit
+      // campaign view shows all results for that run within the caller's scope.
       andConditions.push({ status: { not: LeadStatus.NEEDS_REVIEW } });
     }
 
@@ -409,7 +413,10 @@ export class LeadsService {
     const lead = await this.prisma.lead.findFirst({
       where: { id, orgId: user.orgId },
       include: {
-        company: true,
+        company: { include: { claims: {
+          where: { orgId: user.orgId, subjectType: 'PERSON' },
+          orderBy: { retrievedAt: 'asc' },
+        } } },
         campaign: true,
         assignedTo: { select: { id: true, name: true, email: true } },
         approvedBy: { select: { id: true, name: true } },
@@ -436,8 +443,28 @@ export class LeadsService {
 
     this.ensureCanReadLead(user, lead);
 
+    const personClaims = lead.company?.claims ?? [];
+    const company = lead.company
+      ? Object.fromEntries(Object.entries(lead.company).filter(([key]) => key !== 'claims'))
+      : lead.company;
+    const decisionMakers = (lead.decisionMakers ?? []).map((link) => {
+      const fieldEvidence = Object.fromEntries(
+        personClaims
+          .filter((claim) => claim.subjectId === link.decisionMaker.id && claim.field.startsWith('person.'))
+          .map((claim) => [claim.field, {
+            value: claim.value,
+            sourceUrl: claim.sourceUrl,
+            excerpt: claim.excerpt,
+            status: claim.status,
+          }]),
+      );
+      return { ...link, decisionMaker: { ...link.decisionMaker, fieldEvidence } };
+    });
+
     return {
       ...lead,
+      company,
+      decisionMakers,
       evidence: lead.evidences,
     };
   }
@@ -494,7 +521,11 @@ export class LeadsService {
           entityType: 'Lead',
           entityId: id,
           previousValue: { status: previousStatus },
-          newValue: { status: dto.status, note: dto.note ?? null },
+          newValue: {
+            status: dto.status,
+            note: dto.note ?? null,
+            ...(dto.nextFollowUpAt ? { nextFollowUpAt: dto.nextFollowUpAt } : {}),
+          },
           ipAddress: meta?.ipAddress ?? null,
           userAgent: meta?.userAgent ?? null,
         },

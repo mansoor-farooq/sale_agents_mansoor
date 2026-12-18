@@ -56,6 +56,7 @@ export default function LeadDetailPage() {
   const [assignToId, setAssignToId] = useState('');
   const [noteContent, setNoteContent] = useState('');
   const [noteType, setNoteType] = useState('CALL_LOG');
+  const [followUpDate, setFollowUpDate] = useState('');
 
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const leadQuery = useLead(leadId);
@@ -141,6 +142,9 @@ export default function LeadDetailPage() {
   }
 
   const lead = leadQuery.data;
+  const contactResearch = lead?.scoringBreakdown?._contactResearch as
+    | { status?: string; reason?: string }
+    | undefined;
   const c = lead.company;
 
   function handleNoteSubmit(e: FormEvent) {
@@ -203,7 +207,15 @@ export default function LeadDetailPage() {
                 </p>
               )}
               {(enrichMutation.isError || enrichmentStatusQuery.data?.status === 'FAILED' || enrichmentStatusQuery.isError) && (
-                <p role="alert" className="text-[11px] text-destructive">Enrichment failed. Retry when ready.</p>
+                <p role="alert" className="text-[11px] text-destructive">
+                  {enrichmentStatusQuery.data?.status === 'FAILED'
+                    ? enrichmentStatusQuery.data.error || 'Free enrichment failed.'
+                    : enrichMutation.error instanceof Error
+                      ? enrichMutation.error.message
+                      : enrichmentStatusQuery.error instanceof Error
+                        ? enrichmentStatusQuery.error.message
+                        : 'Enrichment status unavailable.'}
+                </p>
               )}
             </div>}
 
@@ -222,6 +234,28 @@ export default function LeadDetailPage() {
                   </option>
                 ))}
               </select>
+
+              <Input
+                type="date"
+                aria-label="Next follow-up date"
+                className="h-9 w-auto text-xs"
+                value={followUpDate || lead.nextFollowUpAt?.slice(0, 10) || ''}
+                onChange={(event) => setFollowUpDate(event.target.value)}
+                disabled={!canEditStatus}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canEditStatus || !followUpDate || statusMutation.isPending}
+                onClick={() => statusMutation.mutate({
+                  id: lead.id,
+                  status: lead.status,
+                  nextFollowUpAt: new Date(`${followUpDate}T12:00:00`).toISOString(),
+                  note: `Follow-up scheduled for ${followUpDate}`,
+                })}
+              >
+                Save follow-up
+              </Button>
 
               {canManage && lead.status !== 'APPROVED' && (
                 <Button
@@ -303,6 +337,15 @@ export default function LeadDetailPage() {
 
       {tab === 'overview' && (
         <div className="grid gap-4 md:grid-cols-2">
+          {contactResearch && (
+            <Card className="md:col-span-2">
+              <CardHeader className="pb-2"><CardTitle className="text-base">Website contact research</CardTitle></CardHeader>
+              <CardContent className="text-sm">
+                <p>{contactResearch.status?.replaceAll('_', ' ') || 'Status unavailable'}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{contactResearch.reason?.replaceAll('_', ' ') || 'No detail recorded'}</p>
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Company Profile</CardTitle>
@@ -367,6 +410,33 @@ export default function LeadDetailPage() {
                 <p className="text-xs text-muted-foreground pt-1">
                   Tech signals: {c.techStackSignals.join(', ')}
                 </p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="md:col-span-2">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <div>
+                <CardTitle className="text-base">Campaign attribution</CardTitle>
+                <p className="mt-1 text-xs text-muted-foreground">The discovery run that currently owns this lead.</p>
+              </div>
+              <Link href="/campaigns" className="text-xs font-medium text-primary hover:underline">Open campaigns</Link>
+            </CardHeader>
+            <CardContent>
+              {lead.campaign ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-slate-50 px-3 py-2.5">
+                  <div>
+                    <Link href={`/campaigns?campaignId=${lead.campaign.id}`} className="text-sm font-semibold text-foreground hover:text-primary hover:underline">
+                      {lead.campaign.name}
+                    </Link>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">1 campaign linked · {lead.campaign.mode?.replaceAll('_', ' ') ?? 'Discovery run'}</p>
+                  </div>
+                  <Badge variant="outline">{lead.campaign.status}</Badge>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground">
+                  No campaign attribution is stored for this lead yet.
+                </div>
               )}
             </CardContent>
           </Card>

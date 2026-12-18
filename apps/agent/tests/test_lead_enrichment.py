@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agents.a5_dm_finder import DecisionMakerFinderAgent
+from agents.a6_enrichment import ContactEnrichmentAgent
 from agents.a7_verification import VerificationAgent
 from models.enums import EmailStatus
 import main
@@ -17,6 +18,18 @@ from main import app
 from sources.layer_g_website import WebsiteAnalyzerSource
 from tools.db import DatabaseClient
 from tools.email_verify import verify_email
+
+
+def test_named_fallback_manager_does_not_inherit_company_email():
+    result = asyncio.run(ContactEnrichmentAgent()._aexecute({
+        "companies": [{"_company_key": "fixture.test", "main_email": "ali.khan@fixture.test",
+                      "raw_data": {"website_emails": ["ali.khan@fixture.test"]}}],
+        "decision_makers_by_company": {"fixture.test": [{
+            "full_name": "Sara Ahmed", "is_fallback_route": True,
+            "source_url": "https://fixture.test/team", "business_email": None,
+        }]},
+    }))
+    assert result["decision_makers"][0]["business_email"] is None
 
 
 ORG_ID = "00000000-0000-0000-0000-000000000001"
@@ -162,6 +175,103 @@ def test_enrichment_persists_contacts_to_the_existing_lead_only(monkeypatch):
     lead_link_sql, lead_link_params = cursor.statements[-1]
     assert 'WHERE EXISTS (SELECT 1 FROM "Lead" WHERE id = %s::uuid AND "orgId" = %s::uuid AND "companyId" = %s::uuid)' in lead_link_sql
     assert lead_link_params[3:] == (LEAD_ID, ORG_ID, COMPANY_ID)
+
+
+def test_campaign_person_dedupes_by_normalized_name_across_source_pages(monkeypatch):
+    existing_dm_id = "00000000-0000-0000-0000-000000000004"
+    statements = []
+
+    class Cursor:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def execute(self, sql, params=()): statements.append((sql, params))
+        def fetchone(self):
+            sql = statements[-1][0]
+            if 'SELECT id FROM "Lead"' in sql:
+                return {"id": LEAD_ID}
+            if 'SELECT id FROM "DecisionMaker"' in sql:
+                return {"id": existing_dm_id}
+            return None
+
+    class Connection:
+        def cursor(self): return Cursor()
+
+    @contextmanager
+    def connection(_self):
+        yield Connection()
+
+    monkeypatch.setattr(DatabaseClient, "connection", connection)
+    DatabaseClient().persist_lead_bundle(
+        org_id=ORG_ID, campaign_id=None, company_id=COMPANY_ID,
+        lead={"status": "QUALIFIED", "scoring_breakdown": {}}, sales_intel={},
+        decision_makers=[{
+            "full_name": "Amina Shah", "normalized_name": "amina shah", "job_title": "CEO",
+            "business_email": "amina@example.test", "work_phone": "+1 555 0100",
+            "source_url": "https://example.test/about", "source_type": "LAYER_G_WEBSITE",
+        }], evidences=[],
+    )
+
+    match_sql, match_params = next((sql, params) for sql, params in statements if 'SELECT id FROM "DecisionMaker"' in sql)
+    assert 'lower(COALESCE("normalizedName", "fullName")) = lower(%s)' in match_sql
+    assert match_params == (COMPANY_ID, "amina shah")
+    assert any('"jobTitle" = COALESCE("jobTitle", %s)' in sql for sql, _ in statements)
+    assert not any('"sourceUrl" = %s)) LIMIT 1' in sql for sql, _ in statements)
+
+
+def test_person_claim_persists_evidence_without_overwriting_untracked_existing_value():
+    from datetime import datetime, timezone
+    from tools.db import _persist_person_evidence
+
+    statements = []
+    class Cursor:
+        def execute(self, sql, params=()): statements.append((sql, params))
+        def fetchone(self):
+            sql = statements[-1][0]
+            if 'INSERT INTO "SourceDocument"' in sql:
+                return {"id": "persisted-source"}
+            if 'SELECT "businessEmail" AS value' in sql:
+                return {"value": "manually-entered@fixture.test"}
+            return None
+
+    observed_at = datetime.now(timezone.utc).isoformat()
+    _persist_person_evidence(Cursor(), ORG_ID, COMPANY_ID,
+        "00000000-0000-0000-0000-000000000004", {
+            "person.email": {
+                "value": "amina@fixture.test", "source_url": "https://fixture.test/team",
+                "excerpt": "Amina Shah, Director, amina@fixture.test", "observed_at": observed_at,
+            },
+        })
+
+    assert any('INSERT INTO "Claim"' in sql and params[5] == "person.email" for sql, params in statements)
+    assert not any('UPDATE "DecisionMaker" SET "businessEmail"' in sql for sql, _ in statements)
+
+
+def test_newer_person_claim_updates_existing_field_value():
+    from datetime import datetime, timedelta, timezone
+    from tools.db import _persist_person_evidence
+
+    statements = []
+    class Cursor:
+        def execute(self, sql, params=()): statements.append((sql, params))
+        def fetchone(self):
+            sql = statements[-1][0]
+            if 'INSERT INTO "SourceDocument"' in sql:
+                return {"id": "persisted-source"}
+            if 'SELECT "businessEmail" AS value' in sql:
+                return {"value": "old@fixture.test", "updatedAt": datetime.now(timezone.utc) - timedelta(days=1)}
+            return None
+
+    _persist_person_evidence(Cursor(), ORG_ID, COMPANY_ID,
+        "00000000-0000-0000-0000-000000000004", {
+            "person.email": {
+                "value": "new@fixture.test", "source_url": "https://fixture.test/team",
+                "excerpt": "Amina Shah, Director, new@fixture.test", "observed_at": datetime.now(timezone.utc).isoformat(),
+            },
+        })
+
+    updates = [(sql, params) for sql, params in statements if 'UPDATE "DecisionMaker" SET "businessEmail"' in sql]
+    assert len(updates) == 1
+    assert updates[0][1][0] == "new@fixture.test"
 
 
 def test_mocked_lead_enrichment_flow_returns_status_and_persists_same_lead(monkeypatch):

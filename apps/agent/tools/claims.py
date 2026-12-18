@@ -21,7 +21,7 @@ FIELD_WINDOWS = {
     "company.city": 180, "company.operating_city": 180, "company.address": 180, "company.industry": 180,
     "company.business_type": 180, "company.employees": 90, "company.operation": 90,
     "company.email": 90, "company.phone": 90,
-    "person.role": 90, "person.email": 90, "person.phone": 90,
+    "person.name": 90, "person.role": 90, "person.email": 90, "person.phone": 90,
     "signal.expansion": 90,
 }
 DATED_FIELDS = {"person.role", "signal.expansion"}
@@ -220,6 +220,50 @@ def build_page_evidence(pages, *, org_id: str, company_id: str, company_domain: 
             claims.append(claim.model_dump(mode="json"))
     return {"sources": list(sources.values()), "claims": claims, "issues": issues,
             "transient_sources": list(transient_sources.values())}
+
+
+def build_person_evidence(*, org_id: str, company_id: str, person_id: str,
+                          company_domain: str, field_evidence: dict,
+                          now: datetime | None = None) -> dict:
+    """Validate person field excerpts supplied by the first-party website extractor."""
+    sources: dict[str, dict] = {}
+    claims: list[dict] = []
+    for field, item in (field_evidence or {}).items():
+        if field not in {"person.name", "person.role", "person.email", "person.phone"} or not isinstance(item, dict):
+            continue
+        observed_at = item.get("observed_at")
+        if isinstance(observed_at, str):
+            try:
+                observed_at = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if not isinstance(observed_at, datetime) or observed_at.tzinfo is None:
+            continue
+        excerpt = str(item.get("excerpt") or "")
+        value = str(item.get("value") or "")
+        if len(excerpt) > 2000:
+            position = excerpt.find(value)
+            if position < 0:
+                continue
+            start = max(0, position - 900)
+            excerpt = excerpt[start:start + 2000]
+        try:
+            source = SourceDocument.from_text(
+                org_id=org_id, company_id=company_id, url=str(item.get("source_url") or ""),
+                text=excerpt, retrieved_at=observed_at,
+                observed_at=observed_at, source_type="official_website", ttl_days=FIELD_WINDOWS[field],
+            )
+            proposal = ClaimProposal(
+                org_id=org_id, company_id=company_id, subject_id=person_id,
+                subject_type="PERSON", field=field, value=value,
+                source_document_id=source.id, excerpt=excerpt,
+            )
+            claim = validate_claim(proposal, source, company_domain=company_domain, now=now)
+        except (ValueError, TypeError):
+            continue
+        sources[source.id] = source.model_dump(mode="json")
+        claims.append(claim.model_dump(mode="json"))
+    return {"sources": list(sources.values()), "claims": claims}
 
 
 async def validate_evidence(claims, sources, *, org_id: str, company_id: str,

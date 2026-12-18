@@ -115,6 +115,18 @@ export function DecisionMakerCard({
           </div>
         )}
 
+        {dm.fieldEvidence && Object.keys(dm.fieldEvidence).length > 0 && (
+          <div className="space-y-1 rounded border bg-slate-50 p-2">
+            {Object.entries(dm.fieldEvidence).map(([field, evidence]) => (
+              <p key={field} className="text-[11px] text-muted-foreground">
+                <span className="font-medium text-foreground">{field.replace('person.', '')}:</span> {evidence.value} · {evidence.status}
+                {' '}<a href={evidence.sourceUrl} target="_blank" rel="noreferrer" className="text-primary underline">source excerpt</a>
+                <span className="mt-0.5 block">“{evidence.excerpt}”</span>
+              </p>
+            ))}
+          </div>
+        )}
+
         <div className="flex items-center justify-between pt-2 border-t text-muted-foreground">
           <span>{dm.sourceType || 'Source'}</span>
           <div className="flex items-center gap-2">

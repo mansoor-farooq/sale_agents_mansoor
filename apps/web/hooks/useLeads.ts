@@ -33,8 +33,8 @@ export function useLeadEnrichmentStatus(id: string, enabled = true) {
 export function useUpdateLeadStatus() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      api.updateLeadStatus(id, status),
+    mutationFn: ({ id, status, nextFollowUpAt, note }: { id: string; status: string; nextFollowUpAt?: string; note?: string }) =>
+      api.updateLeadStatus(id, status, nextFollowUpAt, note),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: ['leads'] });
       void qc.invalidateQueries({ queryKey: ['lead', vars.id] });

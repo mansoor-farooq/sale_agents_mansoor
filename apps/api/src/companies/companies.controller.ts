@@ -48,8 +48,13 @@ export class CompaniesController {
   }
 
   @Post('website-preview')
-  researchWebsite(@CurrentUser() user: AuthUser, @Body() body: { url: string }) {
-    return this.companiesService.researchWebsite(user, body.url);
+  researchWebsite(@CurrentUser() user: AuthUser, @Body() body: { url: string; refresh?: boolean }) {
+    return this.companiesService.researchWebsite(user, body.url, body.refresh === true);
+  }
+
+  @Get('decision-makers/search')
+  searchDecisionMakers(@CurrentUser() user: AuthUser, @Query('role') role: string) {
+    return this.companiesService.searchDecisionMakers(user, role || '');
   }
 
   @Get('export')

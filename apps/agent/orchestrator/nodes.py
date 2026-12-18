@@ -34,7 +34,7 @@ from tools.eligibility import EligibilityDecision, evaluate_company_fit
 from tools.evidence_shadow import build_shadow_decision
 from tools.offer_sync import sync_offers_from_website
 from tools.run_context import merge_ledgers, run_scope
-from tools.run_outcome import RunOutcome, decide_run_outcome
+from tools.run_outcome import RunOutcome, decide_run_outcome, provider_problems
 from tools.source_guard import unavailable_source_registry
 from tools.crawl_policy import CrawlPolicy, check_url
 from tools import metrics
@@ -215,10 +215,7 @@ async def _run_agent_node(agent: BaseAgent, state: AgentState) -> dict[str, Any]
                 campaign_id=campaign_id,
                 discovered=len(raw_companies),
                 researched=len(enriched_companies),
-                qualified=sum(
-                    1 for l in scored_leads
-                    if l.get("lead_category") in (LeadCategory.HOT.value, LeadCategory.STRONG.value)
-                ),
+                qualified=qualified_lead_count(scored_leads),
                 failed=len(errors),
             )
             pass
@@ -238,7 +235,7 @@ async def _run_agent_node(agent: BaseAgent, state: AgentState) -> dict[str, Any]
             "targetTotal": target_total,
             "discovered": len(combined.get("raw_companies") or merged_state.get("raw_companies") or []),
             "researched": len(combined.get("enriched_companies") or merged_state.get("enriched_companies") or []),
-            "qualified": len(combined.get("scored_leads") or merged_state.get("scored_leads") or []),
+            "qualified": qualified_lead_count(combined.get("scored_leads") or merged_state.get("scored_leads") or []),
             "failed": len(combined.get("errors") or merged_state.get("errors") or []),
         },
         org_id=merged_state.get("org_id"),
@@ -522,6 +519,10 @@ async def campaign_output_audit_node(state: AgentState) -> dict[str, Any]:
     }
 
 
+def qualified_lead_count(leads: list[dict[str, Any]]) -> int:
+    return sum(lead.get("lead_category") in (LeadCategory.HOT.value, LeadCategory.STRONG.value) for lead in leads)
+
+
 async def save_result_node(state: AgentState) -> dict[str, Any]:
     db = DatabaseClient()
     org_id = state.get("org_id") or ""
@@ -530,6 +531,7 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
     scored_leads = list(state.get("scored_leads") or [])
     intel_by_comp = dict(state.get("sales_intel_by_company") or {})
     dm_by_comp = dict(state.get("decision_makers_by_company") or {})
+    contact_results_by_comp = dict(state.get("contact_research_results_by_company") or {})
     evs_by_comp = dict(state.get("evidences_by_company") or {})
     stage_results = dict(state.get("stage_results") or {})
     errors = list(state.get("errors") or [])
@@ -544,7 +546,7 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
         save_failures += 1
         errors.append(
             {
-                "stage": AgentStage.COMPLETED.value,
+                "stage": "PERSISTENCE",
                 "error": f"Could not save {what}: {exc}",
                 "status": JobStatus.FAILED_REVIEW_REQUIRED.value,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -576,6 +578,8 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
             cid = persisted_company_ids.get(key)
             if not cid:
                 continue
+            company_raw_data = (comp_by_key.get(key) or {}).get("raw_data") or {}
+            lead["contact_research"] = contact_results_by_comp.get(key) or company_raw_data.get("contact_research")
             try:
                 lead_id = db.persist_lead_bundle(
                     org_id=org_id,
@@ -585,11 +589,12 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
                     sales_intel=intel_by_comp.get(key, {}),
                     decision_makers=dm_by_comp.get(key, []),
                     evidences=evs_by_comp.get(key, []),
+                    company_domain=(comp_by_key.get(key) or {}).get("domain") or (comp_by_key.get(key) or {}).get("website"),
                 )
             except DatabaseError as exc:
                 note_save_failure(f"lead for {key}", exc)
                 continue
-            if lead_id:
+            if lead_id and lead_id not in persisted_lead_ids:
                 persisted_lead_ids.append(lead_id)
 
     persisting = bool(org_id) and not (state.get("config") or {}).get("skip_db_persist")
@@ -607,19 +612,13 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
         "savedLeads": len(persisted_lead_ids),
         "saveFailures": save_failures,
         "evidencePersistenceWarnings": evidence_persistence_warnings,
-        "providerProblems": {
-            name: entry["lastFailure"] for name, entry in providers.items() if entry["failed"]
-        },
+        "providerProblems": provider_problems(providers),
     }
     stage_results["run_summary"] = run_summary
     final_status = "FAILED" if outcome is RunOutcome.FAILED else "COMPLETED"
+    qualified_count = qualified_lead_count(scored_leads)
 
     if persisting:
-        qualified_count = sum(
-            1
-            for l in scored_leads
-            if l.get("lead_category") in (LeadCategory.HOT.value, LeadCategory.STRONG.value)
-        )
         try:
             if campaign_id:
                 db.update_campaign_counts(
@@ -658,7 +657,7 @@ async def save_result_node(state: AgentState) -> dict[str, Any]:
             "runSummary": run_summary,
             "totalDiscovered": len(state.get("raw_companies") or []),
             "totalResearched": len(enriched_companies),
-            "totalQualified": len(scored_leads),
+            "totalQualified": qualified_count,
             "totalFailed": len(errors),
         },
         org_id=org_id,
@@ -716,7 +715,7 @@ async def handle_failure_node(state: AgentState) -> dict[str, Any]:
                 campaign_id=campaign_id,
                 discovered=len(state.get("raw_companies") or []),
                 researched=len(state.get("enriched_companies") or []),
-                qualified=len(state.get("scored_leads") or []),
+                qualified=qualified_lead_count(state.get("scored_leads") or []),
                 failed=max(1, len(errors)),
                 status="FAILED",
             )

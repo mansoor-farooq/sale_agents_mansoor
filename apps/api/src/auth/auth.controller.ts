@@ -2,6 +2,7 @@ import { AuthUser } from '@infa/shared-types';
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -25,7 +26,6 @@ import {
   ForgotPasswordDto,
   LoginDto,
   RefreshDto,
-  RegisterDto,
   ResetPasswordDto,
   RevokeSessionsDto,
   VerifyMfaLoginDto,
@@ -90,14 +90,10 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  async register(
-    @Body() dto: RegisterDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const result = await this.authService.register(dto, this.extractMeta(req));
-    this.setAuthCookies(res, result.accessToken, result.refreshToken);
-    return result;
+  register() {
+    throw new ForbiddenException(
+      'Self-registration is disabled. Ask a Company Admin to create your account.',
+    );
   }
 
   @Public()

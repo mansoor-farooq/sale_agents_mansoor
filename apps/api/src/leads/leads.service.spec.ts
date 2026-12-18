@@ -169,6 +169,27 @@ describe('LeadsService RBAC & Workflows', () => {
       expect(res.id).toBe('lead-1');
     });
 
+    it('returns source excerpts for each person field on the lead', async () => {
+      prisma.lead.findFirst.mockResolvedValue({
+        id: 'lead-1', orgId, assignedToId: repUser.id,
+        company: { claims: [{
+          orgId, subjectId: 'dm-1', subjectType: 'PERSON', field: 'person.email', value: 'amina@example.test',
+          sourceUrl: 'https://example.test/team', excerpt: 'Amina Shah, Director, amina@example.test', status: 'VERIFIED',
+        }] },
+        decisionMakers: [{ priority: 1, decisionMaker: { id: 'dm-1', fullName: 'Amina Shah' } }],
+      });
+
+      const lead = await service.findOne(repUser, 'lead-1');
+
+      expect(lead.decisionMakers[0].decisionMaker.fieldEvidence['person.email']).toEqual({
+        value: 'amina@example.test', sourceUrl: 'https://example.test/team',
+        excerpt: 'Amina Shah, Director, amina@example.test', status: 'VERIFIED',
+      });
+      expect(prisma.lead.findFirst.mock.calls[0][0].include.company.include.claims.where).toEqual({
+        orgId, subjectType: 'PERSON',
+      });
+    });
+
     it('throws ForbiddenException when SALES_REP updates status on unassigned lead', async () => {
       prisma.lead.findFirst.mockResolvedValue({
         id: 'lead-1',

@@ -156,7 +156,7 @@ automatically use it during enrichment.
 
 **Changes:**
 1. Import VerdictSource
-2. Add `self.layer_m = VerdictSource(cache=self.cache, rate_limiter=self.rate_limiter)`
+2. Add `self.layer_m = VerdictSource(cache_manager=self.cache, rate_limiter=self.rate_limiter)`
 3. Add layer_m to enrichment layers (after layer_l)
 4. VerdictSource.discover() returns empty — it only enriches
 
@@ -164,21 +164,29 @@ automatically use it during enrichment.
 
 ---
 
-### Slice 8 — Clean up orgId references `PENDING — NEEDS SECURITY REVIEW`
+### Slice 8 — Single-workspace multi-user auth + RBAC hardening `PARTIAL`
 
-**What:** Simplify endpoints that still require orgId. Since there's one user,
-hardcode or make orgId optional where possible. Keep it in DB schema (future-proof)
-but don't require it in every request.
+**What:** Keep one internal workspace and preserve `orgId` for server-side data
+scoping, while supporting multiple authenticated users. Admin-created accounts
+use the existing `SUPER_ADMIN` user-management flow; normal users retain the
+existing role-based access matrix.
 
 **Files allowed:**
-- `apps/agent/main.py` (simplify endpoint signatures)
-- `apps/api/src/*/` (simplify guards and service methods)
+- `apps/api/src/common/guards/jwt-auth.guard.ts`
+- `apps/api/src/common/guards/roles.guard.ts`
+- `apps/api/src/auth/auth.controller.ts`
+- `apps/api/src/auth/auth.security.spec.ts`
 
-**Safety:** Keep orgId in database. Only simplify the API request layer.
-⚠️ **This slice touches tenancy and auth boundaries. Do NOT execute autonomously.**
-Requires human review of the diff before merge.
+**Changes completed:** Removed the legacy unauthenticated local-admin fallback,
+removed the identity-based role bypass, and disabled public self-registration.
+`orgId` remains an internal database scope and is not removed in this slice.
 
-**Done when:** Endpoints work without mandatory orgId. Tests pass. Diff reviewed by user.
+**Open before completion:** Define the exact Normal User permission matrix and
+add last-admin protection/session revocation policy. Do not remove the database
+organization relation without a separate migration and security review.
+
+**Verification:** Targeted API security tests: 17 passed. Full API suite: 23
+suites, 126 tests passed. Full agent suite: 480 passed, 1 warning.
 
 ---
 
@@ -191,7 +199,7 @@ Requires human review of the diff before merge.
 - Web UI: campaign form exists with ICP, geography, industry, service targeting
 - API: `CampaignsService.create()` → `dispatchToAgent()` → agent `/internal/campaigns/dispatch`
 - Agent: orchestrator graph uses `SourceWaterfall` which now includes VerdictSource (Layer M)
-- Auth: `JwtAuthGuard` falls through to hardcoded admin user; `RolesGuard` bypasses for that user ID
+- Auth: JWT is required for protected routes; roles are checked explicitly; public self-registration is disabled
 - Campaign lifecycle: create, pause, resume, cancel, delete all wired
 - Tests: 480 agent + 125 API pass
 

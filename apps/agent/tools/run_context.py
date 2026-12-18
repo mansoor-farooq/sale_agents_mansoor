@@ -19,6 +19,7 @@ class ProviderStatus(str, Enum):
     EMPTY = "EMPTY"
     RATE_LIMITED = "RATE_LIMITED"
     BLOCKED = "BLOCKED"
+    ACCESS_DENIED = "ACCESS_DENIED"
     AUTH_FAILED = "AUTH_FAILED"
     ERROR = "ERROR"
     BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
@@ -41,7 +42,7 @@ def status_from_exception(exc: Exception) -> ProviderStatus:
         if code == 402:
             return ProviderStatus.BUDGET_EXHAUSTED
         if code == 403:
-            return ProviderStatus.BLOCKED
+            return ProviderStatus.ACCESS_DENIED
     return ProviderStatus.ERROR
 
 
@@ -69,6 +70,8 @@ def record_call(
     else:
         entry["failed"] += 1
         entry["lastFailure"] = status.value
+        if status is not ProviderStatus.BLOCKED:
+            entry["lastReportableFailure"] = status.value
         if reason:
             entry["lastFailureReason"] = reason
 
@@ -86,6 +89,8 @@ def merge_ledgers(first: dict[str, Any], second: dict[str, Any]) -> dict[str, An
         merged[name]["answered"] += entry["answered"]
         merged[name]["failed"] += entry["failed"]
         merged[name]["lastFailure"] = entry["lastFailure"] or merged[name]["lastFailure"]
+        if entry.get("lastReportableFailure"):
+            merged[name]["lastReportableFailure"] = entry["lastReportableFailure"]
         if entry.get("lastFailureReason"):
             merged[name]["lastFailureReason"] = entry["lastFailureReason"]
     return merged

@@ -1,4 +1,5 @@
 import { AuthUser } from '@infa/shared-types';
+import { createHash } from 'crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -175,7 +176,7 @@ export class CompaniesService {
     });
   }
 
-  async researchWebsite(user: AuthUser, rawUrl: string) {
+  async researchWebsite(user: AuthUser, rawUrl: string, refresh = false) {
     this.ensureNotReadOnly(user);
     if (typeof rawUrl !== 'string' || rawUrl.trim().length < 8 || rawUrl.length > 2048) {
       throw new BadRequestException('Enter a valid company website URL');
@@ -188,6 +189,30 @@ export class CompaniesService {
     }
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
       throw new BadRequestException('Only public HTTP or HTTPS websites are supported');
+    }
+    const domain = url.hostname.replace(/^www\./i, '').toLowerCase();
+    const existing = await this.prisma.company.findFirst({
+      where: { orgId: user.orgId, domain },
+      include: { decisionMakers: true, claims: { where: { field: { in: ['person', 'email', 'phone'] } } } },
+    });
+    const ageMs = existing?.lastResearchedAt ? Date.now() - existing.lastResearchedAt.getTime() : null;
+    if (existing?.lastResearchedAt && ageMs !== null && ageMs < 30 * 24 * 60 * 60 * 1000) {
+      const contacts = existing.claims.map((claim) => ({
+        field: claim.field,
+        value: claim.value,
+        full_name: claim.subjectType === 'PERSON' ? existing.decisionMakers.find((dm) => dm.id === claim.subjectId)?.fullName ?? undefined : undefined,
+        job_title: claim.subjectType === 'PERSON' ? existing.decisionMakers.find((dm) => dm.id === claim.subjectId)?.jobTitle ?? undefined : undefined,
+        business_email: claim.subjectType === 'PERSON' ? existing.decisionMakers.find((dm) => dm.id === claim.subjectId)?.businessEmail ?? undefined : undefined,
+        work_phone: claim.subjectType === 'PERSON' ? existing.decisionMakers.find((dm) => dm.id === claim.subjectId)?.workPhone ?? undefined : undefined,
+        source_url: claim.sourceUrl,
+        excerpt: claim.excerpt,
+        observed_at: claim.observedAt?.toISOString() ?? null,
+      }));
+      return { status: 'CACHED', website: existing.website, companyName: existing.name, contacts, sources: [...new Set(contacts.map((contact) => contact.source_url))], paidApiCalls: 0, fetched: false, lastResearchedAt: existing.lastResearchedAt.toISOString() };
+    }
+    if (existing?.lastResearchedAt && ageMs !== null && !refresh) {
+      const contacts = existing!.claims.map((claim) => ({ field: claim.field, value: claim.value, full_name: claim.subjectType === 'PERSON' ? existing!.decisionMakers.find((dm) => dm.id === claim.subjectId)?.fullName ?? undefined : undefined, job_title: claim.subjectType === 'PERSON' ? existing!.decisionMakers.find((dm) => dm.id === claim.subjectId)?.jobTitle ?? undefined : undefined, business_email: claim.subjectType === 'PERSON' ? existing!.decisionMakers.find((dm) => dm.id === claim.subjectId)?.businessEmail ?? undefined : undefined, work_phone: claim.subjectType === 'PERSON' ? existing!.decisionMakers.find((dm) => dm.id === claim.subjectId)?.workPhone ?? undefined : undefined, source_url: claim.sourceUrl, excerpt: claim.excerpt, observed_at: claim.observedAt?.toISOString() ?? null }));
+      return { status: 'STALE', website: existing!.website, companyName: existing!.name, contacts, sources: [...new Set(contacts.map((contact) => contact.source_url))], paidApiCalls: 0, fetched: false, refreshAvailable: true, lastResearchedAt: existing!.lastResearchedAt!.toISOString(), crawl: (existing!.sourcesLastChecked as { crawl?: unknown } | null)?.crawl };
     }
     const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -202,7 +227,53 @@ export class CompaniesService {
       throw new BadRequestException('Website research service is unavailable');
     }
     if (!response.ok) throw new BadRequestException(`Website research failed (HTTP ${response.status})`);
-    return response.json();
+    const result = await response.json() as { status?: string; website?: string; companyName?: string; contacts?: Array<Record<string, any>>; sources?: string[]; paidApiCalls?: number; crawl?: { pages_read?: string[]; not_read?: Array<{ url: string; outcome: string }> } };
+    if (!['COMPLETE', 'PARTIAL'].includes(result.status ?? '') || !result.contacts?.length) return { ...result, fetched: true };
+
+    const company = existing ?? await this.prisma.company.upsert({
+      where: { domain_orgId: { domain, orgId: user.orgId } },
+      create: { orgId: user.orgId, domain, name: result.companyName || domain, normalizedName: normalizeCompanyName(result.companyName || domain), website: result.website || url.origin, hasWebsite: true },
+      update: {},
+    });
+    const retrievedAt = new Date();
+    const savedSourceUrls = [...new Set([...(existing?.sourceUrls ?? []), ...(result.sources ?? [])])];
+    await this.prisma.$transaction(async (tx) => {
+      for (const contact of result.contacts ?? []) {
+        const sourceUrl = String(contact.source_url || contact.source_urls?.[0] || '');
+        const excerpt = String(contact.excerpt || contact.excerpts?.[0]?.excerpt || '');
+        if (!sourceUrl || !excerpt) continue;
+        const observedAt = contact.observed_at ? new Date(contact.observed_at) : null;
+        const contentHash = createHash('sha256').update(`${sourceUrl}\n${excerpt}`).digest('hex');
+        const sourceId = createHash('sha256').update(`${user.orgId}\n${company.id}\n${contentHash}`).digest('hex');
+        await tx.sourceDocument.upsert({ where: { orgId_companyId_contentHash: { orgId: user.orgId, companyId: company.id, contentHash } }, create: { id: sourceId, orgId: user.orgId, companyId: company.id, url: sourceUrl, contentHash, retrievedAt, observedAt }, update: { retrievedAt, observedAt } });
+        const isPerson = contact.field === 'person';
+        let subjectId = company.id;
+        if (isPerson && contact.full_name) {
+          const normalizedName = String(contact.full_name).trim().toLowerCase().replace(/\s+/g, ' ');
+          const person = await tx.decisionMaker.findFirst({ where: { companyId: company.id, normalizedName } });
+          const data = { fullName: String(contact.full_name), normalizedName, jobTitle: contact.job_title ? String(contact.job_title) : null, businessEmail: contact.business_email ? String(contact.business_email) : null, workPhone: contact.work_phone ? String(contact.work_phone) : null, sourceUrl, sourceType: 'WEBSITE_PREVIEW' };
+          const saved = person ? await tx.decisionMaker.update({ where: { id: person.id }, data }) : await tx.decisionMaker.create({ data: { companyId: company.id, ...data } });
+          subjectId = saved.id;
+        }
+        const field = isPerson ? 'person' : String(contact.field);
+        const claimId = createHash('sha256').update(`${user.orgId}\n${company.id}\n${field}\n${subjectId}\n${contact.value}\n${contentHash}`).digest('hex');
+        await tx.claim.upsert({ where: { id: claimId }, create: { id: claimId, orgId: user.orgId, companyId: company.id, subjectId, subjectType: isPerson ? 'PERSON' : 'COMPANY', field, value: String(contact.value), sourceDocumentId: sourceId, excerpt, basis: 'OBSERVED', sourceUrl, sourceContentHash: contentHash, retrievedAt, observedAt, status: 'ACTIVE', verificationMethod: 'OFFICIAL_WEBSITE', reason: 'Public website observation' }, update: { retrievedAt, observedAt, excerpt, sourceUrl } });
+      }
+      await tx.company.update({ where: { id: company.id }, data: { lastResearchedAt: retrievedAt, website: result.website || url.origin, hasWebsite: true, sourceUrls: savedSourceUrls, sourcesLastChecked: { websitePreview: retrievedAt.toISOString(), status: result.status ?? 'PARTIAL', crawl: result.crawl ?? {} } } });
+    });
+    return { ...result, fetched: true, lastResearchedAt: retrievedAt.toISOString() };
+  }
+
+  async searchDecisionMakers(user: AuthUser, role: string) {
+    this.ensureNotReadOnly(user);
+    const term = role.trim();
+    if (term.length < 2 || term.length > 100) throw new BadRequestException('Enter a role with 2 to 100 characters');
+    return this.prisma.decisionMaker.findMany({
+      where: { fullName: { not: null }, jobTitle: { contains: term, mode: 'insensitive' }, company: { orgId: user.orgId } },
+      include: { company: { select: { id: true, name: true, domain: true, website: true, country: true } } },
+      orderBy: [{ confidenceScore: 'desc' }, { fullName: 'asc' }],
+      take: 100,
+    });
   }
 
   async findOne(user: AuthUser, id: string) {

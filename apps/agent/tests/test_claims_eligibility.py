@@ -350,6 +350,34 @@ def test_shadow_audit_is_saved_in_existing_json_without_losing_score_fields(monk
     assert lead["scoring_breakdown"] == {"totalScore": 71.0}
 
 
+def test_campaign_contact_research_outcome_is_saved_in_lead_scoring_breakdown(monkeypatch):
+    import json
+    from contextlib import contextmanager
+    from tools.db import DatabaseClient
+
+    captured = []
+    class Cursor:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, sql, params=()): captured.append((sql, params))
+        def fetchone(self): return None
+    class Connection:
+        def cursor(self): return Cursor()
+    @contextmanager
+    def connection(self): yield Connection()
+    monkeypatch.setattr(DatabaseClient, "connection", connection)
+    outcome = {"status": "NO_PUBLIC_CONTACT", "reason": "nothing_public_found"}
+    DatabaseClient().persist_lead_bundle(
+        "00000000-0000-0000-0000-000000000001", None,
+        "00000000-0000-0000-0000-000000000002",
+        {"scoring_breakdown": {"totalScore": 52}, "contact_research": outcome}, {}, [], [],
+    )
+    params = next(params for sql, params in captured if sql.startswith('INSERT INTO "Lead"'))
+    stored = json.loads(params[10])
+    assert stored["_contactResearch"] == outcome
+    assert stored["totalScore"] == 52
+
+
 
 def test_page_evidence_does_not_attribute_a_quote_from_another_page():
     from types import SimpleNamespace
@@ -546,7 +574,10 @@ def test_persistence_writes_validated_sources_and_claims_without_raw_page_text(m
         def __enter__(self): return self
         def __exit__(self, *args): return False
         def execute(self, sql, params=()): statements.append((sql, params))
-        def fetchone(self): return None
+        def fetchone(self):
+            if 'INSERT INTO "SourceDocument"' in statements[-1][0]:
+                return {"id": "existing-document-id"}
+            return None
 
     class Connection:
         def cursor(self): return Cursor()
@@ -571,6 +602,31 @@ def test_persistence_writes_validated_sources_and_claims_without_raw_page_text(m
     assert source_rows[0][1][2] == company_id
     assert claim_rows[0][1][1] == org_id
     assert claim_rows[0][1][2] == company_id
+    assert claim_rows[0][1][7] == "existing-document-id"
+
+
+def test_person_field_evidence_creates_source_backed_claims():
+    from tools.claims import build_person_evidence
+
+    evidence = build_person_evidence(
+        org_id=ORG,
+        company_id=COMPANY,
+        person_id="person-1",
+        company_domain=COMPANY,
+        field_evidence={
+            "person.role": {"value": "Chief Executive Officer", "source_url": "https://example.test/team",
+                            "excerpt": "Amina Shah — Chief Executive Officer — amina@example.test",
+                            "observed_at": NOW.isoformat()},
+            "person.email": {"value": "amina@example.test", "source_url": "https://example.test/team",
+                             "excerpt": "Amina Shah — Chief Executive Officer — amina@example.test",
+                             "observed_at": NOW.isoformat()},
+        },
+        now=NOW,
+    )
+
+    assert {claim["field"] for claim in evidence["claims"]} == {"person.role", "person.email"}
+    assert all(claim["subject_id"] == "person-1" and claim["subject_type"] == "PERSON" for claim in evidence["claims"])
+    assert all(claim["status"] == "VERIFIED" and claim["source_url"] == "https://example.test/team" for claim in evidence["claims"])
 
 
 def test_persistence_skips_foreign_and_incomplete_claim_records(monkeypatch):

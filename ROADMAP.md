@@ -12,6 +12,13 @@
 - ⏳ PENDING
 - ❌ BLOCKED (needs user input)
 
+## Mansoor Final Product Decisions
+
+- **Smart Campaign UX is FROZEN.** Sales users get a guided form; discovery
+  approaches are selected automatically from service, location, industry, and
+  contextual inputs. See [MANSOOR-FINAL-CAMPAIGN-UX.md](docs/codex/MANSOOR-FINAL-CAMPAIGN-UX.md).
+- Changes to this decision require explicit Claude approval.
+
 ---
 
 ## Phase 1: Verdict Integration (Slices 0–6)
@@ -30,9 +37,9 @@
 
 | # | Task | Status | Scope |
 |---|------|--------|-------|
-| 7 | Remove role guards from API | ✅ DONE (user did this) | No SALES_REP/MANAGER/ADMIN checks |
-| 8 | Remove multi-tenancy/org isolation | 🔄 PARTIAL (user started) | Role guards removed; `orgId` and internal auth still present in code — Slice 9 cleans up API layer. Needs security review before autonomous execution |
-| 9 | Clean up orgId references | ⏳ PENDING | Simplify endpoints that still require orgId |
+| 7 | Role-based access control | ✅ HARDENED | Protected routes require JWT and explicit roles; legacy local-admin bypass removed |
+| 8 | Single-workspace multi-user auth | 🔄 PARTIAL | Public self-registration disabled; existing admin-created user flow retained; `orgId` remains internal DB scope |
+| 9 | Finalize user policy | ⏳ PENDING OWNER DECISION | Normal User permission matrix, last-admin protection, and session revocation policy |
 
 ## Phase 3: Core Feature Completion
 

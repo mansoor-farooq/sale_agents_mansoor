@@ -18,9 +18,9 @@ import type {
 
 export function getApiBase(): string {
   if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:3001`;
+    return process.env.NEXT_PUBLIC_API_URL || `${window.location.protocol}//${window.location.hostname}:5001`;
   }
-  return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+  return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001';
 }
 
 export const API_BASE = getApiBase();
@@ -243,10 +243,10 @@ export const api = {
   getLeadEnrichmentStatus(id: string) {
     return request<import('./types').LeadEnrichmentJob>(`/api/leads/${id}/enrich/status`);
   },
-  updateLeadStatus(id: string, status: string) {
+  updateLeadStatus(id: string, status: string, nextFollowUpAt?: string, note?: string) {
     return request<LeadRecord>(`/api/leads/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(nextFollowUpAt ? { nextFollowUpAt } : {}), ...(note ? { note } : {}) }),
     });
   },
   approveLead(id: string) {
@@ -457,16 +457,22 @@ export const api = {
       body: JSON.stringify({ rows }),
     });
   },
-  previewCompanyWebsite(url: string) {
+  previewCompanyWebsite(url: string, refresh = false) {
     return request<{
       status: string;
+      fetched?: boolean;
+      refreshAvailable?: boolean;
+      lastResearchedAt?: string;
       website?: string;
       companyName: string;
-      contacts: Array<{ field: string; value: string; source_url: string; passage: string; fetched_at: string }>;
+      contacts: Array<{ field: string; value: string; full_name?: string; job_title?: string; business_email?: string; work_phone?: string; source_url: string; excerpt: string; observed_at: string }>;
       sources: string[];
       paidApiCalls: number;
       reason?: string;
-    }>('/api/companies/website-preview', { method: 'POST', body: JSON.stringify({ url }) });
+    }>('/api/companies/website-preview', { method: 'POST', body: JSON.stringify({ url, refresh }) });
+  },
+  searchDecisionMakersByRole(role: string) {
+    return request<Array<{ id: string; fullName: string; jobTitle: string | null; businessEmail: string | null; emailStatus: string; sourceUrl: string | null; company: { id: string; name: string; domain: string | null; website: string | null; country: string } }>>(`/api/companies/decision-makers/search?role=${encodeURIComponent(role)}`);
   },
   refreshCompany(id: string) {
     return request<CompanyRecord>(`/api/companies/${id}/refresh`, { method: 'POST' });
@@ -542,6 +548,20 @@ export const api = {
           leadCount: number;
         }>;
         sourcesUsed?: Array<{ sourceCode: string; count: number }>;
+        leads?: Array<{
+          id: string;
+          status: string;
+          leadScore: number;
+          leadCategory: string | null;
+          company: {
+            id: string;
+            name: string;
+            domain: string | null;
+            website: string | null;
+            city: string | null;
+            industry: string | null;
+          } | null;
+        }>;
         runSummary?: {
           outcome: 'COMPLETE' | 'PARTIAL' | 'NO_VERIFIED_RESULTS' | 'FAILED';
           requested: number;

@@ -10,10 +10,10 @@ OBSERVED_AT = "2026-12-14T10:00:00+00:00"
 def test_manager_contact_channels_are_kept_only_from_same_dom_block():
     html = (
         '<section><h2>Ayesha Khan</h2><p>Operations Manager</p>'
-        '<a href="mailto:ayesha@buyer.example">ayesha@buyer.example</a>'
+        '<a href="mailto:ayesha.khan@buyer.example">ayesha.khan@buyer.example</a>'
         '<a href="tel:021-35053076">021-35053076</a></section>'
     )
-    text = "Ayesha Khan Operations Manager ayesha@buyer.example 021-35053076"
+    text = "Ayesha Khan Operations Manager ayesha.khan@buyer.example 021-35053076"
     observations = extract_contact_evidence(
         url="https://buyer.example/team",
         raw_html=html,
@@ -24,7 +24,7 @@ def test_manager_contact_channels_are_kept_only_from_same_dom_block():
     assert len(people) == 1
     assert people[0]["full_name"] == "Ayesha Khan"
     assert people[0]["job_title"] == "Operations Manager"
-    assert people[0]["business_email"] == "ayesha@buyer.example"
+    assert people[0]["business_email"] == "ayesha.khan@buyer.example"
     assert people[0]["work_phone"] == "021-35053076"
 
 

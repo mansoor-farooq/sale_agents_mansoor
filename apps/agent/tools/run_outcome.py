@@ -13,6 +13,15 @@ class RunOutcome(str, Enum):
     FAILED = "FAILED"
 
 
+def provider_problems(providers: dict[str, Any]) -> dict[str, str]:
+    problems = {}
+    for name, entry in providers.items():
+        failure = entry.get("lastReportableFailure") or entry.get("lastFailure")
+        if entry["failed"] and failure and failure != "BLOCKED":
+            problems[name] = failure
+    return problems
+
+
 def lost_capabilities(providers: dict[str, Any]) -> set[str]:
     """Capabilities ("search", "contacts", ...) for which no provider answered at all."""
     capabilities = {entry["capability"] for entry in providers.values()}
@@ -30,7 +39,7 @@ def decide_run_outcome(
 
     providers: {name: {"capability", "answered", "failed", "lastFailure"}}
     """
-    failed_calls = any(entry["failed"] for entry in providers.values())
+    problems = provider_problems(providers)
 
     if save_failures and not saved_leads:
         return RunOutcome.FAILED
@@ -38,14 +47,13 @@ def decide_run_outcome(
     # A configured search provider that was called and failed with nothing saved.
     search_failed_configured = any(
         entry["capability"] == "search"
-        and entry["failed"]
-        and entry.get("lastFailure") != "NOT_CONFIGURED"
-        for entry in providers.values()
+        and problems.get(name) not in (None, "NOT_CONFIGURED")
+        for name, entry in providers.items()
     )
     if search_failed_configured and "search" in lost_capabilities(providers) and not saved_leads:
         return RunOutcome.FAILED
 
-    if failed_calls or save_failures:
+    if problems or save_failures:
         return RunOutcome.PARTIAL
 
     return RunOutcome.COMPLETE if saved_leads else RunOutcome.NO_VERIFIED_RESULTS

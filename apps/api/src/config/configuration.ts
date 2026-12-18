@@ -26,7 +26,7 @@ export default (): AppConfig => {
   const nodeEnv = process.env.NODE_ENV || 'development';
   return {
     nodeEnv,
-    port: parseInt(process.env.PORT || '3001', 10),
+    port: parseInt(process.env.API_PORT || process.env.PORT || '5001', 10),
     webUrl: process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:3000',
     databaseUrl: process.env.DATABASE_URL || '',
     redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',

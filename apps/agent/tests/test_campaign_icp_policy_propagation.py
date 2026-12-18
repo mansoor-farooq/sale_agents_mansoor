@@ -134,3 +134,48 @@ def test_confirmed_campaign_always_runs_first_party_website_stage():
         **gated,
     }))
     assert waterfall.contact_codes == {"LAYER_L_WIKIDATA", "LAYER_G_WEBSITE"}
+
+
+def test_contact_research_records_per_company_outcome_for_eligible_and_ineligible_companies():
+    class Cache:
+        def should_refresh_company(self, _company):
+            return True
+
+    class Waterfall:
+        async def enrich_company(self, company, **kwargs):
+            assert kwargs["contact_only"] is True
+            company.raw_data["website_contacts"] = [{"field": "email", "value": "public@example.test"}]
+            return company, []
+
+    eligible = {
+        "id": "buyer-3", "name": "Buyer Example", "domain": "buyer.example.test",
+        "website": "https://buyer.example.test", "source_url": "https://buyer.example.test",
+        "source_urls": [], "primary_source": "LAYER_L_WIKIDATA", "raw_data": {},
+        "_company_key": "buyer.example.test",
+    }
+    ineligible = {**eligible, "id": "buyer-4", "_company_key": "other.example.test"}
+    result = asyncio.run(CompanyContactResearchAgent(waterfall=Waterfall(), cache=Cache())._aexecute({
+        "org_id": "org-1", "contact_eligible_company_keys": ["buyer.example.test"],
+        "enriched_companies": [eligible, ineligible],
+    }))
+
+    outcomes = result["contact_research_results_by_company"]
+    assert outcomes["buyer.example.test"]["status"] == "PUBLIC_CONTACTS_FOUND"
+    assert outcomes["other.example.test"]["status"] == "NOT_ELIGIBLE"
+
+
+def test_contact_research_records_missing_website_without_calling_crawler():
+    class Cache:
+        def should_refresh_company(self, _company):
+            return True
+
+    class Waterfall:
+        async def enrich_company(self, *_args, **_kwargs):
+            raise AssertionError("company without website must not be crawled")
+
+    company = {"id": "buyer-5", "name": "No Site", "domain": None, "website": None,
+               "source_urls": [], "raw_data": {}, "_company_key": "no-site"}
+    result = asyncio.run(CompanyContactResearchAgent(waterfall=Waterfall(), cache=Cache())._aexecute({
+        "org_id": "org-1", "contact_eligible_company_keys": ["no-site"], "enriched_companies": [company],
+    }))
+    assert result["contact_research_results_by_company"]["no-site"]["status"] == "NO_WEBSITE"

@@ -14,6 +14,7 @@ from tools.eligibility import IcpPolicy
 from tools.claims import SourceDocument, validate_evidence
 from tools.evidence_shadow import attach_gemini_validation, build_shadow_decision
 from tools.llm import LLMClient
+from tools import provider_policy
 
 DIMENSION_KEYS = (
     "serviceRelevance",
@@ -284,20 +285,24 @@ class LeadScoringAgent(BaseAgent):
             transient_sources = transient_sources_by_company.get(key) or []
             transient_sources = [source for source in transient_sources if isinstance(source, SourceDocument)]
             validator_sources = transient_sources or _rehydrate_validator_sources(comp)
-            try:
-                gemini_validation = await validate_evidence(
-                    raw_claims,
-                    validator_sources,
-                    org_id=str(org_id),
-                    company_id=str(comp.get("id") or comp.get("_company_key") or
-                                    (comp.get("domain") or comp.get("normalized_name") or comp.get("name") or "").lower()),
-                    company_domain=str(comp.get("domain") or comp.get("website") or ""),
-                    llm=LLMClient(provider="gemini"),
-                )
-            except Exception:
-                # Validator infrastructure is audit-only; a failure must not
-                # block or revise the already-computed legacy lead decision.
-                gemini_validation = _pending_validator_error(raw_claims, "final_validator_stage_failed")
+            if provider_policy.FREE_ONLY_LOCKDOWN:
+                gemini_validation = _pending_validator_error(raw_claims, "disabled_by_free_only_policy")
+                gemini_validation["status"] = "SKIPPED"
+            else:
+                try:
+                    gemini_validation = await validate_evidence(
+                        raw_claims,
+                        validator_sources,
+                        org_id=str(org_id),
+                        company_id=str(comp.get("id") or comp.get("_company_key") or
+                                        (comp.get("domain") or comp.get("normalized_name") or comp.get("name") or "").lower()),
+                        company_domain=str(comp.get("domain") or comp.get("website") or ""),
+                        llm=LLMClient(provider="gemini"),
+                    )
+                except Exception:
+                    # Validator infrastructure is audit-only; a failure must not
+                    # block or revise the already-computed legacy lead decision.
+                    gemini_validation = _pending_validator_error(raw_claims, "final_validator_stage_failed")
             evidence_shadow = attach_gemini_validation(evidence_shadow, gemini_validation, raw_claims)
 
             lead = ScoredLead(

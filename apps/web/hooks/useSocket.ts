@@ -5,9 +5,9 @@ import { io, type Socket } from 'socket.io-client';
 
 function getWsUrl(): string {
   if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:3001`;
+    return process.env.NEXT_PUBLIC_WS_URL || `${window.location.protocol}//${window.location.hostname}:5001`;
   }
-  return process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3001';
+  return process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:5001';
 }
 
 export function useAgentSocket(campaignId?: string | null) {

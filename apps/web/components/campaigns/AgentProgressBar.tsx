@@ -17,14 +17,13 @@ export function getCampaignProgressPercent({
   discovered,
   researched = 0,
   qualified,
-  failed,
   total,
   status = 'RUNNING',
 }: CampaignProgressInput): number {
   if (status === 'COMPLETED') return 100;
 
-  const target = Math.max(1, total || discovered || researched || qualified || failed || 1);
-  const completed = Math.max(0, discovered, researched, qualified, failed);
+  const target = Math.max(1, total || discovered || researched || qualified || 1);
+  const completed = Math.max(0, discovered, researched, qualified);
   return Math.min(100, Math.round((completed / target) * 100));
 }
 
@@ -46,7 +45,7 @@ export function AgentProgressBar({
     <div className="space-y-1.5">
       <div className="flex justify-between text-xs text-muted-foreground">
         <span>
-          {stageLabel} · Discovered: {discovered} · Researched: {researched} · Qualified: {qualified} · Failed: {failed}
+          {stageLabel} · Discovered: {discovered} · Researched: {researched} · Qualified: {qualified} · Error entries: {failed}
         </span>
         <span>{pct}%</span>
       </div>

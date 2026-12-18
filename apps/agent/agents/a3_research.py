@@ -216,14 +216,6 @@ class CompanyContactResearchAgent(BaseAgent):
     async def _aexecute(self, state: dict[str, Any]) -> dict[str, Any]:
         policy = confirmed_icp_policy(state)
         stage_results = dict(state.get("stage_results") or {})
-        if policy is None:
-            stage_results[self.name] = {
-                "stage": self.stage.value,
-                "status": "SKIPPED_LEGACY_COMPATIBILITY",
-                "contacts_researched": 0,
-            }
-            return {"current_stage": self.stage.value, "stage_results": stage_results}
-
         permitted = set(state.get("contact_eligible_company_keys") or [])
         companies = list(state.get("enriched_companies") or [])
         source_configs = state.get("source_configs") or []
@@ -235,6 +227,7 @@ class CompanyContactResearchAgent(BaseAgent):
             source_configs.append({"code": "LAYER_G_WEBSITE", "isActive": True})
         org_id = str(state.get("org_id") or "")
         updated_by_key: dict[str, dict[str, Any]] = {}
+        contact_results_by_company: dict[str, dict[str, Any]] = {}
         transient_sources_by_company = {
             key: list(value)
             for key, value in (state.get("transient_source_documents_by_company") or {}).items()
@@ -246,6 +239,14 @@ class CompanyContactResearchAgent(BaseAgent):
         for comp in companies:
             key = comp.get("_company_key") or (comp.get("domain") or comp.get("name", "")).lower()
             if key not in permitted:
+                contact_results_by_company[key] = {"status": "NOT_ELIGIBLE", "reason": "not_eligible"}
+                continue
+            if not (comp.get("website") or comp.get("domain")):
+                contact_results_by_company[key] = {"status": "NO_WEBSITE", "reason": "website_missing"}
+                enriched_dict = dict(comp)
+                enriched_dict["raw_data"] = {**(comp.get("raw_data") or {}), "contact_research": contact_results_by_company[key]}
+                enriched_dict["_company_key"] = key
+                updated_by_key[key] = enriched_dict
                 continue
             enriched_obj = EnrichedCompany(**{field: value for field, value in comp.items() if not field.startswith("_")})
             enriched_obj.raw_data["org_id"] = org_id
@@ -271,8 +272,19 @@ class CompanyContactResearchAgent(BaseAgent):
             enriched_dict = enriched_obj.model_dump(mode="json")
             enriched_dict["_company_key"] = key
             enriched_dict["_research_complete"] = not enriched_obj.raw_data.get("failed_layers")
+            crawl_failed = "LAYER_G_WEBSITE" in (enriched_obj.raw_data.get("failed_layers") or [])
+            has_public_contact = bool(
+                enriched_obj.raw_data.get("website_contacts")
+                or enriched_obj.raw_data.get("website_emails")
+                or enriched_obj.raw_data.get("website_team_snippets")
+            )
+            contact_results_by_company[key] = {
+                "status": "CRAWL_BLOCKED" if crawl_failed else ("PUBLIC_CONTACTS_FOUND" if has_public_contact else "NO_PUBLIC_CONTACT"),
+                "reason": "crawl_blocked" if crawl_failed else ("public_contact_found" if has_public_contact else "nothing_public_found"),
+            }
+            enriched_dict.setdefault("raw_data", {})["contact_research"] = contact_results_by_company[key]
             updated_by_key[key] = enriched_dict
-            extracted += int(bool(enriched_obj.raw_data.get("website_emails") or enriched_obj.raw_data.get("website_team_snippets")))
+            extracted += int(has_public_contact)
             failed += int("LAYER_G_WEBSITE" in (enriched_obj.raw_data.get("failed_layers") or []))
             records: list[dict[str, Any]] = []
             for signal in signals:
@@ -317,6 +329,7 @@ class CompanyContactResearchAgent(BaseAgent):
             "transient_source_documents_by_company": transient_sources_by_company,
             "evidences_by_company": evidence_by_company,
             "evidences": flat_evidence,
+            "contact_research_results_by_company": contact_results_by_company,
             "stage_results": stage_results,
             "errors": list(state.get("errors") or []),
         }

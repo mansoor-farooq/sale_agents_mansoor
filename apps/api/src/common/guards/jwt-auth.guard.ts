@@ -18,28 +18,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       return true;
     }
 
-    // Bypass login/auth: attach default admin user when no valid JWT is present
-    try {
-      const result = await super.canActivate(context);
-      if (result) return true;
-    } catch {
-      // Fall through to attach default user
-    }
-
-    const request = context.switchToHttp().getRequest();
-    if (!request.user) {
-      request.user = {
-        id: '00000000-0000-0000-0000-000000000001',
-        email: 'admin@local.dev',
-        name: 'Local Admin',
-        role: 'PLATFORM_ADMIN',
-        organizationId: null,
-        isActive: true,
-        mustChangePassword: false,
-        enabledModules: ['LEAD_GENERATION', 'COMPANY_ENRICHMENT', 'CAMPAIGNS', 'ANALYTICS'],
-      };
-    }
-    return true;
+    return (await super.canActivate(context)) as boolean;
   }
 
   handleRequest<TUser = unknown>(err: unknown, user: TUser): TUser {
