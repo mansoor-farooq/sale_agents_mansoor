@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     EXTRACT_L3_CRAWL_V2: bool = False
     EXTRACT_L1_FINGERPRINT: bool = False
     EXTRACT_L2_STRUCTURED: bool = False
+    # Free SMTP RCPT probe (no mail is sent). Off by default: needs outbound
+    # port 25 and probing from a dev PC/ISP IP can hurt its reputation.
+    EMAIL_SMTP_PROBE_ENABLED: bool = False
+    EMAIL_SMTP_PROBE_HELO: str = "localhost"
+    EMAIL_SMTP_PROBE_FROM: str = ""
     EXTRACT_L4_RENDER: bool = False
     EXTRACT_L6_PEOPLE: bool = False
 
