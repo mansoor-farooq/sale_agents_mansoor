@@ -437,6 +437,19 @@ def is_refusal_or_captcha(status_code: int, html: str = "") -> bool:
     return any(m in low for m in ("g-recaptcha", "hcaptcha", "cf-turnstile", "verify you are human"))
 
 
+_L4_MAX_PAGES_PER_DOMAIN = 2
+_L4_RENDERS: dict[str, int] = {}
+
+
+def _l4_budget_left(url: str) -> bool:
+    return _L4_RENDERS.get(urlparse(url).netloc.lower(), 0) < _L4_MAX_PAGES_PER_DOMAIN
+
+
+def _l4_budget_use(url: str) -> None:
+    host = urlparse(url).netloc.lower()
+    _L4_RENDERS[host] = _L4_RENDERS.get(host, 0) + 1
+
+
 def should_js_render(page: ScrapedPage) -> bool:
     """L4: Trigger JS render only when EXTRACT_L4_RENDER is ON and page is JS shell / empty / zero-contact."""
     if not is_feature_enabled("EXTRACT_L4_RENDER"):
@@ -755,7 +768,16 @@ async def scrape_url(
     else:
         page = await _fetch_http(url, max(5.0, effective_timeout_ms / 1000.0), respect_robots)
     needs_render = page.outcome == OK and len(page.text) < MIN_USABLE_TEXT
-    if needs_render and use_playwright and not excluded_paths and settings.SCRAPER_BROWSER_FALLBACK:
+    l4_render = (
+        page.outcome == OK
+        and should_js_render(page)
+        and _l4_budget_left(page.final_url or url)
+    )
+    if (
+        (needs_render and settings.SCRAPER_BROWSER_FALLBACK) or l4_render
+    ) and use_playwright and not excluded_paths:
+        if l4_render:
+            _l4_budget_use(page.final_url or url)
         rendered = await _fetch_rendered(
             page.final_url or url,
             effective_timeout_ms,

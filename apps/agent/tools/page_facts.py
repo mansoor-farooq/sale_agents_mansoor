@@ -728,13 +728,17 @@ def extract_contact_evidence(
         if person_data is not None:
             email = person_data.get("email")
             phone = person_data.get("telephone")
-            if isinstance(email, str) and is_allowed_company_email(email.removeprefix("mailto:")):
+            if (
+                isinstance(email, str)
+                and is_allowed_company_email(email.removeprefix("mailto:"))
+                and not (is_feature_enabled("EXTRACT_L6_PEOPLE") and is_generic_mailbox(email.removeprefix("mailto:")))
+            ):
                 person["business_email"] = email.removeprefix("mailto:").strip()
             if isinstance(phone, str) and phone.strip():
                 person["work_phone"] = phone.removeprefix("tel:").strip()
             return
         emails = list(dict.fromkeys(email for email in EMAIL_REGEX.findall(block_excerpt) if is_allowed_company_email(email)))
-        if len(emails) == 1 and emails[0].split("@", 1)[0].casefold() not in {"info", "sales", "contact", "hr", "admin", "support", "careers", "hello", "office"} and email_belongs_to(full_name, emails[0]):
+        if len(emails) == 1 and not is_generic_mailbox(emails[0]) and email_belongs_to(full_name, emails[0]):
             person["business_email"] = emails[0]
         phones = list(dict.fromkeys(match.group(0).strip() for match in PHONE_REGEX.finditer(block_excerpt)))
         if len(phones) == 1:
