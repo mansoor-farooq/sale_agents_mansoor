@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from config import is_feature_enabled
 from models.company import EnrichedCompany, RawCompany
 from models.evidence import BusinessSignal
 from sources.base import BaseSource
@@ -60,7 +61,7 @@ class WebsiteAnalyzerSource(BaseSource):
     name = "Direct Company Website & Tech Stack Crawler"
     layer = 7
     reliability = 0.90
-    CACHE_VERSION = "v8"
+    CACHE_VERSION = "v9"
 
     KEY_SUBPATHS = (
         "/about", "/about-us", "/contact", "/contact-us", "/team", "/leadership",
@@ -124,14 +125,30 @@ class WebsiteAnalyzerSource(BaseSource):
         async def fetch_fit(url, **kwargs):
             return await scrape_url(url, **kwargs, excluded_paths=self.CONTACT_PATHS)
 
+        l3_enabled = is_feature_enabled("EXTRACT_L3_CRAWL_V2")
+        l3_markers = (
+            "contact", "contact-us", "get-in-touch", "reach-us", "about", "about-us",
+            "company", "our-story", "profile", "team", "our-team", "leadership",
+            "management", "directors", "board", "people", "staff", "locations",
+            "branches", "offices", "distributors", "dealers", "where-to-buy",
+            "careers", ".aspx",
+        )
         crawl = await crawl_site(
             website,
             fetch=scrape_url if contact_extraction else fetch_fit,
-            guess_paths=() if contact_extraction else self.COMPANY_FIT_SUBPATHS,
+            guess_paths=(
+                (self.OFFICIAL_CONTACT_PATHS if l3_enabled else ())
+                if contact_extraction
+                else self.COMPANY_FIT_SUBPATHS
+            ),
             excluded_paths=() if contact_extraction else self.CONTACT_PATHS,
             before_fetch=lambda: self.rate_limiter.acquire("website", 25),
             official_paths=self.OFFICIAL_CONTACT_PATHS if contact_extraction else (),
-            official_path_markers=("contact", "about", "team") if contact_extraction else (),
+            official_path_markers=(
+                (l3_markers if l3_enabled else ("contact", "about", "team"))
+                if contact_extraction
+                else ()
+            ),
             strict_start_host=contact_extraction,
         )
         company.raw_data["website_crawl"] = crawl.summary()
@@ -243,14 +260,54 @@ class WebsiteAnalyzerSource(BaseSource):
                 {"system": system, "source_url": url} for system, url in system_mentions.items()
             ]
 
+        l5_enabled = is_feature_enabled("EXTRACT_L5_PATTERNS")
         if contact_extraction and all_emails and not company.main_email:
             company.main_email = all_emails[0]
         if contact_extraction and all_phones and not company.main_phone:
-            company.main_phone = normalize_phone(all_phones[0]) or all_phones[0]
+            if l5_enabled:
+                def _phone_rank(claim: dict[str, Any]) -> tuple[int, int]:
+                    method = str(claim.get("method") or "")
+                    url_l = str(claim.get("source_url") or "").lower()
+                    if method == "tel_link":
+                        m_rank = 0
+                    elif method == "json_ld":
+                        m_rank = 1
+                    else:
+                        m_rank = 2
+                    u_rank = 0 if any(k in url_l for k in ("contact", "reach", "get-in-touch")) else 1
+                    return (m_rank, u_rank)
+
+                phone_claims = [c for c in claims if c.get("field") == "phone" and c.get("value")]
+                if phone_claims:
+                    best_phone = min(phone_claims, key=_phone_rank)["value"]
+                    company.main_phone = normalize_phone(best_phone) or best_phone
+                else:
+                    company.main_phone = normalize_phone(all_phones[0]) or all_phones[0]
+            else:
+                company.main_phone = normalize_phone(all_phones[0]) or all_phones[0]
         if all_addresses and not company.full_address:
             company.full_address = all_addresses[0]
-        if contact_extraction and all_wa:
-            company.has_whatsapp_business = True
+        if contact_extraction:
+            if l5_enabled:
+                wa_claims = [c for c in claims if c.get("field") == "whatsapp" and c.get("value")]
+                if wa_claims and not company.whatsapp_number:
+                    company.whatsapp_number = normalize_phone(wa_claims[0]["value"]) or wa_claims[0]["value"]
+                company.has_whatsapp_business = bool(company.whatsapp_number)
+            elif all_wa:
+                company.has_whatsapp_business = True
+
+        if l5_enabled and claims:
+            for field_name in ("phone", "email", "whatsapp"):
+                field_claims = [c for c in claims if c.get("field") == field_name and c.get("value")]
+                distinct_vals = {
+                    (normalize_phone(c["value"]) or c["value"].strip().lower())
+                    if field_name in {"phone", "whatsapp"}
+                    else c["value"].strip().lower()
+                    for c in field_claims
+                }
+                if len(distinct_vals) > 1:
+                    for c in field_claims:
+                        c["conflict"] = True
 
         if contact_extraction and team_snippets:
             company.raw_data["website_team_snippets"] = team_snippets
@@ -261,6 +318,28 @@ class WebsiteAnalyzerSource(BaseSource):
             company.raw_data["website_text_sample"] = home.text[:2000]
         company.raw_data["website_claims"] = claims
         company.raw_data["website_missing_fields"] = missing_fields(claims)
+        pages_read_urls = [p.final_url or p.url for p in pages if getattr(p, "outcome", "OK") == "OK"]
+        not_read_items = list(getattr(crawl, "not_read", []) or [])
+        has_read = len(pages_read_urls) > 0
+
+        def _field_status(has_val: bool, enabled: bool = True) -> str:
+            if has_val:
+                return "OK"
+            if not enabled or not has_read:
+                return "NOT_CRAWLED"
+            return "NOT_FOUND"
+
+        company.raw_data["extraction_report"] = {
+            "pages_read": pages_read_urls,
+            "pages_not_read": not_read_items,
+            "fields": {
+                "email": {"status": _field_status(bool(all_emails), contact_extraction)},
+                "phone": {"status": _field_status(bool(all_phones), contact_extraction)},
+                "whatsapp": {"status": _field_status(bool(company.whatsapp_number or all_wa), contact_extraction)},
+                "address": {"status": _field_status(bool(all_addresses), True)},
+                "team": {"status": _field_status(bool(team_snippets), contact_extraction)},
+            },
+        }
         combined_text = " ".join((p.text or "").lower() for p in pages)
         gap_matrix = {
             "has_website": True,
@@ -278,14 +357,15 @@ class WebsiteAnalyzerSource(BaseSource):
             "source_url": home.final_url or website,
         }
         missing_systems = []
-        if not gap_matrix["has_ecommerce_checkout"]:
-            missing_systems.append("ECOMMERCE")
-        if not gap_matrix["has_booking_portal"]:
-            missing_systems.append("ORDER_BOOKING")
-        if not gap_matrix["has_erp_or_fbr_mention"]:
-            missing_systems.append("ERP_INTEGRATION")
-        if not gap_matrix["has_mobile_app"]:
-            missing_systems.append("MOBILE_APP")
+        if not getattr(crawl, "not_read", None):
+            if not gap_matrix["has_ecommerce_checkout"]:
+                missing_systems.append("ECOMMERCE")
+            if not gap_matrix["has_booking_portal"]:
+                missing_systems.append("ORDER_BOOKING")
+            if not gap_matrix["has_erp_or_fbr_mention"]:
+                missing_systems.append("ERP_INTEGRATION")
+            if not gap_matrix["has_mobile_app"]:
+                missing_systems.append("MOBILE_APP")
         gap_matrix["missing_systems"] = missing_systems
         company.raw_data["system_gap_matrix"] = gap_matrix
         evidence = build_page_evidence(

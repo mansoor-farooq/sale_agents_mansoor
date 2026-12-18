@@ -32,6 +32,7 @@ loadRootEnv();
 const apiPort = Number(process.env.API_PORT ?? process.env.PORT ?? 5001);
 const webPort = Number(process.env.WEB_PORT ?? 5000);
 const agentPort = Number(process.env.AGENT_PORT ?? 5002);
+process.env.AGENT_SERVICE_URL = `http://127.0.0.1:${agentPort}`;
 const pnpmProcess = (args) => process.platform === 'win32'
   ? { command: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `pnpm ${args.join(' ')}`] }
   : { command: 'pnpm', args };

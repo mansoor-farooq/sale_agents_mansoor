@@ -220,9 +220,13 @@ async def _run_lead_enrichment_scoped(task_id: str, context: dict[str, Any], org
             claim.get("source_url") for claim in website_claims
             if claim.get("field") == "email" and claim.get("value") == company.main_email and claim.get("source_url")
         ), None)
+        from tools.identity_matcher import normalize_phone as _norm_phone
+        norm_main_phone = _norm_phone(company.main_phone) or company.main_phone
         phone_source_url = next((
             claim.get("source_url") for claim in website_claims
-            if claim.get("field") == "phone" and claim.get("value") == company.main_phone and claim.get("source_url")
+            if claim.get("field") == "phone"
+            and ((_norm_phone(claim.get("value")) or claim.get("value")) == norm_main_phone)
+            and claim.get("source_url")
         ), None)
         company.source_urls = list(dict.fromkeys([*company.source_urls, *website_sources]))
         state = {
@@ -238,7 +242,11 @@ async def _run_lead_enrichment_scoped(task_id: str, context: dict[str, Any], org
         })
         dms = verified_result.get("decision_makers") or []
         # Free-only accepts public website observations only, never cached/provider contacts.
-        dms = [dm for dm in dms if dm.get("source_type") == "LAYER_G_WEBSITE" and dm.get("source_url")]
+        dms = [
+            dm for dm in dms
+            if dm.get("source_type") in {"LAYER_G_WEBSITE", "LAYER_G_WEBSITE_MANAGER_FALLBACK"}
+            and dm.get("source_url")
+        ]
         DatabaseClient().persist_lead_enrichment(
             org_id,
             str(context["leadId"]),
@@ -246,7 +254,13 @@ async def _run_lead_enrichment_scoped(task_id: str, context: dict[str, Any], org
             {
                 "main_email": company.main_email if company.raw_data.get("website_emails") else None,
                 "main_phone": company.main_phone if company.raw_data.get("website_claims") else None,
+                "whatsapp_number": company.whatsapp_number,
+                "has_whatsapp_business": bool(company.has_whatsapp_business),
+                "full_address": company.full_address,
+                "website": company.website,
+                "domain": company.domain,
                 "source_urls": company.source_urls,
+                "claims": website_claims,
             },
             dms,
         )

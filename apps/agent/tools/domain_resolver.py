@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
+from config import is_feature_enabled
 
 from tools.cache_manager import CacheManager
 from tools.crawl_policy import CrawlPolicy, check_url
@@ -42,7 +43,7 @@ _NON_COMPANY_DOMAINS = NON_COMPANY_DOMAINS | frozenset(
 )
 _DEFAULT_CACHE = CacheManager()
 _DEFAULT_RATE_LIMITER = RateLimiter()
-_TRANSIENT_FETCH_OUTCOMES = frozenset({"NETWORK_ERROR", "HTTP_ERROR", "RATE_LIMITED"})
+_TRANSIENT_FETCH_OUTCOMES = frozenset({"NETWORK_ERROR", "HTTP_ERROR", "RATE_LIMITED", "TIMEOUT"})
 
 FREE_EMAIL_DOMAINS = frozenset(
     {
@@ -70,16 +71,22 @@ FREE_EMAIL_DOMAINS = frozenset(
 
 def extract_email_domain_candidate(company: dict[str, Any]) -> str | None:
     """Return a candidate URL from the lead's observed public email, excluding free-mail providers."""
+    l0_enabled = is_feature_enabled("EXTRACT_L0_DOMAIN_FIX")
     raw_emails: list[str] = []
     if company.get("email"):
         raw_emails.append(str(company["email"]))
+    if l0_enabled:
+        for key in ("main_email", "mainEmail"):
+            if company.get(key):
+                raw_emails.append(str(company[key]))
     if isinstance(company.get("emails"), list):
         raw_emails.extend(str(e) for e in company["emails"] if e)
     for raw in raw_emails:
         email = raw.strip().casefold()
         if "@" not in email:
             continue
-        domain = email.split("@", 1)[1].strip().lstrip("www.")
+        host_part = email.split("@", 1)[1].strip()
+        domain = host_part.removeprefix("www.") if l0_enabled else host_part.lstrip("www.")
         if not domain or "." not in domain:
             continue
         if _matches_host(domain, FREE_EMAIL_DOMAINS) or _matches_host(domain, _NON_COMPANY_DOMAINS):
@@ -148,12 +155,13 @@ def _candidate_result(
     score: int,
     signals: list[dict[str, Any]],
     reasons: list[str],
+    official_domain: str | None = None,
 ) -> dict[str, Any]:
     return {
         "status": status,
         "candidate_url": candidate_url,
         "candidate_domain": candidate_domain,
-        "official_domain": None,
+        "official_domain": official_domain,
         "score": score,
         "signals": signals,
         "reasons": reasons,
@@ -164,18 +172,31 @@ def _candidate_result(
 
 def score_domain_candidate(company: dict[str, Any], candidate_url: str, page: ScrapedPage) -> dict[str, Any]:
     """Score one source-provided website using only evidence present on that page."""
+    l0_enabled = is_feature_enabled("EXTRACT_L0_DOMAIN_FIX")
     candidate_domain = extract_domain(candidate_url)
     if not candidate_domain:
         return _candidate_result(
             status="REJECTED", candidate_url=candidate_url, candidate_domain=None,
             score=0, signals=[], reasons=["invalid_candidate_url"],
         )
-    if str(company.get("primary_source") or "") not in SOURCE_PROVIDED_WEBSITE_SOURCES:
+    email_cand_url = extract_email_domain_candidate(company) if l0_enabled else None
+    email_cand_domain = extract_domain(email_cand_url) if email_cand_url else None
+    has_email_candidate = bool(email_cand_domain and email_cand_domain == candidate_domain)
+    if str(company.get("primary_source") or "") not in SOURCE_PROVIDED_WEBSITE_SOURCES and not has_email_candidate:
         return _candidate_result(
             status="UNKNOWN", candidate_url=candidate_url, candidate_domain=candidate_domain,
             score=0,
             signals=[{"code": "source_provided_website", "matched": False, "points": 0, "evidence": None}],
             reasons=["source_not_allowed_for_domain_candidate"],
+        )
+    if l0_enabled and page.outcome in _TRANSIENT_FETCH_OUTCOMES:
+        return _candidate_result(
+            status="UNVERIFIED_FETCH_FAILED",
+            candidate_url=candidate_url,
+            candidate_domain=candidate_domain,
+            score=0,
+            signals=[],
+            reasons=[f"transient_fetch_failed:{page.outcome}"],
         )
     if (
         _matches_host(candidate_domain, _NON_COMPANY_DOMAINS)
@@ -279,10 +300,28 @@ def score_domain_candidate(company: dict[str, Any], candidate_url: str, page: Sc
             or (name_matched and domain_matches_brand)
         )
     )
+    l0_enabled = is_feature_enabled("EXTRACT_L0_DOMAIN_FIX")
+    if l0_enabled and page.outcome in _TRANSIENT_FETCH_OUTCOMES:
+        return _candidate_result(
+            status="UNVERIFIED_FETCH_FAILED",
+            candidate_url=candidate_url,
+            candidate_domain=candidate_domain,
+            score=0,
+            signals=signals,
+            reasons=[f"transient_fetch_failed:{page.outcome}"],
+        )
+
     if wikidata_identity_corroborated and not corroboration:
         corroboration = True
         score = max(score, 65)
         signals.append({"code": "wikidata_p856_first_party_identity", "matched": True, "points": 25, "evidence": final_url})
+    if l0_enabled and not corroboration and name_matched:
+        email_cand_url = extract_email_domain_candidate(company)
+        email_cand_domain = extract_domain(email_cand_url) if email_cand_url else None
+        if email_cand_domain and email_cand_domain == candidate_domain:
+            corroboration = True
+            score = max(score, 65)
+            signals.append({"code": "observed_email_domain_match", "matched": True, "points": 25, "evidence": email_cand_domain})
     confirmed = score >= 65 and name_matched and corroboration and stable
     if not name_matched:
         reasons.append("company_name_not_attributed_on_candidate_page")
@@ -290,10 +329,12 @@ def score_domain_candidate(company: dict[str, Any], candidate_url: str, page: Sc
         reasons.append("independent_registry_address_or_phone_cross_reference_missing")
     if score < 65:
         reasons.append("score_below_confirmation_threshold")
+    ok_status = "VERIFIED" if l0_enabled else "PASS"
     return _candidate_result(
-        status="PASS" if confirmed else "UNKNOWN",
+        status=ok_status if confirmed else "UNKNOWN",
         candidate_url=candidate_url,
         candidate_domain=candidate_domain,
+        official_domain=candidate_domain if (l0_enabled and confirmed) else None,
         score=score,
         signals=signals,
         reasons=list(dict.fromkeys(reasons)),
@@ -363,11 +404,13 @@ async def resolve_official_domain(
             return {"status": "UNKNOWN", "candidate_scores": [], "reasons": ["source_not_allowed_for_domain_candidate"], "review_required": True}
         return {"status": "UNKNOWN", "candidate_scores": [], "reasons": ["no_source_provided_website_slug_guessing_prohibited"], "review_required": True}
 
+    l0_enabled = is_feature_enabled("EXTRACT_L0_DOMAIN_FIX")
+    cache_ns = "official_domain_resolution_v2" if l0_enabled else "official_domain_resolution"
     cache = cache or _DEFAULT_CACHE
     rate_limiter = rate_limiter or _DEFAULT_RATE_LIMITER
     identity = str(company.get("ntn") or company.get("secp_id") or company.get("normalized_name") or normalize_name(str(company.get("name") or "")))
     cache_key = f"{org_id}:{source}:{identity}:{'|'.join(c.casefold() for c in candidates)}"
-    cached = cache.get("official_domain_resolution", cache_key)
+    cached = cache.get(cache_ns, cache_key)
     if cached is not None:
         return cached
 
@@ -403,5 +446,6 @@ async def resolve_official_domain(
             "reasons": best.get("reasons", []),
             "review_required": True,
         }
-    cache.set("official_domain_resolution", cache_key, result)
+    if result.get("status") != "UNVERIFIED_FETCH_FAILED":
+        cache.set(cache_ns, cache_key, result)
     return result

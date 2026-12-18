@@ -266,7 +266,7 @@ export default function ReviewQueuePage() {
                           {lead.company.name}
                         </Link>
                         <p className="text-muted-foreground">
-                          {[lead.company.industry, lead.company.city, lead.primaryService].filter(Boolean).join(' • ')}
+                          {[lead.company.industry, lead.company.city || lead.company.fullAddress, lead.primaryService, lead.campaign?.name ? `Campaign: ${lead.campaign.name}` : null].filter(Boolean).join(' • ')}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">

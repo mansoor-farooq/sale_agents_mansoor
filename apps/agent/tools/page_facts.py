@@ -13,11 +13,147 @@ from typing import Any
 from urllib.parse import unquote, urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
+from config import is_feature_enabled
 from tools.identity_matcher import normalize_phone
 
 EXPECTED_FIELDS = ("organization_name", "email", "phone", "address")
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 PHONE_REGEX = re.compile(r"(?:\+92|0092|0)[\s-]?[2345]\d{1,2}[\s-]?\d{7,8}")
+_L5_PHONE_CANDIDATE_RE = re.compile(
+    r"(?<!\d)(?:"
+    r"(?:\+92|0092|92)[\s.\-]?\(?\d{2,3}\)?[\s.\-]?(?:\d{3}[\s.\-]?\d{3}[\s.\-]?\d{3}|\d{3,4}[\s.\-]?\d{3,4})(?:\s*/\s*\d{1,2})?"
+    r"|03\d{2}[\s.\-]?\d{7}(?:\s*/\s*\d{1,2})?"
+    r"|\(?0[2-9]\d{1,2}\)?[\s.\-]?\d{3,4}[\s.\-]?\d{3,4}(?:\s*/\s*\d{1,2})?"
+    r"|(?:UAN[:\s\-]*)?(?:111[\s.\-]?\d{3}[\s.\-]?\d{3})"
+    r")(?!\d)",
+    re.I,
+)
+_CNIC_RE = re.compile(r"^\d{5}-\d{7}-\d$")
+_OBFUSCATED_EMAIL_RE = re.compile(
+    r"([a-zA-Z0-9._%+-]+)\s*(?:\[at\]|\(at\))\s*([a-zA-Z0-9.-]+)\s*(?:\[dot\]|\(dot\))\s*([a-zA-Z]{2,})",
+    re.I,
+)
+_WA_URL_PHONE_RE = re.compile(r"(?:wa\.me/|phone=)(\+?\d{10,15})", re.I)
+_WA_TEXT_PHONE_RE = re.compile(
+    r"(?:whatsapp|wa)\s*[:\-]?\s*((?:\+92|0092|92|0)?3\d{2}[\s.\-]?\d{7})",
+    re.I,
+)
+
+
+_GENERIC_MAILBOX_PREFIXES = frozenset({
+    "info", "sales", "contact", "hr", "admin", "support", "careers", "hello", "office",
+})
+
+
+def is_generic_mailbox(email: str) -> bool:
+    """Return True if email local-part is a generic company mailbox (never attach to a person)."""
+    local = (email or "").strip().lower().split("@", 1)[0]
+    return local in _GENERIC_MAILBOX_PREFIXES
+
+
+def detect_platform(html: str, headers: dict[str, str] | None = None) -> str:
+    """L1: Deterministically fingerprint web platform from headers, meta generator, and asset markers."""
+    low = (html or "").lower()
+    hdrs = {str(k).lower(): str(v).lower() for k, v in (headers or {}).items()}
+    if "cdn.shopify.com" in low or "shopify" in hdrs.get("x-shopify-stage", ""):
+        return "SHOPIFY"
+    if "woocommerce" in low or "/wp-content/plugins/woocommerce" in low:
+        return "WOOCOMMERCE"
+    if "/wp-content/" in low or "/wp-json" in low or 'name="generator" content="wordpress' in low:
+        return "WORDPRESS"
+    if "__next_data__" in low or "/_next/static/" in low:
+        return "NEXT_SPA"
+    if "__viewstate" in low or ".aspx" in low or "asp.net" in hdrs.get("x-powered-by", ""):
+        return "ASPNET_IIS"
+    if "wixstatic.com" in low or "wix.com" in hdrs.get("x-wix-request-id", ""):
+        return "WIX"
+    if "squarespace.com" in low or "static1.squarespace.com" in low:
+        return "SQUARESPACE"
+    if "/media/jui/" in low or 'name="generator" content="joomla' in low:
+        return "JOOMLA"
+    if "/sites/default/files/" in low or 'name="generator" content="drupal' in low:
+        return "DRUPAL"
+    if "<html" in low and "<body" in low:
+        return "PLAIN_HTML"
+    return "UNKNOWN"
+
+
+def decode_cfemail(hex_str: str) -> str | None:
+    """Decode Cloudflare data-cfemail hex string."""
+    cleaned = (hex_str or "").strip()
+    if len(cleaned) < 4 or len(cleaned) % 2 != 0:
+        return None
+    try:
+        key = int(cleaned[:2], 16)
+        chars = [chr(int(cleaned[i : i + 2], 16) ^ key) for i in range(2, len(cleaned), 2)]
+        email = "".join(chars).strip()
+        return email if EMAIL_REGEX.fullmatch(email) else None
+    except ValueError:
+        return None
+
+
+def extract_obfuscated_emails(text: str) -> list[tuple[str, str]]:
+    """Return list of (decoded_email, verbatim_excerpt) from [at]/(dot) patterns."""
+    results: list[tuple[str, str]] = []
+    for match in _OBFUSCATED_EMAIL_RE.finditer(text or ""):
+        decoded = f"{match.group(1)}@{match.group(2)}.{match.group(3)}".lower()
+        if EMAIL_REGEX.fullmatch(decoded):
+            results.append((decoded, match.group(0).strip()))
+    return results
+
+
+def extract_pk_phones(text: str) -> list[str]:
+    """Extract Pakistan phone numbers (mobile, landline, UAN, slash-suffixes) while rejecting CNIC/dates/IDs."""
+    found: list[str] = []
+    for match in _L5_PHONE_CANDIDATE_RE.finditer(text or ""):
+        raw = match.group(0).strip()
+        if _CNIC_RE.match(raw):
+            continue
+        if "/" in raw:
+            base, suffix = [part.strip() for part in raw.split("/", 1)]
+            found.append(base)
+            base_digits = re.sub(r"\D", "", base)
+            if suffix.isdigit() and len(suffix) <= 2 and len(base_digits) >= len(suffix):
+                found.append(base_digits[: -len(suffix)] + suffix)
+        else:
+            found.append(raw)
+    return list(dict.fromkeys(found))
+
+
+def extract_whatsapp_entries(soup: BeautifulSoup, text: str) -> list[tuple[str, str, str]]:
+    """Return list of (e164_number, verbatim_excerpt, method) from links, widgets, and text."""
+    entries: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
+
+    def _add_wa(raw_digits: str, excerpt: str, method: str) -> None:
+        norm = normalize_phone(raw_digits)
+        if not norm or norm in seen:
+            return
+        seen.add(norm)
+        entries.append((norm, excerpt[:240], method))
+
+    for anchor in soup.find_all("a", href=True):
+        href = str(anchor["href"]).strip()
+        lower = href.lower()
+        if any(m in lower for m in ("wa.me/", "api.whatsapp.com", "web.whatsapp.com", "whatsapp://")):
+            m = _WA_URL_PHONE_RE.search(href)
+            if m:
+                _add_wa(m.group(1), href, "whatsapp_link")
+
+    for el in soup.find_all(attrs={"data-whatsapp": True}):
+        val = str(el.get("data-whatsapp") or "").strip()
+        if val:
+            _add_wa(val, val, "whatsapp_widget")
+
+    for el in soup.find_all(attrs={"data-phone": True}):
+        val = str(el.get("data-phone") or "").strip()
+        if val and ("wa" in " ".join(el.get("class") or []).lower() or "whatsapp" in str(el).lower()):
+            _add_wa(val, val, "whatsapp_widget")
+
+    for m in _WA_TEXT_PHONE_RE.finditer(text or ""):
+        _add_wa(m.group(1), m.group(0).strip(), "whatsapp_text")
+
+    return entries
 _EXCLUDED_COMPANY_DOMAINS = frozenset({
     "panjiva.com", "importgenius.com", "rocketreach.co", "cbinsights.com",
     "investing.com", "latitude.to", "milkiyat.com", "list.com.pk",
@@ -134,7 +270,10 @@ def extract_claims(
     nodes: list[dict[str, Any]],
     text: str,
     fetched_at: str,
+    raw_soup: BeautifulSoup | None = None,
 ) -> list[dict[str, str]]:
+    l5_enabled = is_feature_enabled("EXTRACT_L5_PATTERNS")
+    jsonld_soup = (raw_soup or visible) if l5_enabled else visible
     claims: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
 
@@ -158,32 +297,32 @@ def extract_claims(
 
     for node in nodes:
         if _is_org(node):
-            add("organization_name", node.get("name"), _jsonld_passage(visible, "name", node.get("name")), "json_ld")
+            add("organization_name", node.get("name"), _jsonld_passage(jsonld_soup, "name", node.get("name")), "json_ld")
             email = str(node.get("email") or "").removeprefix("mailto:")
-            add("email", email, _jsonld_passage(visible, "email", node.get("email")), "json_ld")
-            add("phone", node.get("telephone"), _jsonld_passage(visible, "telephone", node.get("telephone")), "json_ld")
+            add("email", email, _jsonld_passage(jsonld_soup, "email", node.get("email")), "json_ld")
+            add("phone", node.get("telephone"), _jsonld_passage(jsonld_soup, "telephone", node.get("telephone")), "json_ld")
             address = node.get("address")
             if isinstance(address, dict):
                 locality = address.get("addressLocality")
-                add("city", locality, _jsonld_passage(visible, "addressLocality", locality), "json_ld")
+                add("city", locality, _jsonld_passage(jsonld_soup, "addressLocality", locality), "json_ld")
                 street = address.get("streetAddress")
-                add("address", street, _jsonld_passage(visible, "streetAddress", street), "json_ld")
+                add("address", street, _jsonld_passage(jsonld_soup, "streetAddress", street), "json_ld")
             elif isinstance(address, str):
-                add("address", address, _jsonld_passage(visible, "address", address), "json_ld")
+                add("address", address, _jsonld_passage(jsonld_soup, "address", address), "json_ld")
             for industry in node.get("industry", []) if isinstance(node.get("industry"), list) else [node.get("industry")]:
-                add("industry", industry, _jsonld_passage(visible, "industry", industry), "json_ld")
+                add("industry", industry, _jsonld_passage(jsonld_soup, "industry", industry), "json_ld")
             for business_type in node.get("businessType", []) if isinstance(node.get("businessType"), list) else [node.get("businessType")]:
-                add("business_type", business_type, _jsonld_passage(visible, "businessType", business_type), "json_ld")
+                add("business_type", business_type, _jsonld_passage(jsonld_soup, "businessType", business_type), "json_ld")
             employee_count = node.get("numberOfEmployees")
             if isinstance(employee_count, dict):
                 count_container = employee_count
                 employee_count = count_container.get("value")
-            employee_passage = _jsonld_passage(visible, "numberOfEmployees", employee_count)
+            employee_passage = _jsonld_passage(jsonld_soup, "numberOfEmployees", employee_count)
             add("employees", employee_count, employee_passage, "json_ld")
             kinds = node.get("@type") if isinstance(node.get("@type"), list) else [node.get("@type")]
             for kind in kinds:
                 if str(kind or "").casefold() in _OPERATING_SCHEMA_TYPES:
-                    add("entity_type", kind, _jsonld_passage(visible, "@type", kind), "json_ld")
+                    add("entity_type", kind, _jsonld_passage(jsonld_soup, "@type", kind), "json_ld")
 
     meta = visible.find("meta", attrs={"property": "og:site_name"})
     if meta:
@@ -259,11 +398,24 @@ def extract_claims(
         href = str(anchor["href"]).strip()
         label = anchor.get_text(" ", strip=True) or href
         if href.lower().startswith("mailto:"):
-            add("email", href[7:].split("?")[0], f"{label} ({href})", "mailto_link")
+            excerpt = href if l5_enabled else f"{label} ({href})"
+            add("email", href[7:].split("?")[0], excerpt, "mailto_link")
         elif href.lower().startswith("tel:"):
-            add("phone", href[4:], f"{label} ({href})", "tel_link")
-        elif "wa.me/" in href or "api.whatsapp.com" in href:
+            excerpt = href if l5_enabled else f"{label} ({href})"
+            add("phone", href[4:], excerpt, "tel_link")
+        elif not l5_enabled and ("wa.me/" in href or "api.whatsapp.com" in href):
             add("whatsapp", href, f"{label} ({href})", "link")
+
+    if l5_enabled:
+        for wa_num, wa_excerpt, wa_method in extract_whatsapp_entries(visible, text):
+            add("whatsapp", wa_num, wa_excerpt, wa_method)
+        for cf_el in visible.find_all(attrs={"data-cfemail": True}):
+            cf_hex = str(cf_el.get("data-cfemail") or "").strip()
+            decoded = decode_cfemail(cf_hex)
+            if decoded:
+                add("email", decoded, cf_hex, "cfemail")
+        for decoded_email, obf_excerpt in extract_obfuscated_emails(text):
+            add("email", decoded_email, obf_excerpt, "obfuscated_email")
 
     for tag in visible.find_all("address"):
         block = tag.get_text(" ", strip=True)
@@ -272,9 +424,13 @@ def extract_claims(
     for email in EMAIL_REGEX.findall(text):
         if not email.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")):
             add("email", email, _passage(text, email), "visible_text")
-    for match in PHONE_REGEX.finditer(text):
-        phone = match.group(0).strip()
-        add("phone", phone, _passage(text, phone), "visible_text")
+    if l5_enabled:
+        for phone in extract_pk_phones(text):
+            add("phone", phone, _passage(text, phone) or phone, "visible_text")
+    else:
+        for match in PHONE_REGEX.finditer(text):
+            phone = match.group(0).strip()
+            add("phone", phone, _passage(text, phone), "visible_text")
 
     operation_pattern = re.compile(
         r"\b(?:we|our company|our business)\s+(?:currently\s+)?"

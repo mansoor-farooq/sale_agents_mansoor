@@ -1,0 +1,452 @@
+{
+  "mode": "live",
+  "site_count": 10,
+  "pages": 42,
+  "p50_ms": 5242,
+  "p95_ms": 29016,
+  "ungrounded_count": 9,
+  "invented_count": null,
+  "fields": {
+    "email": {
+      "tp": 25,
+      "fp": 0,
+      "fn": 0,
+      "reviewed_sites": 9,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "phone": {
+      "tp": 20,
+      "fp": 2,
+      "fn": 3,
+      "reviewed_sites": 10,
+      "precision": 0.9090909090909091,
+      "recall": 0.8695652173913043
+    },
+    "whatsapp": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 8,
+      "reviewed_sites": 10,
+      "precision": null,
+      "recall": 0.0
+    },
+    "address": {
+      "tp": 2,
+      "fp": 9,
+      "fn": 15,
+      "reviewed_sites": 10,
+      "precision": 0.18181818181818182,
+      "recall": 0.11764705882352941
+    },
+    "person": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 8,
+      "reviewed_sites": 4,
+      "precision": 1.0,
+      "recall": 0.2
+    }
+  },
+  "must_not_appear_count": 0,
+  "sites": [
+    {
+      "id": "cherish-foods",
+      "status": "OK",
+      "duration_ms": 5865,
+      "pages": 4,
+      "pages_read": [
+        "https://www.cherishfoods.pk/",
+        "https://www.cherishfoods.pk/contact-cherish-foods",
+        "https://www.cherishfoods.pk/about-cherish-foods",
+        "https://www.cherishfoods.pk/sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://www.cherishfoods.pk/contact",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://www.cherishfoods.pk/about",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://www.cherishfoods.pk/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 1,
+      "observed": {
+        "email": [
+          "info@cherishfoods.pk"
+        ],
+        "phone": [
+          "+923014627978",
+          "+923716502018"
+        ],
+        "whatsapp": [],
+        "address": [
+          "1.5 km pandoke road, off sue-e-asil road, lahore, punjab, pk"
+        ],
+        "person": []
+      }
+    },
+    {
+      "id": "zarib-foods",
+      "status": "OK",
+      "duration_ms": 27846,
+      "pages": 6,
+      "pages_read": [
+        "https://zaribfoods.com/",
+        "https://zaribfoods.com/contact-us/",
+        "https://zaribfoods.com/about-factory/",
+        "https://zaribfoods.com/about-us/",
+        "https://zaribfoods.com/team/",
+        "https://zaribfoods.com/wp-sitemap.xml"
+      ],
+      "not_read": [],
+      "ungrounded_count": 0,
+      "observed": {
+        "email": [
+          "info@zaribfoods.com"
+        ],
+        "phone": [
+          "+923004043634",
+          "+923054303713",
+          "+923214200710"
+        ],
+        "whatsapp": [],
+        "address": [],
+        "person": []
+      }
+    },
+    {
+      "id": "pak-agro-foods",
+      "status": "OK",
+      "duration_ms": 2979,
+      "pages": 4,
+      "pages_read": [
+        "https://pakagrofoods.com.pk/",
+        "https://pakagrofoods.com.pk/contact-us",
+        "https://pakagrofoods.com.pk/about-us",
+        "https://pakagrofoods.com.pk/sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://pakagrofoods.com.pk/contact",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://pakagrofoods.com.pk/about",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://pakagrofoods.com.pk/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 3,
+      "observed": {
+        "email": [
+          "exim@pakagrofood.com.pk",
+          "info@pakagrofoods.com.pk"
+        ],
+        "phone": [
+          "+79163377933",
+          "+8618800193396",
+          "+922137522134",
+          "+923003015904",
+          "+96899288001"
+        ],
+        "whatsapp": [],
+        "address": [
+          "head office muhammadi trade tower, office no. 806 new challi, karachi sindh, pakistan 021-37522134 +92 300 3015904 [email protected] [email protected]",
+          "muhammadi trade tower, office no. 806 new challi, karachi sindh, pakistan",
+          "muhammadi trade tower, office no. 806, karachi, sindh, pk",
+          "office no. 2901-61, 29th floor, building 4 zhongfu building, futian street yiwu city, jinhua city china (zhejiang) pilot free trade zone",
+          "plot no. e-230, north western industrial zone opposite indus motor, port qasim authority karachi, sindh, pakistan"
+        ],
+        "person": [
+          "mr. jay kumar devnani",
+          "mr. lekhu mal devnani",
+          "mr. prem chand devnani"
+        ]
+      }
+    },
+    {
+      "id": "rashiii-foods",
+      "status": "OK",
+      "duration_ms": 4620,
+      "pages": 4,
+      "pages_read": [
+        "https://rashiii-foods.com/",
+        "https://rashiii-foods.com/contact-us/",
+        "https://rashiii-foods.com/about-us/",
+        "https://rashiii-foods.com/wp-sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://rashiii-foods.com/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 0,
+      "observed": {
+        "email": [
+          "ahmedsheikh3322@gmail.com",
+          "info@rashiii-foods.com",
+          "inquiry@rashiii-foods.com"
+        ],
+        "phone": [
+          "+922135315028",
+          "+923343916585"
+        ],
+        "whatsapp": [],
+        "address": [],
+        "person": []
+      }
+    },
+    {
+      "id": "chand-foods",
+      "status": "OK",
+      "duration_ms": 3231,
+      "pages": 3,
+      "pages_read": [
+        "https://www.chandfoods.com/",
+        "https://www.chandfoods.com/contact",
+        "https://www.chandfoods.com/sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://www.chandfoods.com/about",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://www.chandfoods.com/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 1,
+      "observed": {
+        "email": [
+          "accounts@chandfoods.com",
+          "chandfoods@chandfoods.com",
+          "exports@chandfoods.com",
+          "info@chandfoods.com",
+          "merachand@chandfoods.com",
+          "orders@chandfoods.com",
+          "sales@chandfoods.com",
+          "support@chandfoods.com"
+        ],
+        "phone": [
+          "+923314900032"
+        ],
+        "whatsapp": [],
+        "address": [
+          "46/1, block l, m.m. alam road, gulberg ii, lahore, punjab, pakistan",
+          "46/1, block l, m.m. alam road, gulberg ii, lahore, punjab, pk"
+        ],
+        "person": []
+      }
+    },
+    {
+      "id": "raizo-foods",
+      "status": "OK",
+      "duration_ms": 6608,
+      "pages": 4,
+      "pages_read": [
+        "https://raizofoods.com/",
+        "https://raizofoods.com/contact-raizo-foods",
+        "https://raizofoods.com/about-raizo-foods",
+        "https://raizofoods.com/sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://raizofoods.com/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 0,
+      "observed": {
+        "email": [
+          "info@raizofoods.com"
+        ],
+        "phone": [
+          "+923319955558"
+        ],
+        "whatsapp": [],
+        "address": [],
+        "person": []
+      }
+    },
+    {
+      "id": "rb-foods",
+      "status": "OK",
+      "duration_ms": 3190,
+      "pages": 3,
+      "pages_read": [
+        "https://www.rbfoods.com.pk/",
+        "https://www.rbfoods.com.pk/about",
+        "https://www.rbfoods.com.pk/sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://www.rbfoods.com.pk/contact",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://www.rbfoods.com.pk/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 2,
+      "observed": {
+        "email": [
+          "ceo@rbfoods.com.pk",
+          "chairman@rbfoods.com.pk",
+          "muhammadzeeshanrafiq@gmail.com"
+        ],
+        "phone": [
+          "+923343734786"
+        ],
+        "whatsapp": [],
+        "address": [
+          "8-km jhang road, shorkot city, punjab, pk"
+        ],
+        "person": [
+          "muhammad rafique",
+          "syed basit sultan bukhari"
+        ]
+      }
+    },
+    {
+      "id": "shangrila-foods",
+      "status": "OK",
+      "duration_ms": 7430,
+      "pages": 6,
+      "pages_read": [
+        "https://shangrila.com.pk/",
+        "https://shangrila.com.pk/contact",
+        "https://shangrila.com.pk/contact.php",
+        "https://shangrila.com.pk/about",
+        "https://shangrila.com.pk/about.php",
+        "https://shangrila.com.pk/sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://shangrila.com.pk/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 1,
+      "observed": {
+        "email": [],
+        "phone": [
+          "+922134375654",
+          "+922134375656",
+          "+922134856755",
+          "+923212432944",
+          "+9232432944"
+        ],
+        "whatsapp": [],
+        "address": [
+          "5th floor ebrahim alibhai tower, m.c.h.s, block 7/8 main shahrah-e-faisal, karachi, sindh, 75350, pakistan"
+        ],
+        "person": []
+      }
+    },
+    {
+      "id": "sharmeen-foods",
+      "status": "OK",
+      "duration_ms": 3834,
+      "pages": 4,
+      "pages_read": [
+        "https://www.sharmeenfoods.com/",
+        "https://www.sharmeenfoods.com/contact-us.php",
+        "https://www.sharmeenfoods.com/about-us.php",
+        "https://www.sharmeenfoods.com/sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://www.sharmeenfoods.com/contact",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://www.sharmeenfoods.com/about",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        },
+        {
+          "url": "https://www.sharmeenfoods.com/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 1,
+      "observed": {
+        "email": [
+          "feedback@sharmeengroup.com",
+          "info@sharmeengroup.com",
+          "sf.export@sharmeengroup.com"
+        ],
+        "phone": [
+          "+922132415803"
+        ],
+        "whatsapp": [],
+        "address": [
+          "plot 510, haji adam chambers, new challi, seari quarters, karachi, sindh, 74200, pk"
+        ],
+        "person": []
+      }
+    },
+    {
+      "id": "quice-foods",
+      "status": "OK",
+      "duration_ms": 29016,
+      "pages": 4,
+      "pages_read": [
+        "https://www.quice.com.pk/",
+        "https://www.quice.com.pk/contact-us/",
+        "https://www.quice.com.pk/about-us/",
+        "https://www.quice.com.pk/wp-sitemap.xml"
+      ],
+      "not_read": [
+        {
+          "url": "https://www.quice.com.pk/team",
+          "outcome": "NOT_FOUND",
+          "circuit_status": "CLOSED"
+        }
+      ],
+      "ungrounded_count": 0,
+      "observed": {
+        "email": [
+          "export@quice.com.pk",
+          "info@quice.com.pk",
+          "it@quice.com.pk",
+          "marketing@quice.com.pk",
+          "sales@quice.com.pk"
+        ],
+        "phone": [
+          "+923000996987"
+        ],
+        "whatsapp": [],
+        "address": [],
+        "person": []
+      }
+    }
+  ]
+}

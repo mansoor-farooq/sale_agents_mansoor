@@ -7,7 +7,12 @@ from agents.base import BaseAgent
 from models.company import IdentityResult
 from models.enums import AgentStage, JobStatus
 from tools.db import DatabaseClient
-from tools.domain_resolver import SOURCE_PROVIDED_WEBSITE_SOURCES, resolve_official_domain
+from config import is_feature_enabled
+from tools.domain_resolver import (
+    SOURCE_PROVIDED_WEBSITE_SOURCES,
+    extract_email_domain_candidate,
+    resolve_official_domain,
+)
 from tools.identity_matcher import (
     extract_domain,
     identity_domain,
@@ -133,7 +138,11 @@ class IdentityResolutionAgent(BaseAgent):
             if item.get("main_phone"):
                 item["main_phone"] = normalize_phone(item["main_phone"]) or item["main_phone"]
 
-            if item.get("primary_source") in SOURCE_PROVIDED_WEBSITE_SOURCES:
+            l0_enabled = is_feature_enabled("EXTRACT_L0_DOMAIN_FIX")
+            should_resolve = item.get("primary_source") in SOURCE_PROVIDED_WEBSITE_SOURCES or (
+                l0_enabled and extract_email_domain_candidate(item) is not None
+            )
+            if should_resolve:
                 resolution = await resolve_official_domain(item, org_id=org_id)
                 raw_data = dict(item.get("raw_data") or {})
                 raw_data["domain_resolution"] = resolution
@@ -151,7 +160,15 @@ class IdentityResolutionAgent(BaseAgent):
                         "approval_status": "PENDING_REVIEW",
                     }
                 )
-                if resolution.get("status") != "PASS":
+                res_status = resolution.get("status")
+                if l0_enabled:
+                    if res_status == "UNVERIFIED_FETCH_FAILED":
+                        item["raw_data"]["domain_status"] = "UNVERIFIED_FETCH_FAILED"
+                    elif res_status not in {"VERIFIED", "PASS"}:
+                        item["raw_data"]["source_website_candidate"] = item.get("website") or candidate_domain
+                        item["website"] = None
+                        item["domain"] = None
+                elif res_status != "PASS":
                     item["raw_data"]["source_website_candidate"] = item.get("website") or candidate_domain
                     item["website"] = None
                     item["domain"] = None

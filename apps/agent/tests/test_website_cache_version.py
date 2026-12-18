@@ -38,5 +38,5 @@ def test_contact_analysis_uses_v8_cache_namespace_after_extractor_change():
     assert cache.lookups
     namespace, key = cache.lookups[0]
     assert namespace == "website_analysis"
-    assert key.startswith("v8:contacts:org-a:")
+    assert key.startswith("v9:contacts:org-a:")
     assert not key.startswith("v7:")

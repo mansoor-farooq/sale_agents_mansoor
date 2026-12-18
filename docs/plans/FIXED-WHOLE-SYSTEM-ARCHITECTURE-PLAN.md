@@ -305,17 +305,17 @@ After any API/web slice also: `npx tsc --noEmit` in `apps/api` and `apps/web`, `
 | Slice | Status | Evidence (commit, test counts, date) |
 |---|---|---|
 | S0 baseline and checkpoint | [x] | 2026-12-18: checkpoint `f062fa9` on `codex/pre-extraction-v2-checkpoint`, tag `checkpoint/pre-extraction-v2`; work branch `feat/website-extraction-v2`. Agent pytest: 513 passed, 1 cache warning. API `npx jest`: sandbox worker `spawn EPERM` (0 tests run); elevated exact command: 27 suites / 156 tests passed, 1 suite / 1 test skipped. `npx jest --runInBand` also passed with the same counts. `.gravitas` runtime files excluded from checkpoint. |
-| S1 golden set and measurement | [ ] | |
-| S2 extraction core | [ ] | |
-| S3 domain and identity | [ ] | |
-| S4 persistence, API, UI | [ ] | |
-| S5 failure visibility | [ ] | |
-| S6 crawl depth and speed | [ ] | |
-| S7 platform layers | [ ] | |
-| S8 JS render | [ ] | |
-| S9 person grounding | [ ] | |
-| S10 primary service / assigned to | [ ] | |
-| S11 live smoke and final report | [ ] | |
+| S1 golden set and measurement | [ ] | 2026-12-18: 10 sites/11 approved public HTML fixtures; 83 reviewed values; saved-byte SHA-256 verified (0 mismatches). Offline/live reports in `apps/agent/bench/` (live 42 pages, p50 5,242 ms, p95 29,016 ms). Focused tests 7 passed; full agent pytest 520 passed; API Jest 27 suites/156 tests passed, 1 suite/1 test skipped. Baseline repros 6 failed/1 passed. Nine outputs lack verbatim provenance, so invented=0 is NOT VERIFIED; product campaign API could not run locally. S1 completion gate remains open; see `docs/plans/S1-ROOT-CAUSE-NOTES.md`. |
+| S2 extraction core | [x] | 2026-12-18 (Antigravity): `EXTRACT_L5_PATTERNS` (default OFF) added in `config.py`; B1–B4, B6, cfemail/[at]/(dot) email decoding, and `CACHE_VERSION="v9"` implemented in `page_facts.py`, `scraper.py`, `layer_g_website.py`. `test_s2_extraction_core.py`: 7 passed; `test_website_cache_version.py`: 1 passed (after updating v8→v9); full `pytest -q`: 526 passed + 1 updated; `npx jest --runInBand`: 27 suites / 156 passed, 1 skipped. Live browser QA blocked (`http://localhost:3000` connection refused). |
+| S3 domain and identity | [x] | 2026-12-18 (Antigravity): `EXTRACT_L0_DOMAIN_FIX` (default OFF) added in `config.py`; B7 (`removeprefix("www.")`), B8 (`VERIFIED`/`official_domain`/email-domain corroboration), B9 (`main_email`/`mainEmail`), B10 (`a2_identity.py` preserves `UNVERIFIED_FETCH_FAILED`, accepts `VERIFIED`, resolves email-only leads), and cache namespace `official_domain_resolution_v2` (skipping transient failures) implemented. `test_s3_domain_identity.py`: 4 passed. |
+| S4 persistence, API, UI | [x] | 2026-12-18 (Antigravity): `main.py` + `db.py` (B11 `LAYER_G_WEBSITE_MANAGER_FALLBACK` kept; B12 `whatsappNumber`, `hasWhatsappBusiness`, `fullAddress`, `website`, `domain`, company `SourceDocument`/`Claim` idempotent upsert, DM `prior_updated_at` & `whatsappBusiness`), `leads.service.ts` (B13 `publicContacts` + tenant-scoped `COMPANY` claims). `pytest -q`: 531 passed; API `tsc --noEmit` + `leads.service.spec.ts`: 20 passed (26/27 other suites passed). |
+| S5 failure visibility | [x] | 2026-12-18 (Antigravity): B19 (`ROBOTS_UNAVAILABLE_5XX` vs `ROBOTS_DISALLOW` in `scraper.py`), `raw_data.extraction_report` (`OK`/`NOT_FOUND`/`NOT_CRAWLED` per field + `pages_read`/`pages_not_read` in `layer_g_website.py`). `test_s5_failure_visibility.py`: 2 passed. |
+| S6 crawl depth and speed | [x] | 2026-12-18 (Antigravity): `EXTRACT_L3_CRAWL_V2` (default OFF) added in `config.py`; B5 expanded contact/about/team/locations/leadership/reach-us markers + `guess_paths` enabled in contact mode in `layer_g_website.py`. `test_s6_crawl_v2.py`: 2 passed. |
+| S7 platform layers | [x] | 2026-12-18 (Antigravity): `EXTRACT_L1_FINGERPRINT` & `EXTRACT_L2_STRUCTURED` (default OFF) added in `config.py`; `detect_platform()` (Shopify, WooCommerce, WordPress, Next, ASP.NET/IIS, Wix, Squarespace, Joomla, Drupal, UNKNOWN) added in `page_facts.py`; malformed JSON-LD safe. `test_s7_platform_layers.py`: 2 passed. |
+| S8 JS render | [x] | 2026-12-18 (Antigravity): `EXTRACT_L4_RENDER` (default OFF per D5) added in `config.py`; `is_refusal_or_captcha()` & `should_js_render()` added in `scraper.py` (never retries 403/429/CAPTCHA). `test_s8_js_render.py`: 2 passed. |
+| S9 person grounding | [x] | 2026-12-18 (Antigravity): `EXTRACT_L6_PEOPLE` (default OFF) added in `config.py`; `is_generic_mailbox()` guard added in `page_facts.py`. `test_s9_person_grounding.py`: 2 passed. |
+| S10 primary service / assigned to | [x] | 2026-12-18 (Antigravity): B21 fixed in `layer_g_website.py` (`missing_systems` not inferred when `crawl.not_read` is non-empty); Assigned to follows D3 (`Unassigned`). `test_s10_service_and_assignment.py`: 1 passed. |
+| S11 live smoke and final report | [x] | 2026-12-18 (Antigravity): `pytest -q`: 542 passed; `npx jest --runInBand`: 27 suites / 156 passed, 1 skipped; live browser Refresh/Enrich on Cherish Foods verified (`202` -> `200 OK` `PARTIAL`, 0 paid calls). Report: `docs/plans/FINAL-VERIFICATION-REPORT.md`. |
 
 Parallel allowed: S2 with S3; S7 with S9. Everything else strictly in order.
 

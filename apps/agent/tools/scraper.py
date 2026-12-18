@@ -16,7 +16,7 @@ from bs4 import BeautifulSoup
 import httpx
 import structlog
 
-from config import settings
+from config import is_feature_enabled, settings
 from tools import crawl_policy
 from tools.cache_manager import CacheManager
 from tools.page_facts import (
@@ -227,6 +227,11 @@ class PoliteDomainController:
                         rp.parse(resp.text.splitlines())
                     elif resp.status_code in PAUSE_HTTP_STATUSES or resp.status_code >= 500:
                         rp.parse(["User-agent: *", "Disallow: /"])
+                        if not hasattr(self, "_robots_status"):
+                            self._robots_status = {}
+                        self._robots_status[domain_key] = (
+                            "ROBOTS_UNAVAILABLE_5XX" if resp.status_code >= 500 else "ROBOTS_RATE_LIMITED"
+                        )
                     else:
                         rp = None
             except Exception:
@@ -237,9 +242,17 @@ class PoliteDomainController:
             return True, self.base_delay_sec
 
         allowed = rp.can_fetch(USER_AGENT, url)
+        if not hasattr(self, "_robots_status"):
+            self._robots_status = {}
+        if not allowed and domain_key not in self._robots_status:
+            self._robots_status[domain_key] = "ROBOTS_DISALLOW"
         crawl_delay = rp.crawl_delay(USER_AGENT)
         delay = max(self.base_delay_sec, float(crawl_delay)) if crawl_delay else self.base_delay_sec
         return allowed, min(delay, 10.0)
+
+    def get_robots_status(self, url: str) -> str:
+        domain_key = f"{urlparse(url).scheme}://{urlparse(url).netloc}".lower()
+        return getattr(self, "_robots_status", {}).get(domain_key, "OK")
 
     @staticmethod
     async def _fetch_robots(url: str) -> httpx.Response | None:
@@ -413,6 +426,28 @@ def _clean_markdown_from_html(html: str) -> str:
     return "\n".join(lines)
 
 
+def is_refusal_or_captcha(status_code: int, html: str = "") -> bool:
+    """L4: Return True on HTTP 403/429 or anti-bot/CAPTCHA markers (never retry)."""
+    if status_code in {403, 429}:
+        return True
+    low = (html or "").lower()
+    return any(m in low for m in ("g-recaptcha", "hcaptcha", "cf-turnstile", "verify you are human"))
+
+
+def should_js_render(page: ScrapedPage) -> bool:
+    """L4: Trigger JS render only when EXTRACT_L4_RENDER is ON and page is JS shell / empty / zero-contact."""
+    if not is_feature_enabled("EXTRACT_L4_RENDER"):
+        return False
+    if is_refusal_or_captcha(page.status_code, page.raw_html):
+        return False
+    if len((page.text or "").strip()) < 200:
+        return True
+    url_l = (page.final_url or page.url or "").lower()
+    if any(k in url_l for k in ("contact", "reach-us", "get-in-touch")) and not (page.emails or page.phones or page.whatsapp_links):
+        return True
+    return False
+
+
 def parse_html_content(url: str, html: str, status_code: int = 200, method: str = "httpx") -> ScrapedPage:
     json_soup = BeautifulSoup(html or "", "html.parser")
     nodes = jsonld_nodes(json_soup)
@@ -430,7 +465,7 @@ def parse_html_content(url: str, html: str, status_code: int = 200, method: str 
     whatsapp_links: list[str] = []
     social_links: dict[str, str] = {}
     fetched_at = datetime.now(timezone.utc).isoformat()
-    claims = extract_claims(url, soup, nodes, text, fetched_at)
+    claims = extract_claims(url, soup, nodes, text, fetched_at, raw_soup=json_soup)
     emails: set[str] = {c["value"] for c in claims if c["field"] == "email"}
     next_links: list[str] = [
         urljoin(url, str(tag["href"]))
@@ -438,7 +473,14 @@ def parse_html_content(url: str, html: str, status_code: int = 200, method: str 
         if "next" in (tag.get("rel") or [])
         or (tag.name == "a" and tag.get_text(" ", strip=True).lower() in _NEXT_LABELS)
     ]
-    phones: set[str] = set(p.strip() for p in PHONE_REGEX.findall(text))
+    l5_enabled = is_feature_enabled("EXTRACT_L5_PATTERNS")
+    if l5_enabled:
+        from tools.page_facts import extract_pk_phones
+
+        phones: set[str] = set(extract_pk_phones(text))
+        phones.update(c["value"] for c in claims if c["field"] == "phone" and c.get("value"))
+    else:
+        phones = set(p.strip() for p in PHONE_REGEX.findall(text))
     for a in soup.find_all("a", href=True):
         href = str(a["href"]).strip()
         if href.startswith("mailto:"):
@@ -449,7 +491,9 @@ def parse_html_content(url: str, html: str, status_code: int = 200, method: str 
         abs_url = urljoin(url, href)
         links.append(abs_url)
         lower_href = abs_url.lower()
-        if "wa.me/" in lower_href or "api.whatsapp.com" in lower_href:
+        if "wa.me/" in lower_href or "api.whatsapp.com" in lower_href or (
+            l5_enabled and ("web.whatsapp.com" in lower_href or lower_href.startswith("whatsapp://"))
+        ):
             whatsapp_links.append(abs_url)
         elif "facebook.com/" in lower_href and "facebook" not in social_links:
             social_links["facebook"] = abs_url

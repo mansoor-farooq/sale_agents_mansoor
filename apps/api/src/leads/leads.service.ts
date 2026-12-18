@@ -152,7 +152,7 @@ export class LeadsService {
     id: string,
     user: AuthUser,
   ): Promise<Record<string, unknown>> {
-    const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
+    const agentUrl = process.env.AGENT_SERVICE_URL || 'http://127.0.0.1:5002';
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (process.env.INTERNAL_AGENT_SECRET) {
       headers['x-internal-secret'] = process.env.INTERNAL_AGENT_SECRET.trim();
@@ -190,7 +190,11 @@ export class LeadsService {
     return this.callLeadEnrichmentAgent('GET', id, user);
   }
 
-  private buildWhereClause(user: AuthUser, query: QueryLeadsDto): Prisma.LeadWhereInput {
+  private buildWhereClause(
+    user: AuthUser,
+    query: QueryLeadsDto,
+    options: { includeNeedsReview?: boolean } = {},
+  ): Prisma.LeadWhereInput {
     const andConditions: Prisma.LeadWhereInput[] = [{ orgId: user.orgId }];
 
     if (user.role === UserRole.SALES_REP) {
@@ -334,7 +338,7 @@ export class LeadsService {
 
     if (query.status) {
       andConditions.push({ status: query.status });
-    } else if (!query.campaignId) {
+    } else if (!query.campaignId && !options.includeNeedsReview) {
       // The general sales list excludes leads awaiting review. An explicit
       // campaign view shows all results for that run within the caller's scope.
       andConditions.push({ status: { not: LeadStatus.NEEDS_REVIEW } });
@@ -371,6 +375,7 @@ export class LeadsService {
         orderBy: { [sortBy]: sortOrder },
         include: {
           company: true,
+          campaign: { select: { id: true, name: true } },
           assignedTo: { select: { id: true, name: true, email: true } },
           approvedBy: { select: { id: true, name: true } },
           decisionMakers: {
@@ -414,7 +419,7 @@ export class LeadsService {
       where: { id, orgId: user.orgId },
       include: {
         company: { include: { claims: {
-          where: { orgId: user.orgId, subjectType: 'PERSON' },
+          where: { orgId: user.orgId, subjectType: { in: ['PERSON', 'COMPANY'] } },
           orderBy: { retrievedAt: 'asc' },
         } } },
         campaign: true,
@@ -443,7 +448,25 @@ export class LeadsService {
 
     this.ensureCanReadLead(user, lead);
 
-    const personClaims = lead.company?.claims ?? [];
+    const allClaims = lead.company?.claims ?? [];
+    const personClaims = allClaims.filter((claim) => claim.subjectType === 'PERSON');
+    const companyClaims = allClaims.filter((claim) => claim.subjectType === 'COMPANY');
+    const toContactItem = (claim: (typeof companyClaims)[number]) => ({
+      value: claim.value,
+      sourceUrl: claim.sourceUrl,
+      excerpt: (claim.excerpt ?? '').slice(0, 200),
+      observedAt: claim.observedAt ?? claim.retrievedAt,
+      conflict: false,
+    });
+    const byField = (field: string) =>
+      companyClaims.filter((c) => c.field === `company.${field}` || c.field === field).map(toContactItem);
+    const publicContacts = {
+      emails: byField('email'),
+      phones: byField('phone'),
+      whatsapps: byField('whatsapp'),
+      addresses: byField('address'),
+      socials: byField('social'),
+    };
     const company = lead.company
       ? Object.fromEntries(Object.entries(lead.company).filter(([key]) => key !== 'claims'))
       : lead.company;
@@ -465,6 +488,7 @@ export class LeadsService {
       ...lead,
       company,
       decisionMakers,
+      publicContacts,
       evidence: lead.evidences,
     };
   }
@@ -722,13 +746,41 @@ export class LeadsService {
     });
   }
 
+  /**
+   * Whole-set lead counts per tab, independent of the page/filter currently loaded in the UI.
+   * Same tenant + SALES_REP visibility rules as the list (via buildWhereClause).
+   */
+  async getStatusCounts(user: AuthUser, campaignId?: string) {
+    const where = this.buildWhereClause(user, { campaignId } as QueryLeadsDto, {
+      includeNeedsReview: true,
+    });
+    const grouped = await this.prisma.lead.groupBy({ by: ['status'], where, _count: { _all: true } });
+    const byStatus: Record<string, number> = {};
+    let total = 0;
+    for (const row of grouped) {
+      byStatus[row.status] = row._count._all;
+      total += row._count._all;
+    }
+    const needsReview = byStatus[LeadStatus.NEEDS_REVIEW] ?? 0;
+    const verifiedStatus = byStatus[LeadStatus.VERIFIED] ?? 0;
+    return {
+      total,
+      byStatus,
+      // Mirrors the web tabs: verified = VERIFIED status; likely = everything else except review.
+      verified: verifiedStatus,
+      likely: total - verifiedStatus - needsReview,
+      needsReview,
+    };
+  }
+
   async getAudit(user: AuthUser, id: string) {
-    if (user.role !== UserRole.PLATFORM_ADMIN) {
-      throw new ForbiddenException('Only PLATFORM_ADMIN can view audit trails');
+    if (user.role !== UserRole.PLATFORM_ADMIN && user.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Only PLATFORM_ADMIN or SUPER_ADMIN can view audit trails');
     }
 
+    // Always org-scoped: the lead must belong to the caller's organization.
     const lead = await this.prisma.lead.findFirst({
-      where: { id },
+      where: { id, orgId: user.orgId },
       select: { id: true, assignedToId: true },
     });
 
@@ -738,6 +790,7 @@ export class LeadsService {
 
     return this.prisma.auditLog.findMany({
       where: {
+        orgId: user.orgId,
         entityType: 'Lead',
         entityId: id,
       },
@@ -1012,6 +1065,7 @@ export class LeadsService {
         orderBy: [{ leadScore: 'desc' }, { updatedAt: 'desc' }],
         take: 40,
         include: {
+          campaign: { select: { id: true, name: true } },
           company: {
             select: {
               id: true,
@@ -1019,6 +1073,7 @@ export class LeadsService {
               domain: true,
               website: true,
               city: true,
+              fullAddress: true,
               industry: true,
               mainPhone: true,
             },

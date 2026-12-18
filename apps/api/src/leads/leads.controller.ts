@@ -56,6 +56,12 @@ export class LeadsController {
     return this.leadsService.findAll(user, query);
   }
 
+  // Declared before :id so "status-counts" is never treated as a lead id.
+  @Get('status-counts')
+  getStatusCounts(@CurrentUser() user: AuthUser, @Query('campaignId') campaignId?: string) {
+    return this.leadsService.getStatusCounts(user, campaignId);
+  }
+
   @Get('review-queue')
   @RequireModule('leads', 'review-queue')
   @Roles(UserRole.SUPER_ADMIN, UserRole.SALES_MANAGER, UserRole.RESEARCHER)
@@ -230,7 +236,7 @@ export class LeadsController {
   }
 
   @Get(':id/audit')
-  @Roles(UserRole.PLATFORM_ADMIN)
+  @Roles(UserRole.PLATFORM_ADMIN, UserRole.SUPER_ADMIN)
   getAudit(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.leadsService.getAudit(user, id);
   }

@@ -186,7 +186,7 @@ describe('LeadsService RBAC & Workflows', () => {
         excerpt: 'Amina Shah, Director, amina@example.test', status: 'VERIFIED',
       });
       expect(prisma.lead.findFirst.mock.calls[0][0].include.company.include.claims.where).toEqual({
-        orgId, subjectType: 'PERSON',
+        orgId, subjectType: { in: ['PERSON', 'COMPANY'] },
       });
     });
 
@@ -446,16 +446,13 @@ describe('LeadsService RBAC & Workflows', () => {
       );
     });
 
-    it('restricts lead audit trails to Platform Super Admin across tenants', async () => {
+    it('limits lead audit trails to PLATFORM_ADMIN and company SUPER_ADMIN, always org-scoped', async () => {
       const companyAdminUser: AuthUser = {
         ...managerUser,
         id: 'company-admin-1',
         role: 'SUPER_ADMIN',
       };
       await expect(service.getAudit(managerUser, 'lead-1')).rejects.toThrow(
-        ForbiddenException,
-      );
-      await expect(service.getAudit(companyAdminUser, 'lead-1')).rejects.toThrow(
         ForbiddenException,
       );
       await expect(service.getAudit(researcherUser, 'lead-1')).rejects.toThrow(
@@ -481,9 +478,38 @@ describe('LeadsService RBAC & Workflows', () => {
       expect(Array.isArray(logs)).toBe(true);
       expect(prisma.auditLog.findMany).toHaveBeenCalled();
       expect(prisma.lead.findFirst).toHaveBeenLastCalledWith({
-        where: { id: 'lead-1' },
+        where: { id: 'lead-1', orgId: managerUser.orgId },
         select: { id: true, assignedToId: true },
       });
+
+      // Company SUPER_ADMIN is allowed, and the audit query is scoped to their own org.
+      prisma.auditLog.findMany.mockClear();
+      const adminLogs = await service.getAudit(companyAdminUser, 'lead-1');
+      expect(Array.isArray(adminLogs)).toBe(true);
+      expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { orgId: companyAdminUser.orgId, entityType: 'Lead', entityId: 'lead-1' },
+        }),
+      );
+    });
+
+    it('returns whole-set tab counts scoped to the caller org', async () => {
+      const groupBy = jest.fn().mockResolvedValue([
+        { status: LeadStatus.NEEDS_REVIEW, _count: { _all: 9 } },
+        { status: LeadStatus.VERIFIED, _count: { _all: 2 } },
+        { status: LeadStatus.APPROVED, _count: { _all: 3 } },
+      ]);
+      (prisma.lead as unknown as { groupBy: jest.Mock }).groupBy = groupBy;
+      const counts = await service.getStatusCounts(managerUser);
+      expect(counts).toEqual({
+        total: 14,
+        byStatus: { NEEDS_REVIEW: 9, VERIFIED: 2, APPROVED: 3 },
+        verified: 2,
+        likely: 3,
+        needsReview: 9,
+      });
+      const arg = groupBy.mock.calls[0][0];
+      expect(JSON.stringify(arg.where)).toContain(managerUser.orgId);
     });
 
     it('blocks bulkApprove when enforcement is enabled and any lead lacks a current accepted decision', async () => {

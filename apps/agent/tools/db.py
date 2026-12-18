@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any, Iterator
@@ -20,6 +21,7 @@ from tools.identity_matcher import (
     names_compatible,
     normalize_name,
 )
+from tools.address_parts import parse_city_province
 from tools.claims import build_person_evidence
 
 logger = structlog.get_logger()
@@ -68,7 +70,8 @@ def _persist_person_evidence(cur, org_id: str, company_id: str, person_id: str,
         company_domain=domain, field_evidence=field_evidence,
     )
     columns = {"person.name": "fullName", "person.role": "jobTitle",
-               "person.email": "businessEmail", "person.phone": "workPhone"}
+               "person.email": "businessEmail", "person.phone": "workPhone",
+               "person.whatsapp": "whatsappBusiness"}
     source_ids = {source["id"]: _upsert_source_document(cur, org_id, company_id, source)
                   for source in evidence["sources"]}
     for claim in evidence["claims"]:
@@ -332,6 +335,7 @@ class DatabaseClient:
         if not all(_is_valid_uuid(value) for value in (org_id, lead_id, company_id)):
             raise ValueError("Valid org, lead, and company IDs are required")
         source_urls = list(dict.fromkeys(url for url in (company.get("source_urls") or []) if url))
+        city_from_address, province_from_address = parse_city_province(company.get("full_address"))
         with self.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -344,29 +348,102 @@ class DatabaseClient:
                 cur.execute(
                     'UPDATE "Company" SET "mainEmail" = COALESCE("mainEmail", %s), '
                     '"mainPhone" = COALESCE("mainPhone", %s), '
+                    '"whatsappNumber" = COALESCE("whatsappNumber", %s), '
+                    '"hasWhatsappBusiness" = ("hasWhatsappBusiness" OR %s), '
+                    '"fullAddress" = COALESCE("fullAddress", %s), '
+                    'city = COALESCE(city, %s), province = COALESCE(province, %s), '
+                    '"website" = COALESCE("website", %s), '
+                    '"domain" = COALESCE("domain", %s), '
                     '"sourceUrls" = ARRAY(SELECT DISTINCT unnest(COALESCE("sourceUrls", ARRAY[]::text[]) || %s::text[])), '
                     '"lastResearchedAt" = NOW(), "updatedAt" = NOW() '
                     'WHERE id = %s::uuid AND "orgId" = %s::uuid',
-                    (company.get("main_email"), company.get("main_phone"), source_urls, company_id, org_id),
+                    (
+                        company.get("main_email"),
+                        company.get("main_phone"),
+                        company.get("whatsapp_number"),
+                        bool(company.get("has_whatsapp_business")),
+                        company.get("full_address"),
+                        city_from_address,
+                        province_from_address,
+                        company.get("website"),
+                        company.get("domain"),
+                        source_urls,
+                        company_id,
+                        org_id,
+                    ),
                 )
+                for claim in (company.get("claims") or []):
+                    c_field = str(claim.get("field") or "").strip()
+                    c_val = str(claim.get("value") or "").strip()
+                    c_url = str(claim.get("source_url") or "").strip()
+                    c_excerpt = str(claim.get("excerpt") or claim.get("passage") or "").strip()[:240]
+                    if not (c_field and c_val and c_url and c_excerpt):
+                        continue
+                    try:
+                        cur.execute("SAVEPOINT company_claim_sp")
+                        c_hash = hashlib.sha256(f"{org_id}:{company_id}:{c_url}".encode("utf-8")).hexdigest()[:32]
+                        src_id = _upsert_source_document(
+                            cur,
+                            org_id,
+                            company_id,
+                            {
+                                "id": str(uuid4()),
+                                "url": c_url,
+                                "content_hash": c_hash,
+                                "retrieved_at": claim.get("fetched_at") or datetime.now(timezone.utc),
+                                "observed_at": claim.get("observed_at") or claim.get("fetched_at"),
+                            },
+                        )
+                        cur.execute(
+                            'INSERT INTO "Claim" ("id", "orgId", "companyId", "subjectId", "subjectType", "field", "value", '
+                            '"sourceDocumentId", "excerpt", "basis", "sourceUrl", "sourceContentHash", "retrievedAt", "observedAt", '
+                            '"validUntil", "status", "verificationMethod", "reason", "createdAt") '
+                            'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, %s, %s, NULL, NOW()) '
+                            'ON CONFLICT ("id") DO NOTHING',
+                            (
+                                str(uuid4()),
+                                org_id,
+                                company_id,
+                                company_id,
+                                "COMPANY",
+                                f"company.{c_field}" if not c_field.startswith("company.") else c_field,
+                                c_val[:300],
+                                src_id,
+                                c_excerpt,
+                                "WEBSITE_OBSERVATION",
+                                c_url,
+                                c_hash,
+                                claim.get("fetched_at") or datetime.now(timezone.utc),
+                                claim.get("observed_at") or claim.get("fetched_at"),
+                                "VERIFIED",
+                                claim.get("method") or "website",
+                            ),
+                        )
+                        cur.execute("RELEASE SAVEPOINT company_claim_sp")
+                    except Exception as exc:
+                        cur.execute("ROLLBACK TO SAVEPOINT company_claim_sp")
+                        logger.warning("company_claim_persist_skipped", field=c_field, error=str(exc))
                 for dm in decision_makers:
                     full_name = (dm.get("full_name") or "").strip()
                     source_url = (dm.get("source_url") or "").strip()
                     if not full_name or not source_url:
                         continue
                     cur.execute(
-                        'SELECT id FROM "DecisionMaker" WHERE "companyId" = %s::uuid AND '
+                        'SELECT id, "updatedAt" FROM "DecisionMaker" WHERE "companyId" = %s::uuid AND '
                         '(lower(COALESCE("normalizedName", "fullName")) = lower(%s)) LIMIT 1',
                         (company_id, dm.get("normalized_name") or normalize_name(full_name)),
                     )
                     existing = cur.fetchone()
+                    prior_dm_updated_at = existing.get("updatedAt") if existing else None
                     if existing:
                         dm_id = str(existing["id"])
                         cur.execute(
                             'UPDATE "DecisionMaker" SET "jobTitle" = COALESCE("jobTitle", %s), '
                             '"businessEmail" = COALESCE("businessEmail", %s), "workPhone" = COALESCE("workPhone", %s), '
+                            '"businessMobile" = COALESCE("businessMobile", %s), "whatsappBusiness" = COALESCE("whatsappBusiness", %s), '
                             '"sourceUrl" = COALESCE("sourceUrl", %s), "updatedAt" = NOW() WHERE id = %s::uuid AND "companyId" = %s::uuid',
-                            (dm.get("job_title"), dm.get("business_email"), dm.get("work_phone"), source_url, dm_id, company_id),
+                            (dm.get("job_title"), dm.get("business_email"), dm.get("work_phone"),
+                             dm.get("business_mobile"), dm.get("whatsapp_business"), source_url, dm_id, company_id),
                         )
                     else:
                         dm_id = str(uuid4())
@@ -391,7 +468,8 @@ class DatabaseClient:
                         (lead_id, dm_id, int(dm.get("priority") or 1), lead_id, org_id, company_id),
                     )
                     _persist_person_evidence(cur, org_id, company_id, dm_id, dm.get("field_evidence") or {},
-                                              company.get("domain") or company.get("website"))
+                                              company.get("domain") or company.get("website"),
+                                              prior_updated_at=prior_dm_updated_at if existing else None)
 
     def update_campaign_run_data(
         self,

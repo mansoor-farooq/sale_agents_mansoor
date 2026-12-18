@@ -69,6 +69,15 @@ class Settings(BaseSettings):
     SCRAPER_BLOCKED_DOMAINS: str = ""
     SCRAPER_MANUAL_ONLY_DOMAINS: str = ""
 
+    # Extraction v2 feature flags (default OFF until each slice gate passes)
+    EXTRACT_L5_PATTERNS: bool = False
+    EXTRACT_L0_DOMAIN_FIX: bool = False
+    EXTRACT_L3_CRAWL_V2: bool = False
+    EXTRACT_L1_FINGERPRINT: bool = False
+    EXTRACT_L2_STRUCTURED: bool = False
+    EXTRACT_L4_RENDER: bool = False
+    EXTRACT_L6_PEOPLE: bool = False
+
     # Rate limits (requests per minute)
     SERPER_REQUESTS_PER_MINUTE: int = 10
     TAVILY_REQUESTS_PER_MINUTE: int = 20
@@ -91,3 +100,8 @@ def get_settings() -> Settings:
 
 
 settings = get_settings()
+
+
+def is_feature_enabled(flag_name: str) -> bool:
+    """Return boolean feature flag from settings, respecting runtime/test overrides."""
+    return bool(getattr(settings, flag_name, False))

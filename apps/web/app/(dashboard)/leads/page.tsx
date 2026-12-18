@@ -108,6 +108,11 @@ function LeadWorkspace({ campaignId }: { campaignId?: string }) {
   };
 
   const leadsQuery = useLeads(queryParams);
+  const countsQuery = useQuery({
+    queryKey: ['leads', 'status-counts', campaignId ?? null],
+    queryFn: () => api.getLeadStatusCounts(campaignId || undefined),
+  });
+  const tabCounts = countsQuery.data;
   const canManage = user?.role === 'PLATFORM_ADMIN' || user?.role === 'SUPER_ADMIN' || user?.role === 'SALES_MANAGER';
   const servicesQuery = useQuery({
     queryKey: ['settings', 'services'],
@@ -195,9 +200,9 @@ function LeadWorkspace({ campaignId }: { campaignId?: string }) {
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
         {campaignId && <button type="button" aria-pressed={activeView === 'all'} onClick={() => setView('all')} className={`border-b-2 px-2 py-3 text-sm font-semibold ${activeView === 'all' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-900'}`}>All campaign leads</button>}
         {([
-          ['verified', 'Verified', items.filter((lead) => lead.status === 'VERIFIED').length],
-          ['likely', 'Likely valid', items.filter((lead) => lead.status !== 'VERIFIED' && lead.status !== 'NEEDS_REVIEW').length],
-          ['review', 'Needs review', items.filter((lead) => lead.status === 'NEEDS_REVIEW').length],
+          ['verified', 'Verified', tabCounts?.verified ?? '–'],
+          ['likely', 'Likely valid', tabCounts?.likely ?? '–'],
+          ['review', 'Needs review', tabCounts?.needsReview ?? '–'],
         ] as const).map(([value, label, count]) => (
           <button key={value} type="button" onClick={() => setView(value)} className={`flex items-center gap-2 border-b-2 px-2 py-3 text-sm font-semibold ${activeView === value ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-900'}`}><span className={`h-2 w-2 rounded-full ${value === 'verified' ? 'bg-emerald-500' : value === 'likely' ? 'bg-amber-400' : 'bg-rose-500'}`} />{label}<span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">{count}</span></button>
         ))}
@@ -227,8 +232,8 @@ function LeadWorkspace({ campaignId }: { campaignId?: string }) {
                 const active = lead.id === selectedLeadId;
                 return <tr key={lead.id} tabIndex={0} onClick={() => setSelectedLeadId(lead.id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelectedLeadId(lead.id); }} className={`cursor-pointer border-b border-slate-100 align-middle outline-none transition-colors last:border-0 hover:bg-blue-50/50 focus-visible:bg-blue-50/70 ${active ? 'bg-blue-50/80 ring-1 ring-inset ring-blue-300' : ''}`}>
                   {canManage && <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${lead.company.name}`} checked={selectedIds.includes(lead.id)} onChange={() => setSelectedIds((current) => current.includes(lead.id) ? current.filter((id) => id !== lead.id) : [...current, lead.id])} className="h-4 w-4 rounded border-slate-300 accent-blue-600" /></td>}
-                  <td className="max-w-[260px] px-3 py-3"><Link href={`/leads/${lead.id}`} onClick={(event) => { event.stopPropagation(); setSelectedLeadId(lead.id); }} className="block font-bold leading-4 text-blue-700 hover:underline">{lead.company.name}</Link><p className="mt-1 truncate text-[10px] text-slate-400">{lead.company.domain || lead.company.website || 'Company profile pending'}</p></td>
-                  <td className="whitespace-nowrap px-3 py-3 text-slate-600"><span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-slate-400" />{lead.company.city || 'Unknown'}</span>{lead.company.area && <span className="mt-1 block text-[10px] text-slate-400">{lead.company.area}</span>}</td>
+                  <td className="max-w-[260px] px-3 py-3"><Link href={`/leads/${lead.id}`} onClick={(event) => { event.stopPropagation(); setSelectedLeadId(lead.id); }} className="block font-bold leading-4 text-blue-700 hover:underline">{lead.company.name}</Link><p className="mt-1 truncate text-[10px] text-slate-400">{lead.company.domain || lead.company.website || 'Company profile pending'}</p>{lead.campaign?.name && <p className="mt-0.5 truncate text-[10px] font-semibold text-cyan-700" title={`Campaign: ${lead.campaign.name}`}>Campaign: {lead.campaign.name}</p>}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-slate-600"><span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-slate-400" />{lead.company.city || 'Unknown'}</span>{!lead.company.city && lead.company.fullAddress && <span className="mt-1 block max-w-[180px] truncate text-[10px] text-slate-400" title={lead.company.fullAddress}>{lead.company.fullAddress}</span>}{lead.company.area && <span className="mt-1 block text-[10px] text-slate-400">{lead.company.area}</span>}</td>
                   <td className="px-3 py-3"><p className="max-w-[160px] font-semibold text-slate-800">{serviceLabel(lead.primaryService)}</p><p className="mt-1 text-[10px] text-slate-400">{lead.company.industry || 'Industry pending'}</p></td>
                   <td className="px-3 py-3"><div className="flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-blue-700"><Layers className="h-3.5 w-3.5" /></span><div><p className="font-bold text-slate-800">{evidenceCount}</p><span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ring-1 ${evidenceTone.className}`}>{evidenceTone.label}</span></div></div></td>
                   <td className="px-3 py-3"><LeadScoreGauge score={lead.leadScore} category={lead.leadCategory} size="sm" /></td>

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import html
 import re
+import structlog
 import time
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlparse, urlunparse
 from xml.etree import ElementTree
@@ -39,6 +40,7 @@ _INCOMPLETE = _TRANSIENT + (
     "OFF_SITE_REDIRECT",
 )
 MAX_RETRY_WAIT_SEC = 30.0
+logger = structlog.get_logger()
 
 
 def excluded_path(url: str, markers: tuple[str, ...]) -> bool:
@@ -72,6 +74,7 @@ class CrawlResult:
     not_read: list[dict[str, str]] = field(default_factory=list)
     stopped_because: str | None = None
     unvisited: int = 0
+    duration_ms: int = 0
 
     @property
     def complete(self) -> bool:
@@ -84,6 +87,9 @@ class CrawlResult:
             "not_read": self.not_read,
             "stopped_because": self.stopped_because,
             "unvisited_urls": self.unvisited,
+            "duration_ms": self.duration_ms,
+            "pages": len(self.pages),
+            "status": "OK" if self.complete else ("PARTIAL" if self.pages else "NOT_CRAWLED"),
         }
 
 
@@ -175,8 +181,23 @@ async def crawl_site(
     """Read a site breadth-first, most useful pages first. max_depth=0 follows pagination only."""
     fetch = fetch or scraper.scrape_url
     limits = limits or CrawlLimits.from_settings()
-    deadline = time.monotonic() + limits.max_seconds
+    started = time.monotonic()
+    deadline = started + limits.max_seconds
     result = CrawlResult()
+
+    def finish() -> CrawlResult:
+        result.duration_ms = max(0, round((time.monotonic() - started) * 1000))
+        summary = result.summary()
+        logger.info(
+            "website_crawl_completed",
+            duration_ms=summary["duration_ms"],
+            pages=summary["pages"],
+            status=summary["status"],
+            not_read=len(result.not_read),
+            stopped_because=result.stopped_because,
+        )
+        return result
+
     start = canonical_url(start_url if "://" in start_url else f"https://{start_url}")
     start_site = _site(start)
     start_policy, start_policy_reason = crawl_policy.check_url(start)
@@ -185,7 +206,7 @@ async def crawl_site(
             {"url": start, "outcome": "POLICY_BLOCKED", "reason": start_policy_reason or "not_allowed"}
         )
         result.stopped_because = "CRAWL_POLICY"
-        return result
+        return finish()
     queue: list[tuple[int, int, int, str]] = [(0, 0, 0, start)]
     seen = {_dedupe_key(start)}
     read: set[str] = set()
@@ -288,4 +309,4 @@ async def crawl_site(
         if result.stopped_because:
             break
     result.unvisited = len(queue)
-    return result
+    return finish()

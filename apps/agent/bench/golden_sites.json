@@ -1,0 +1,841 @@
+{
+  "schema_version": 1,
+  "approval_status": "APPROVED",
+  "selection_note": "Owner delegated ten-site selection on 2026-12-18; local Pakistani food and B2B mix, including lower-visibility SMEs.",
+  "sites": [
+    {
+      "id": "cherish-foods",
+      "name": "Cherish Foods",
+      "start_url": "https://www.cherishfoods.pk/",
+      "pages": [
+        {
+          "url": "https://www.cherishfoods.pk/",
+          "fixture": "cherish-home.html",
+          "observed_at": "2026-12-18T06:01:01.328395+00:00",
+          "final_url": "https://www.cherishfoods.pk/",
+          "sha256": "23eaa81961fc32f68df552816b86b677d11705e10672bc5717ffc2639b78ad01"
+        },
+        {
+          "url": "https://www.cherishfoods.pk/contact-cherish-foods",
+          "fixture": "cherish-contact.html",
+          "observed_at": "2026-12-18T06:01:02.195129+00:00",
+          "final_url": "https://www.cherishfoods.pk/contact-cherish-foods",
+          "sha256": "62aaf7d2c5716632c958d129bec290df55966b913e352c58f88dd5a31372a1fb"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "info@cherishfoods.pk",
+              "source_url": "https://www.cherishfoods.pk/",
+              "observed_at": "2026-12-18T06:01:01.328395+00:00"
+            }
+          ]
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92-301-4627978",
+              "source_url": "https://www.cherishfoods.pk/",
+              "observed_at": "2026-12-18T06:01:01.328395+00:00"
+            },
+            {
+              "value": "+92-3716502018",
+              "source_url": "https://www.cherishfoods.pk/",
+              "observed_at": "2026-12-18T06:01:01.328395+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92-3716502018",
+              "source_url": "https://www.cherishfoods.pk/",
+              "observed_at": "2026-12-18T06:01:01.328395+00:00"
+            }
+          ]
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "1.5 KM Pandoke Road, Off Sue-e-Asil Road, Lahore, Pakistan",
+              "source_url": "https://www.cherishfoods.pk/contact-cherish-foods",
+              "observed_at": "2026-12-18T06:01:02.195129+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": true,
+          "values": []
+        }
+      },
+      "must_not_appear": {
+        "email": [
+          "info@cherishfood.pk"
+        ]
+      }
+    },
+    {
+      "id": "zarib-foods",
+      "name": "Zarib Foods",
+      "start_url": "https://zaribfoods.com/",
+      "pages": [
+        {
+          "url": "https://zaribfoods.com/contact-us/",
+          "fixture": "zarib-contact.html",
+          "observed_at": "2026-12-18T06:01:09.561768+00:00",
+          "final_url": "https://zaribfoods.com/contact-us/",
+          "sha256": "cb307015ae8a3707b33c8677a7207768792b2e82279a7db7752e59dde8c4881a"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "info@zaribfoods.com",
+              "source_url": "https://zaribfoods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:09.561768+00:00"
+            }
+          ]
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+923214200710",
+              "source_url": "https://zaribfoods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:09.561768+00:00"
+            },
+            {
+              "value": "+923004043634",
+              "source_url": "https://zaribfoods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:09.561768+00:00"
+            },
+            {
+              "value": "+923054303713",
+              "source_url": "https://zaribfoods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:09.561768+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+923004043634",
+              "source_url": "https://zaribfoods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:09.561768+00:00"
+            }
+          ]
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "First Floor Amna Tower, 1-C, P-lll, PECO Road Lahore, Punjab, Pakistan",
+              "source_url": "https://zaribfoods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:09.561768+00:00"
+            },
+            {
+              "value": "Arzanipur Depalpur Road, Makkah Rice Mills, Kasur Punjab, Pakistan",
+              "source_url": "https://zaribfoods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:09.561768+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": true,
+          "values": []
+        }
+      },
+      "must_not_appear": {}
+    },
+    {
+      "id": "pak-agro-foods",
+      "name": "Pak Agro Foods",
+      "start_url": "https://pakagrofoods.com.pk/",
+      "pages": [
+        {
+          "url": "https://pakagrofoods.com.pk/contact-us",
+          "fixture": "pak-agro-contact.html",
+          "observed_at": "2026-12-18T06:01:10.495274+00:00",
+          "final_url": "https://pakagrofoods.com.pk/contact-us",
+          "sha256": "42ee4c5e2dac26e1e21261b34577e43c294004f871f9bb4d368fe965d905cb87"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": false,
+          "values": []
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "021-37522134",
+              "source_url": "https://pakagrofoods.com.pk/contact-us",
+              "observed_at": "2026-12-18T06:01:10.495274+00:00"
+            },
+            {
+              "value": "+92 300 3015904",
+              "source_url": "https://pakagrofoods.com.pk/contact-us",
+              "observed_at": "2026-12-18T06:01:10.495274+00:00"
+            },
+            {
+              "value": "+86 188 0019 3396",
+              "source_url": "https://pakagrofoods.com.pk/contact-us",
+              "observed_at": "2026-12-18T06:01:10.495274+00:00"
+            },
+            {
+              "value": "+968 99288001",
+              "source_url": "https://pakagrofoods.com.pk/contact-us",
+              "observed_at": "2026-12-18T06:01:10.495274+00:00"
+            },
+            {
+              "value": "+7 916 337-79-33",
+              "source_url": "https://pakagrofoods.com.pk/contact-us",
+              "observed_at": "2026-12-18T06:01:10.495274+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92 300 3015904",
+              "source_url": "https://pakagrofoods.com.pk/contact-us",
+              "observed_at": "2026-12-18T06:01:10.495274+00:00"
+            }
+          ]
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "Muhammadi Trade Tower, Office No. 806 New Challi, Karachi Sindh, Pakistan",
+              "source_url": "https://pakagrofoods.com.pk/contact-us",
+              "observed_at": "2026-12-18T06:01:10.495274+00:00"
+            },
+            {
+              "value": "Plot No. E-230, North Western Industrial Zone Opposite Indus Motor, Port Qasim Authority Karachi, Sindh, Pakistan",
+              "source_url": "https://pakagrofoods.com.pk/contact-us",
+              "observed_at": "2026-12-18T06:01:10.495274+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": false,
+          "values": []
+        }
+      },
+      "must_not_appear": {}
+    },
+    {
+      "id": "rashiii-foods",
+      "name": "Rashiii Food Company",
+      "start_url": "https://rashiii-foods.com/",
+      "pages": [
+        {
+          "url": "https://rashiii-foods.com/contact-us/",
+          "fixture": "rashiii-contact.html",
+          "observed_at": "2026-12-18T06:01:11.184185+00:00",
+          "final_url": "https://rashiii-foods.com/contact-us/",
+          "sha256": "bf3360b37ad8f37f09521d33c260ed4f3862b619cbdd90a7d55ec6ce8e2658b1"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "inquiry@rashiii-foods.com",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            },
+            {
+              "value": "Info@rashiii-foods.com",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            },
+            {
+              "value": "ahmedsheikh3322@gmail.com",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            }
+          ]
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92.321.2460858",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            },
+            {
+              "value": "+92.334.3916585",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            },
+            {
+              "value": "+92 213 5315 028",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92.334.3916585",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            }
+          ]
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "CC-28, 3rd Floor, Phase 1, Defence View, Defence Housing Society, Express Way, Karachi 75500 – Pakistan",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            },
+            {
+              "value": "49C, Street 7/a, Saba Avenue, Badar Commercial Area, Defence Housing Authority, Phase 5, Karachi 75500 Pakistan",
+              "source_url": "https://rashiii-foods.com/contact-us/",
+              "observed_at": "2026-12-18T06:01:11.184185+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": false,
+          "values": []
+        }
+      },
+      "must_not_appear": {}
+    },
+    {
+      "id": "chand-foods",
+      "name": "Chand Foods",
+      "start_url": "https://www.chandfoods.com/",
+      "pages": [
+        {
+          "url": "https://www.chandfoods.com/contact",
+          "fixture": "chand-contact.html",
+          "observed_at": "2026-12-18T06:01:11.878319+00:00",
+          "final_url": "https://www.chandfoods.com/contact",
+          "sha256": "029cb5354474f71e840a18aaa0d2ed5a785f41e845d2c048f5438d8e3f0eceff"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "accounts@chandfoods.com",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            },
+            {
+              "value": "chandfoods@chandfoods.com",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            },
+            {
+              "value": "exports@chandfoods.com",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            },
+            {
+              "value": "info@chandfoods.com",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            },
+            {
+              "value": "merachand@chandfoods.com",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            },
+            {
+              "value": "orders@chandfoods.com",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            },
+            {
+              "value": "sales@chandfoods.com",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            },
+            {
+              "value": "support@chandfoods.com",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            }
+          ]
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "0331 4900032",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "923314900032",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            }
+          ]
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "Alam Road, Gulberg II, Lahore, Punjab, Pakistan",
+              "source_url": "https://www.chandfoods.com/contact",
+              "observed_at": "2026-12-18T06:01:11.878319+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": false,
+          "values": []
+        }
+      },
+      "must_not_appear": {}
+    },
+    {
+      "id": "raizo-foods",
+      "name": "Raizo Foods",
+      "start_url": "https://raizofoods.com/",
+      "pages": [
+        {
+          "url": "https://raizofoods.com/contact-raizo-foods",
+          "fixture": "raizo-contact.html",
+          "observed_at": "2026-12-18T06:01:13.362489+00:00",
+          "final_url": "https://raizofoods.com/contact-raizo-foods",
+          "sha256": "e9c370a119ae703548878dd7b5a8332cb66f3567711d040ae2c6fb5fb86df55f"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "info@raizofoods.com",
+              "source_url": "https://raizofoods.com/contact-raizo-foods",
+              "observed_at": "2026-12-18T06:01:13.362489+00:00"
+            }
+          ]
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92 331 9955558",
+              "source_url": "https://raizofoods.com/contact-raizo-foods",
+              "observed_at": "2026-12-18T06:01:13.362489+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92 331 9955558",
+              "source_url": "https://raizofoods.com/contact-raizo-foods",
+              "observed_at": "2026-12-18T06:01:13.362489+00:00"
+            }
+          ]
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "Karachi, Pakistan",
+              "source_url": "https://raizofoods.com/contact-raizo-foods",
+              "observed_at": "2026-12-18T06:01:13.362489+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": false,
+          "values": []
+        }
+      },
+      "must_not_appear": {}
+    },
+    {
+      "id": "rb-foods",
+      "name": "R&B Foods",
+      "start_url": "https://www.rbfoods.com.pk/",
+      "pages": [
+        {
+          "url": "https://www.rbfoods.com.pk/about",
+          "fixture": "rb-about.html",
+          "observed_at": "2026-12-18T06:01:14.597406+00:00",
+          "final_url": "https://www.rbfoods.com.pk/about",
+          "sha256": "10ebc20fb1905ab9725e20469ac8d99e3ef8ef190ace70a78babb344ccabd9e4"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "ceo@rbfoods.com.pk",
+              "source_url": "https://www.rbfoods.com.pk/about",
+              "observed_at": "2026-12-18T06:01:14.597406+00:00"
+            },
+            {
+              "value": "chairman@rbfoods.com.pk",
+              "source_url": "https://www.rbfoods.com.pk/about",
+              "observed_at": "2026-12-18T06:01:14.597406+00:00"
+            },
+            {
+              "value": "muhammadzeeshanrafiq@gmail.com",
+              "source_url": "https://www.rbfoods.com.pk/about",
+              "observed_at": "2026-12-18T06:01:14.597406+00:00"
+            }
+          ]
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92 334 3734786",
+              "source_url": "https://www.rbfoods.com.pk/about",
+              "observed_at": "2026-12-18T06:01:14.597406+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92 334 3734786",
+              "source_url": "https://www.rbfoods.com.pk/about",
+              "observed_at": "2026-12-18T06:01:14.597406+00:00"
+            }
+          ]
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "Shorkot, District Jhang, Punjab, Pakistan",
+              "source_url": "https://www.rbfoods.com.pk/about",
+              "observed_at": "2026-12-18T06:01:14.597406+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "Syed Basit Sultan Bukhari",
+              "source_url": "https://www.rbfoods.com.pk/about",
+              "observed_at": "2026-12-18T06:01:14.597406+00:00"
+            },
+            {
+              "value": "Muhammad Rafique",
+              "source_url": "https://www.rbfoods.com.pk/about",
+              "observed_at": "2026-12-18T06:01:14.597406+00:00"
+            }
+          ]
+        }
+      },
+      "must_not_appear": {}
+    },
+    {
+      "id": "shangrila-foods",
+      "name": "Shangrila Foods",
+      "start_url": "https://shangrila.com.pk/",
+      "pages": [
+        {
+          "url": "https://shangrila.com.pk/contact.php",
+          "fixture": "shangrila-contact.html",
+          "observed_at": "2026-12-18T06:01:16.741666+00:00",
+          "final_url": "https://shangrila.com.pk/contact.php",
+          "sha256": "6168e8f4579caf340356a1769c0263a5e0f12faa287edd079b520881976d69fa"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": []
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "+92 21 34375654",
+              "source_url": "https://shangrila.com.pk/contact.php",
+              "observed_at": "2026-12-18T06:01:16.741666+00:00"
+            },
+            {
+              "value": "+92 21 34375656",
+              "source_url": "https://shangrila.com.pk/contact.php",
+              "observed_at": "2026-12-18T06:01:16.741666+00:00"
+            },
+            {
+              "value": "+92 321 2432944",
+              "source_url": "https://shangrila.com.pk/contact.php",
+              "observed_at": "2026-12-18T06:01:16.741666+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": []
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "5th Floor Ebrahim Alibhai Tower, M.C.H.S, Block 7/8 Main Shahrah-e-Faisal, Karachi-75350, Pakistan",
+              "source_url": "https://shangrila.com.pk/contact.php",
+              "observed_at": "2026-12-18T06:01:16.741666+00:00"
+            },
+            {
+              "value": "F-33, S.I.T.E. Phase II, Super Highway, Karachi Pakistan",
+              "source_url": "https://shangrila.com.pk/contact.php",
+              "observed_at": "2026-12-18T06:01:16.741666+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": false,
+          "values": []
+        }
+      },
+      "must_not_appear": {}
+    },
+    {
+      "id": "sharmeen-foods",
+      "name": "Sharmeen Foods",
+      "start_url": "https://www.sharmeenfoods.com/",
+      "pages": [
+        {
+          "url": "https://www.sharmeenfoods.com/contact-us.php",
+          "fixture": "sharmeen-contact.html",
+          "observed_at": "2026-12-18T06:01:17.701197+00:00",
+          "final_url": "https://www.sharmeenfoods.com/contact-us.php",
+          "sha256": "6d6d733c43c11b0323ab81a7425e51cd57196bebe80c1eb34b8565aacd96728a"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "feedback@sharmeengroup.com",
+              "source_url": "https://www.sharmeenfoods.com/contact-us.php",
+              "observed_at": "2026-12-18T06:01:17.701197+00:00"
+            },
+            {
+              "value": "info@sharmeengroup.com",
+              "source_url": "https://www.sharmeenfoods.com/contact-us.php",
+              "observed_at": "2026-12-18T06:01:17.701197+00:00"
+            },
+            {
+              "value": "sf.export@sharmeengroup.com",
+              "source_url": "https://www.sharmeenfoods.com/contact-us.php",
+              "observed_at": "2026-12-18T06:01:17.701197+00:00"
+            }
+          ]
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "0092-21-32415803",
+              "source_url": "https://www.sharmeenfoods.com/contact-us.php",
+              "observed_at": "2026-12-18T06:01:17.701197+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "923097772321",
+              "source_url": "https://www.sharmeenfoods.com/contact-us.php",
+              "observed_at": "2026-12-18T06:01:17.701197+00:00"
+            }
+          ]
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "5TH Floor Haji Adam Chambers, Altaf Hussain Road, New Challi , I.I Chundigarh , Karachi , Pakistan",
+              "source_url": "https://www.sharmeenfoods.com/contact-us.php",
+              "observed_at": "2026-12-18T06:01:17.701197+00:00"
+            },
+            {
+              "value": "Survey No. 1555/1556/1557 Deh Wasriyo-Wahan Tapo Shah Laani Taluka & District Khairpur Mirus, Pakistan",
+              "source_url": "https://www.sharmeenfoods.com/contact-us.php",
+              "observed_at": "2026-12-18T06:01:17.701197+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": false,
+          "values": []
+        }
+      },
+      "must_not_appear": {}
+    },
+    {
+      "id": "quice-foods",
+      "name": "Quice Food Industries",
+      "start_url": "https://www.quice.com.pk/",
+      "pages": [
+        {
+          "url": "https://www.quice.com.pk/company-information/",
+          "fixture": "quice-company.html",
+          "observed_at": "2026-12-18T06:01:24.230344+00:00",
+          "final_url": "https://www.quice.com.pk/company-information/",
+          "sha256": "eaaf0c31407a8633980e77bc6dacbf18f8ff158f9bdb5841cc32b21a72ba7b26"
+        }
+      ],
+      "expected": {
+        "email": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "Export@quice.com.pk",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Marketing@quice.com.pk",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Sales@quice.com.pk",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "info@quice.com.pk",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "it@quice.com.pk",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            }
+          ]
+        },
+        "phone": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "(+92) 300 0996987",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "(+92) 21 34857176",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "(+92) 21 34857179",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            }
+          ]
+        },
+        "whatsapp": {
+          "reviewed": true,
+          "values": []
+        },
+        "address": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "WS7, Madina Palace, Mezzanine Floor, Faran Co-operative Society, Dhoraji Colony, Karachi, Pakistan",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Sher Zaman Plaza, Near Rahimabad, Post Office, G.T.Road ,Rahimabad, SWAT",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "F-10-12, Behind Outsuka Company, Near Nazar Chowrangi, H.I.T.E, HUB, Distt. Lasbela, Baluchistan",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            }
+          ]
+        },
+        "person": {
+          "reviewed": true,
+          "values": [
+            {
+              "value": "Mr. Muhammad Atif",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Mr. Qazi Muhammad Imran",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Ms. Saba Irfan",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Ms. Hina Faiyaz",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Mr. Fakhir Ahmed",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Mr. Salman Haroon",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Mr. Muhammad Siraj",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            },
+            {
+              "value": "Mr. Sardar Iftikhar Ahmed",
+              "source_url": "https://www.quice.com.pk/company-information/",
+              "observed_at": "2026-12-18T06:01:24.230344+00:00"
+            }
+          ]
+        }
+      },
+      "must_not_appear": {}
+    }
+  ]
+}

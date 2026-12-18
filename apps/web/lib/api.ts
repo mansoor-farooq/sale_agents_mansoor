@@ -276,6 +276,15 @@ export const api = {
       body: JSON.stringify({ content, noteType }),
     });
   },
+  getLeadStatusCounts(campaignId?: string) {
+    return request<{
+      total: number;
+      byStatus: Record<string, number>;
+      verified: number;
+      likely: number;
+      needsReview: number;
+    }>(`/api/leads/status-counts${toQueryString({ campaignId })}`);
+  },
   getLeadAudit(id: string) {
     return request<AuditLogItem[]>(`/api/leads/${id}/audit`);
   },
