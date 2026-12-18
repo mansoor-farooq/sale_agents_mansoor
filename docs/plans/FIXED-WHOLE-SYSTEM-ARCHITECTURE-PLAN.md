@@ -304,7 +304,7 @@ After any API/web slice also: `npx tsc --noEmit` in `apps/api` and `apps/web`, `
 
 | Slice | Status | Evidence (commit, test counts, date) |
 |---|---|---|
-| S0 baseline and checkpoint | [x] | 2026-12-18: checkpoint `f062fa9` on `codex/pre-extraction-v2-checkpoint`, tag `checkpoint/pre-extraction-v2`; work branch `feat/website-extraction-v2`. Agent pytest: 513 passed, 1 cache warning. API `npx jest`: worker `spawn EPERM` (0 tests run); `npx jest --runInBand`: 27 suites / 156 tests passed, 1 suite / 1 test skipped. `.gravitas` runtime files excluded from checkpoint. |
+| S0 baseline and checkpoint | [x] | 2026-12-18: checkpoint `f062fa9` on `codex/pre-extraction-v2-checkpoint`, tag `checkpoint/pre-extraction-v2`; work branch `feat/website-extraction-v2`. Agent pytest: 513 passed, 1 cache warning. API `npx jest`: sandbox worker `spawn EPERM` (0 tests run); elevated exact command: 27 suites / 156 tests passed, 1 suite / 1 test skipped. `npx jest --runInBand` also passed with the same counts. `.gravitas` runtime files excluded from checkpoint. |
 | S1 golden set and measurement | [ ] | |
 | S2 extraction core | [ ] | |
 | S3 domain and identity | [ ] | |
