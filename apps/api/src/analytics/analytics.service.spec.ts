@@ -11,10 +11,15 @@ describe('AnalyticsService pilot reconciliation', () => {
     const prisma: any = {
       campaign: { findMany: jest.fn().mockResolvedValue(campaigns) },
       lead: {
-        groupBy: jest.fn().mockResolvedValue([
-          { campaignId: 'campaign-a', _count: { _all: 3 } },
-          { campaignId: 'campaign-b', _count: { _all: 1 } },
-        ]),
+        groupBy: jest.fn()
+          .mockResolvedValueOnce([
+            { campaignId: 'campaign-a', _count: { _all: 5 } },
+            { campaignId: 'campaign-b', _count: { _all: 1 } },
+          ])
+          .mockResolvedValueOnce([
+            { campaignId: 'campaign-a', _count: { _all: 3 } },
+            { campaignId: 'campaign-b', _count: { _all: 1 } },
+          ]),
       },
     };
     const service = new AnalyticsService(prisma);
@@ -26,7 +31,8 @@ describe('AnalyticsService pilot reconciliation', () => {
           campaignName: 'Pilot A',
           campaignStatus: 'COMPLETED',
           recordedQualified: 3,
-          linkedLeadCount: 3,
+          linkedLeadCount: 5,
+          linkedQualifiedCount: 3,
           variance: 0,
           reconciliationStatus: 'MATCH',
         },
@@ -36,6 +42,7 @@ describe('AnalyticsService pilot reconciliation', () => {
           campaignStatus: 'FAILED',
           recordedQualified: 2,
           linkedLeadCount: 1,
+          linkedQualifiedCount: 1,
           variance: -1,
           reconciliationStatus: 'REVIEW',
         },
@@ -49,6 +56,33 @@ describe('AnalyticsService pilot reconciliation', () => {
       by: ['campaignId'],
       where: { orgId, campaignId: { in: ['campaign-a', 'campaign-b'] } },
     }));
+    expect(prisma.lead.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ leadCategory: { in: ['HOT', 'STRONG'] } }),
+    }));
+  });
+
+  it('does not flag saved Needs-review leads as a mismatch when 0 qualified are recorded', async () => {
+    const prisma: any = {
+      campaign: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'campaign-c', name: 'Pilot C', status: 'COMPLETED', totalQualified: 0 },
+        ]),
+      },
+      lead: {
+        groupBy: jest.fn()
+          .mockResolvedValueOnce([{ campaignId: 'campaign-c', _count: { _all: 1 } }])
+          .mockResolvedValueOnce([]),
+      },
+    };
+    const { items } = await new AnalyticsService(prisma).getPilotReconciliation(orgId);
+
+    expect(items[0]).toMatchObject({
+      linkedLeadCount: 1,
+      linkedQualifiedCount: 0,
+      recordedQualified: 0,
+      variance: 0,
+      reconciliationStatus: 'MATCH',
+    });
   });
 
   it('returns an empty reconciliation without querying leads when there are no campaigns', async () => {

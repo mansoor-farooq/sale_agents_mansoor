@@ -317,6 +317,7 @@ export interface PilotReconciliationResponse {
     campaignStatus: string;
     recordedQualified: number;
     linkedLeadCount: number;
+    linkedQualifiedCount: number;
     variance: number;
     reconciliationStatus: 'MATCH' | 'REVIEW';
   }>;

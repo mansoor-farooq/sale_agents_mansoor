@@ -198,7 +198,7 @@ export default function DashboardPage() {
         <CardHeader>
           <CardTitle>Pilot Campaign Reconciliation</CardTitle>
           <CardDescription>
-            Run-reported qualified leads compared with lead records currently linked to each campaign.
+            Run-reported qualified leads compared with linked leads rated Hot or Strong. Saved leads still in review are linked but not qualified.
           </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -225,6 +225,7 @@ export default function DashboardPage() {
                   <th className="py-2 pr-3 font-medium">Run status</th>
                   <th className="py-2 pr-3 font-medium">Run-qualified</th>
                   <th className="py-2 pr-3 font-medium">Linked lead rows</th>
+                  <th className="py-2 pr-3 font-medium">Linked qualified</th>
                   <th className="py-2 pr-3 font-medium">Variance</th>
                   <th className="py-2 font-medium">Reconciliation</th>
                 </tr>
@@ -236,6 +237,7 @@ export default function DashboardPage() {
                     <td className="py-2.5 pr-3"><Badge variant="outline">{item.campaignStatus}</Badge></td>
                     <td className="py-2.5 pr-3 tabular-nums">{item.recordedQualified}</td>
                     <td className="py-2.5 pr-3 tabular-nums">{item.linkedLeadCount}</td>
+                    <td className="py-2.5 pr-3 tabular-nums">{item.linkedQualifiedCount}</td>
                     <td className="py-2.5 pr-3 tabular-nums">{item.variance > 0 ? `+${item.variance}` : item.variance}</td>
                     <td className="py-2.5">
                       <Badge

@@ -31,17 +31,33 @@ export class AnalyticsService {
     const linkedLeadCountByCampaign = new Map(
       linkedLeads.map((group) => [group.campaignId, group._count._all]),
     );
+    // The agent records "qualified" as HOT/STRONG leads, so reconcile against
+    // the same rule. Saved Needs-review leads are linked but not qualified.
+    const linkedQualified = await this.prisma.lead.groupBy({
+      by: ['campaignId'],
+      where: {
+        orgId,
+        campaignId: { in: campaigns.map((campaign) => campaign.id) },
+        leadCategory: { in: [LeadCategory.HOT, LeadCategory.STRONG] },
+      },
+      _count: { _all: true },
+    });
+    const linkedQualifiedByCampaign = new Map(
+      linkedQualified.map((group) => [group.campaignId, group._count._all]),
+    );
 
     return {
       items: campaigns.map((campaign) => {
         const linkedLeadCount = linkedLeadCountByCampaign.get(campaign.id) ?? 0;
-        const variance = linkedLeadCount - campaign.totalQualified;
+        const linkedQualifiedCount = linkedQualifiedByCampaign.get(campaign.id) ?? 0;
+        const variance = linkedQualifiedCount - campaign.totalQualified;
         return {
           campaignId: campaign.id,
           campaignName: campaign.name,
           campaignStatus: campaign.status,
           recordedQualified: campaign.totalQualified,
           linkedLeadCount,
+          linkedQualifiedCount,
           variance,
           reconciliationStatus: variance === 0 ? 'MATCH' : 'REVIEW',
         };
