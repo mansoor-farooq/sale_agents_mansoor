@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "node tools/dev/start-all.mjs",
     "dev:turbo": "turbo run dev",
+    "setup:local": "node tools/setup/setup-local.mjs",
+    "verify": "node tools/setup/verify.mjs",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
