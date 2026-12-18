@@ -36,6 +36,8 @@ def _isolate_from_local_config(monkeypatch, request):
         monkeypatch.setattr(provider_policy, "FREE_ONLY_LOCKDOWN", False)
     # Crawler tests rely on the defaults, not on whatever the local .env holds.
     for name, field in type(settings).model_fields.items():
-        if name.startswith("SCRAPER_"):
+        # Same for extraction switches: the owner's .env may turn them ON, but
+        # tests pin the code defaults and opt in per test with monkeypatch.
+        if name.startswith(("SCRAPER_", "EXTRACT_")):
             monkeypatch.setattr(settings, name, field.default)
     monkeypatch.setattr(socket, "getaddrinfo", _local_only)

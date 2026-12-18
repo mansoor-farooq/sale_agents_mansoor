@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+import re
 import time
 
 import httpx
@@ -63,6 +64,40 @@ _INDUSTRY_OSM_FILTERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("textile", ('["industrial"]', '["craft"]', '["shop"~"clothes|fabric"]')),
 )
 _DEFAULT_OSM_FILTERS = ('["shop"]', '["office"]', '["amenity"~"clinic|hospital|restaurant|bank"]', '["industrial"]')
+
+
+_NON_COMPANY_TAG_KEYS = ("railway", "public_transport", "highway", "power", "aeroway", "waterway")
+_NON_COMPANY_CRAFTS = {
+    "electrician", "car_repair", "plumber", "carpenter", "painter", "hvac", "locksmith",
+    "tailor", "shoemaker", "photographer", "key_cutter", "roofer", "gardener", "cleaning",
+}
+_NON_COMPANY_SHOPS = {"car_repair", "car", "motorcycle", "hairdresser", "beauty", "tailor", "mobile_phone"}
+_NON_COMPANY_AMENITIES = {
+    "place_of_worship", "school", "college", "university", "kindergarten", "police", "fire_station",
+    "bus_station", "parking", "toilets", "bench", "fuel", "grave_yard", "courthouse", "townhall",
+}
+_NON_COMPANY_NAME_RE = re.compile(
+    r"\b(grid station|sub ?station|railway station|bus (stop|stand|terminal)|masjid|mosque|"
+    r"jamia|madrasa|school|college|university|police|graveyard|workshop|mechanic|electrician|"
+    r"car (ac )?repair|auto (electric|repair))\b",
+    re.IGNORECASE,
+)
+
+
+def _osm_non_company_reason(tags: dict[str, Any], name: str) -> str | None:
+    """Positive evidence that an OSM element is infrastructure/a service trade, not a buyer company."""
+    for key in _NON_COMPANY_TAG_KEYS:
+        if tags.get(key):
+            return f"osm_non_company:{key}"
+    if str(tags.get("craft") or "").lower() in _NON_COMPANY_CRAFTS:
+        return "osm_non_company:service_trade"
+    if str(tags.get("shop") or "").lower() in _NON_COMPANY_SHOPS:
+        return "osm_non_company:consumer_shop"
+    if str(tags.get("amenity") or "").lower() in _NON_COMPANY_AMENITIES:
+        return "osm_non_company:public_amenity"
+    if _NON_COMPANY_NAME_RE.search(name):
+        return "osm_non_company:name"
+    return None
 
 
 def _osm_filters_for_industry(industry: str | None) -> tuple[str, ...]:
@@ -330,6 +365,11 @@ class OSMOverpassSource(BaseSource):
                 domain = extract_domain(website or email)
                 dedupe_key = domain or f"{normalize_name(name)}:{city.lower()}"
                 if dedupe_key in seen:
+                    continue
+
+                non_company = _osm_non_company_reason(tags, name)
+                if non_company:
+                    rejected.append({"name": name, "source_url": source_url, "reason": non_company})
                     continue
 
                 raw_data = {"osm_tags": tags, "osm_id": el_id, "osm_type": el_type}

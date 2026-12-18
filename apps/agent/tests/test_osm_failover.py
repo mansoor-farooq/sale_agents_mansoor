@@ -176,3 +176,24 @@ def test_empty_answer_reports_the_endpoint_that_actually_answered():
 
     empties = [p for p in params["_source_provenance"] if p["status"] == "EMPTY"]
     assert empties and empties[0]["source_url"] == OVERPASS_ASIA_URL
+
+
+def test_infrastructure_and_service_trades_are_rejected_at_source_with_reason():
+    source = OSMOverpassSource(cache=MemoryCache(), rate_limiter=AsyncMock())
+    elements = [
+        {"type": "node", "id": 1, "tags": {"name": "Creek City Grid Station", "power": "substation"}},
+        {"type": "node", "id": 2, "tags": {"name": "Hyderabad Railway Station", "railway": "station"}},
+        {"type": "node", "id": 3, "tags": {"name": "Dua car AC Repair", "craft": "car_repair"}},
+        {"type": "node", "id": 4, "tags": {"name": "Pioneer Foods (Pvt.) Ltd", "industrial": "food"}},
+    ]
+    client = _routed_client({u: _response({"elements": elements}) for u in OVERPASS_API_URLS})
+    params = {"city": "Karachi", "country": "Pakistan", "industry": "food", "limit": 10, "sales_only": False}
+
+    with patch("sources.layer_j_osm.httpx.AsyncClient", return_value=client):
+        rows = asyncio.run(source.discover(params))
+
+    assert [r.name for r in rows] == ["Pioneer Foods (Pvt.) Ltd"]
+    reasons = {r["name"]: r["reason"] for r in params["_rejected_candidates"]}
+    assert reasons["Creek City Grid Station"] == "osm_non_company:power"
+    assert reasons["Hyderabad Railway Station"] == "osm_non_company:railway"
+    assert reasons["Dua car AC Repair"] == "osm_non_company:service_trade"
