@@ -210,7 +210,7 @@ try {
   console.log('\n[dev] all services are ready:');
   console.log('      Web   http://localhost:5000');
   console.log('      API   http://localhost:5001/api/health');
-  console.log('      Agent http://localhost:8001/health');
+  console.log(`      Agent http://localhost:${agentPort}/health`);
   console.log('[dev] press Ctrl+C once to stop all three services.');
   await new Promise(() => {});
 } catch (error) {

@@ -216,7 +216,7 @@ export class CampaignsService {
     mode: string;
     config: Prisma.JsonValue;
   }): Promise<{ ok: true; totalJobs: number } | { ok: false; reason: string }> {
-    const agentUrl = process.env.AGENT_SERVICE_URL || 'http://localhost:8001';
+    const agentUrl = process.env.AGENT_SERVICE_URL || `http://127.0.0.1:${process.env.AGENT_PORT || 5002}`;
     try {
       const config = campaign.config && typeof campaign.config === 'object' && !Array.isArray(campaign.config)
         ? { ...campaign.config as Record<string, unknown> }

@@ -1,0 +1,27 @@
+{
+  "task_id": "conversation-17ca62e08a2d65b2a786405a",
+  "session_key": "conversation-17ca62e08a2d65b2a786405a",
+  "contract": "./contract.json",
+  "phase": "recon",
+  "completed_criteria": [],
+  "pending_criteria": [],
+  "files_touched": [],
+  "known_failures": [],
+  "read_files": [
+    "E:\\sale_agents\\apps\\agent\\agents\\a1_discovery.py",
+    "E:\\sale_agents\\apps\\agent\\agents\\a2_identity.py",
+    "E:\\sale_agents\\apps\\agent\\agents\\a3_research.py",
+    "E:\\sale_agents\\apps\\agent\\agents\\a5_dm_finder.py",
+    "E:\\sale_agents\\apps\\agent\\bench\\reports\\2026-12-12_real_free_fmcg_pilot_v3.md",
+    "E:\\sale_agents\\apps\\agent\\sources\\waterfall.py",
+    "E:\\sale_agents\\apps\\agent\\tools\\db.py",
+    "E:\\sale_agents\\apps\\agent\\tools\\query_builder.py",
+    "E:\\sale_agents\\docs\\codex\\TASK-campaign-contacts.md"
+  ],
+  "background_tasks": [],
+  "impact_graph": {},
+  "last_successful_action": null,
+  "next_action": "Begin reconnaissance; formalize criteria for strict verification",
+  "created_at": "2026-12-17T05:44:17.825909+00:00",
+  "last_updated": "2026-12-17T05:46:55.111952+00:00"
+}
