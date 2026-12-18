@@ -31,6 +31,20 @@ INTERNAL_ONLY_CONFIG_KEYS = frozenset(
 )
 
 
+def split_crawl_not_read(crawl_summary: dict) -> tuple[int, int, int]:
+    """Return (unread, not_found, documents_not_parsed) page counts from a crawl summary.
+
+    - not_found: a 404 on a path we merely probed (/contact, /about, /team): the page does not
+      exist, which is not a read failure.
+    - documents_not_parsed: linked files we never open (e.g. PDF profiles, UNSUPPORTED_CONTENT).
+    - unread: every other outcome (robots, blocked, timeout, ...); only these make a crawl PARTIAL.
+    All three stay visible to the user; none is dropped.
+    """
+    items = crawl_summary.get("not_read") or []
+    not_found = sum(1 for item in items if item.get("outcome") == "NOT_FOUND")
+    documents = sum(1 for item in items if item.get("outcome") == "UNSUPPORTED_CONTENT")
+    return len(items) - not_found - documents, not_found, documents
+
 def require_internal_caller(
     request: Request,
     x_internal_secret: str | None = Header(default=None),
@@ -265,13 +279,16 @@ async def _run_lead_enrichment_scoped(task_id: str, context: dict[str, Any], org
             dms,
         )
         crawl_summary = company.raw_data.get("website_crawl") or {}
-        partial = bool(crawl_summary.get("not_read") or crawl_summary.get("stopped_because"))
+        unread_count, not_found_count, documents_count = split_crawl_not_read(crawl_summary)
+        partial = bool(unread_count or crawl_summary.get("stopped_because"))
         job.update({
             "status": "PARTIAL" if partial else "COMPLETED",
             "decisionMakersFound": len(dms),
             "emailsFound": len(company.raw_data.get("website_emails") or []),
             "websiteAccess": website_access or "READABLE",
-            "crawlNotReadCount": len(crawl_summary.get("not_read") or []),
+            "crawlNotReadCount": unread_count,
+            "crawlNotFoundCount": not_found_count,
+            "crawlDocumentsNotParsedCount": documents_count,
             "emailSourceUrl": email_source_url,
             "phoneSourceUrl": phone_source_url,
             "paidApiCalls": 0,

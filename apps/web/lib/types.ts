@@ -269,6 +269,10 @@ export interface LeadEnrichmentJob {
   decisionMakersFound?: number;
   emailsFound?: number;
   crawlNotReadCount?: number;
+  /** Probed pages that returned 404: the page does not exist, which is not a read failure. */
+  crawlNotFoundCount?: number;
+  /** Linked files (e.g. PDF profiles) the crawler does not open; informational, not a read failure. */
+  crawlDocumentsNotParsedCount?: number;
   websiteAccess?: string;
   emailSourceUrl?: string | null;
   phoneSourceUrl?: string | null;

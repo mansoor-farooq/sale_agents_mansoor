@@ -204,6 +204,8 @@ export default function LeadDetailPage() {
                 <p className="text-[11px] text-muted-foreground">
                   {enrichmentStatusQuery.data.emailsFound ?? 0} public email(s), {enrichmentStatusQuery.data.decisionMakersFound ?? 0} decision maker(s); free-only.
                   {enrichmentStatusQuery.data.status === 'PARTIAL' ? ` ${enrichmentStatusQuery.data.crawlNotReadCount ?? 0} page(s) could not be read.` : ''}
+                  {(enrichmentStatusQuery.data.crawlNotFoundCount ?? 0) > 0 ? ` ${enrichmentStatusQuery.data.crawlNotFoundCount} expected page(s) do not exist on the site (404).` : ''}
+                  {(enrichmentStatusQuery.data.crawlDocumentsNotParsedCount ?? 0) > 0 ? ` ${enrichmentStatusQuery.data.crawlDocumentsNotParsedCount} linked document(s) (e.g. PDF) were not opened.` : ''}
                 </p>
               )}
               {(enrichMutation.isError || enrichmentStatusQuery.data?.status === 'FAILED' || enrichmentStatusQuery.isError) && (

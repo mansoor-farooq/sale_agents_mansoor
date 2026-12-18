@@ -46,3 +46,22 @@ Leave `L1/L2/L4/L6` OFF until these three are stable.
 - Offline bench OFF -> ON: whatsapp tp 0 -> 7 (recall 0 -> 0.875, fp 0); email/phone/person unchanged. Address precision 0.18 -> 0.12 (fp 9 -> 15): JSON-LD `streetAddress` adds a street-only claim next to the full address. Fix added: `_drop_prefix_fragments` keeps street-only fragments from shadowing `company.full_address` (claims still keep the JSON-LD evidence). Bench exit code stays 1 (known open provenance gate, 9 ungrounded in both modes).
 - Live Cherish refresh (free-only, paidApiCalls 0): mainEmail, both phones, whatsappNumber `+923716502018`, hasWhatsappBusiness true, fullAddress, city Lahore, province Punjab all saved.
 - Open after L5: `publicContacts` returns emails/whatsapps/addresses empty while phones repeat 8x (claims are re-added on every refresh, not deduped); `crawlNotReadCount` still 3 until L3. Next flag: EXTRACT_L0_DOMAIN_FIX after re-checking AG-PRE-01..03.
+
+### 2026-12-18 — EXTRACT_L0_DOMAIN_FIX ON (dev only, env var, together with L5)
+- AG-PRE-01..03 re-checked in code: A2 accepts `VERIFIED`/`PASS` and keeps domain on `UNVERIFIED_FETCH_FAILED`; email-domain self-corroboration (`observed_email_domain_match`) sets `official_domain`; cache namespace `official_domain_resolution_v2`, transient failures not cached; `removeprefix("www.")`.
+- Live resolve (free fetch), company with only `info@cherishfoods.pk`, no website: flag OFF -> `UNKNOWN`; flag ON -> `VERIFIED cherishfoods.pk`. Same email with name "Totally Different Traders" -> `UNKNOWN` (name not on page); `@gmail.com` -> `UNKNOWN` (freemail not allowed).
+- Cherish refresh with L5+L0 ON: no regression (website/domain/email/phones/WhatsApp/city kept, publicContacts emails 3 / phones 8 / whatsapps 1 / addresses 1, no persist errors, paidApiCalls 0).
+- Not exercised live: the A2 campaign-discovery path (needs a paid/discovery run). Covered only by the 11 S3/domain tests. Next: EXTRACT_L3_CRAWL_V2.
+
+### 2026-12-18 — EXTRACT_L3_CRAWL_V2 ON (dev only, env var, with L5 + L0)
+- Live crawl compare OFF vs ON on 10 golden sites (free, robots-aware): ON read extra useful pages on 2 sites (quice: `/board-of-directors`, `/company-information`, `/careers`; shangrila: `/careers.php`), same pages on the other 8. ON also lists linked company-profile PDFs as `UNSUPPORTED_CONTENT` not-read (3 sites) — honest, not fetched. Time within noise except quice 18s -> 39s (3 more pages).
+- Correction to the audit: Cherish `/contact-cherish-foods` and `/about-cherish-foods` were ALREADY read with L3 OFF (substring markers "contact"/"about"). L3 does not change Cherish.
+- Remaining "pages could not be read: 3" on Cherish is the fixed `/contact`, `/about`, `/team` probes returning 404 (NOT_FOUND) — fetched regardless of L3. Now 4 with the PDF. NOT_FOUND on a guessed path is not a site failure; the UI headline should not count it (open item, S5-style wording fix, needs your OK because "failures stay visible").
+- Cherish refresh with L5+L0+L3: no regression, paidApiCalls 0.
+
+### 2026-12-18 — 404 probe wording fixed
+- Agent now splits crawl not-read into `crawlNotReadCount` (real failures: robots, blocked, timeout, unsupported document, ...) and new `crawlNotFoundCount` (NOT_FOUND on probed paths). Only real failures make a refresh PARTIAL. Web shows both: "N page(s) could not be read." and "M expected page(s) do not exist on the site (404)." Nothing is hidden.
+- Live Cherish: `unread=1` (company-profile PDF, UNSUPPORTED_CONTENT), `notFound=3`, still PARTIAL because of the PDF. Open decision: treat unparsed PDFs as "not read" (current, honest) or as a separate "documents not parsed" note.
+
+### 2026-12-18 — PDF/documents note split out
+- Third count `crawlDocumentsNotParsedCount` (UNSUPPORTED_CONTENT, e.g. company-profile PDFs). Not a read failure, so it no longer forces PARTIAL; web shows "N linked document(s) (e.g. PDF) were not opened." Real failures (robots, blocked, timeout, ...) still count as unread and still make PARTIAL.
