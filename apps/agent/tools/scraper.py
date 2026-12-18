@@ -22,6 +22,7 @@ from tools.cache_manager import CacheManager
 from tools.page_facts import (
     EMAIL_REGEX,
     PHONE_REGEX,
+    detect_platform,
     extract_claims,
     extract_list_candidates,
     format_address,
@@ -136,10 +137,12 @@ class ScrapedPage:
     cache_status: str = "MISS"
     circuit_status: str = "CLOSED"
     source_ttl_days: int | None = None
+    platform: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "url": self.url,
+            "platform": self.platform,
             "final_url": self.final_url,
             "status_code": self.status_code,
             "title": self.title,
@@ -540,6 +543,7 @@ def parse_html_content(url: str, html: str, status_code: int = 200, method: str 
         claims=claims,
         list_candidates=extract_list_candidates(url, soup, nodes),
         clean_markdown=clean_markdown[:12000],
+        platform=detect_platform(html or "") if is_feature_enabled("EXTRACT_L1_FINGERPRINT") else "",
     )
 
 

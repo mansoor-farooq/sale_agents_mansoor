@@ -65,3 +65,10 @@ Leave `L1/L2/L4/L6` OFF until these three are stable.
 
 ### 2026-12-18 — PDF/documents note split out
 - Third count `crawlDocumentsNotParsedCount` (UNSUPPORTED_CONTENT, e.g. company-profile PDFs). Not a read failure, so it no longer forces PARTIAL; web shows "N linked document(s) (e.g. PDF) were not opened." Real failures (robots, blocked, timeout, ...) still count as unread and still make PARTIAL.
+
+### 2026-12-18 — EXTRACT_L1_FINGERPRINT + EXTRACT_L2_STRUCTURED wired (flags still default OFF)
+- Finding: S7 had only added `detect_platform()` and the two flags. Nothing called the function, and no L2 code existed, so turning either flag ON changed nothing. The earlier S7 "PASS" covered the helper and a malformed-JSON-LD test only.
+- L1 now wired: `ScrapedPage.platform` is set from `detect_platform(html)` in `parse_html_content` only when `EXTRACT_L1_FINGERPRINT` is ON (empty string when OFF). Headers are not available at that point, so detection is HTML-only.
+- L2 partly wired: microdata `itemprop` telephone/email/streetAddress/addressLocality inside Organization/LocalBusiness-type `itemscope` blocks become claims (`method=microdata`, excerpt = the value text found in the page; Person scopes ignored). JSON-LD `@graph` and `og:site_name` were already handled by existing code.
+- NOT done for L2: robots.txt `Sitemap:` discovery / nested sitemap index feeding L3, public `/wp-json` and Shopify/Woo page reads, and passing the detected platform into crawl routing. L1 currently only labels the page.
+- Checks: new tests in `test_s7_platform_layers.py` (flags OFF = old behavior, platform only when ON, microdata verbatim + org-scoped); agent `pytest -q` 561 passed; offline bench OFF vs ON field metrics identical (the 10 golden sites carry no org microdata), exit code 1 is the known provenance gate. Live Cherish Refresh/Enrich with both flags ON NOT run.

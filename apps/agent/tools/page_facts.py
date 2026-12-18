@@ -78,6 +78,36 @@ def detect_platform(html: str, headers: dict[str, str] | None = None) -> str:
     return "UNKNOWN"
 
 
+_MICRODATA_FIELDS = {
+    "telephone": "phone",
+    "email": "email",
+    "streetaddress": "address",
+    "addresslocality": "city",
+}
+_MICRODATA_ORG_RE = re.compile(r"schema\.org/(?:organization|localbusiness|corporation|store|restaurant|foodestablishment)", re.I)
+
+
+def extract_microdata(soup: BeautifulSoup) -> list[tuple[str, str, str]]:
+    """L2: (field, value, verbatim_markup) from itemprop tags inside Organization/LocalBusiness itemscopes."""
+    results: list[tuple[str, str, str]] = []
+    for scope in soup.find_all(attrs={"itemscope": True, "itemtype": _MICRODATA_ORG_RE}):
+        for tag in scope.find_all(attrs={"itemprop": True}):
+            field = _MICRODATA_FIELDS.get(str(tag.get("itemprop") or "").strip().lower())
+            if not field:
+                continue
+            href = str(tag.get("href") or "")
+            if href.lower().startswith(("tel:", "mailto:")):
+                value = href.split(":", 1)[1].split("?", 1)[0].strip()
+            else:
+                value = str(tag.get("content") or "").strip() or tag.get_text(" ", strip=True)
+            if value:
+                # BeautifulSoup re-serializes tags (attribute order changes), so the
+                # excerpt is the value text itself, which is verbatim in the page.
+                visible_text = tag.get_text(" ", strip=True)
+                results.append((field, value, visible_text if visible_text and not href else value))
+    return results
+
+
 def decode_cfemail(hex_str: str) -> str | None:
     """Decode Cloudflare data-cfemail hex string."""
     cleaned = (hex_str or "").strip()
@@ -323,6 +353,10 @@ def extract_claims(
             for kind in kinds:
                 if str(kind or "").casefold() in _OPERATING_SCHEMA_TYPES:
                     add("entity_type", kind, _jsonld_passage(jsonld_soup, "@type", kind), "json_ld")
+
+    if is_feature_enabled("EXTRACT_L2_STRUCTURED"):
+        for field, value, passage in extract_microdata(visible):
+            add(field, value, passage, "microdata")
 
     meta = visible.find("meta", attrs={"property": "og:site_name"})
     if meta:

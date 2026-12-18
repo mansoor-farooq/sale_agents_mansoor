@@ -23,3 +23,42 @@ def test_s7_malformed_jsonld_never_crashes(monkeypatch):
     html = '<html><head><script type="application/ld+json">{bad json</script></head><body><p>Hi</p></body></html>'
     page = parse_html_content("https://example.pk/", html)
     assert page.status_code == 200
+
+
+_MICRODATA = (
+    '<html><body><div itemscope itemtype="https://schema.org/LocalBusiness">'
+    '<span itemprop="name">Acme Foods</span>'
+    '<a itemprop="telephone" href="tel:+92-42-111-222-333">+92-42-111-222-333</a>'
+    '<span itemprop="email">sales@acme.pk</span>'
+    '<div itemprop="address"><span itemprop="streetAddress">12 Mall Road</span></div>'
+    '</div><div itemscope itemtype="https://schema.org/Person"><span itemprop="telephone">0300-1234567</span></div>'
+    "</body></html>"
+)
+
+
+def test_s7_flags_off_keep_old_behavior(monkeypatch):
+    monkeypatch.setattr(config.settings, "EXTRACT_L1_FINGERPRINT", False)
+    monkeypatch.setattr(config.settings, "EXTRACT_L2_STRUCTURED", False)
+    page = parse_html_content("https://acme.pk/", _MICRODATA)
+    assert page.platform == ""
+    assert not [c for c in page.claims if c["method"] == "microdata"]
+
+
+def test_s7_l1_sets_platform_only_when_flag_on(monkeypatch):
+    html = '<html><body><link href="https://cdn.shopify.com/a.css"></body></html>'
+    monkeypatch.setattr(config.settings, "EXTRACT_L1_FINGERPRINT", True)
+    assert parse_html_content("https://x.pk/", html).platform == "SHOPIFY"
+    assert parse_html_content("https://x.pk/", "<html><body>hi</body></html>").platform == "PLAIN_HTML"
+    assert parse_html_content("https://x.pk/", "").platform == "UNKNOWN"
+
+
+def test_s7_l2_microdata_claims_are_verbatim_and_org_scoped(monkeypatch):
+    monkeypatch.setattr(config.settings, "EXTRACT_L2_STRUCTURED", True)
+    page = parse_html_content("https://acme.pk/", _MICRODATA)
+    micro = {(c["field"], c["value"]): c for c in page.claims if c["method"] == "microdata"}
+    assert ("phone", "+92-42-111-222-333") in micro
+    assert ("email", "sales@acme.pk") in micro
+    assert ("address", "12 Mall Road") in micro
+    assert ("phone", "0300-1234567") not in micro  # Person scope is not company data
+    for claim in micro.values():
+        assert claim["passage"] in _MICRODATA
