@@ -458,8 +458,15 @@ export class LeadsService {
       observedAt: claim.observedAt ?? claim.retrievedAt,
       conflict: false,
     });
-    const byField = (field: string) =>
-      companyClaims.filter((c) => c.field === `company.${field}` || c.field === field).map(toContactItem);
+    // One entry per (value, source page): refreshes re-observe the same fact, so keep the latest.
+    const byField = (field: string) => {
+      const latest = new Map<string, (typeof companyClaims)[number]>();
+      for (const c of companyClaims) {
+        if (c.field !== `company.${field}` && c.field !== field) continue;
+        latest.set(`${c.value}\u0000${c.sourceUrl}`, c);
+      }
+      return [...latest.values()].map(toContactItem);
+    };
     const publicContacts = {
       emails: byField('email'),
       phones: byField('phone'),

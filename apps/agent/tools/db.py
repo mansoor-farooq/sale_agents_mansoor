@@ -398,8 +398,9 @@ class DatabaseClient:
                             'INSERT INTO "Claim" ("id", "orgId", "companyId", "subjectId", "subjectType", "field", "value", '
                             '"sourceDocumentId", "excerpt", "basis", "sourceUrl", "sourceContentHash", "retrievedAt", "observedAt", '
                             '"validUntil", "status", "verificationMethod", "reason", "createdAt") '
-                            'VALUES (%s, %s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, %s, %s, NULL, NOW()) '
-                            'ON CONFLICT ("id") DO NOTHING',
+                            'SELECT %s, %s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, %s, %s, %s, NOW() '
+                            'WHERE NOT EXISTS (SELECT 1 FROM "Claim" x WHERE x."orgId" = %s::uuid AND x."companyId" = %s::uuid '
+                            'AND x."subjectType" = \'COMPANY\' AND x."field" = %s AND x."value" = %s AND x."sourceUrl" = %s)',
                             (
                                 str(uuid4()),
                                 org_id,
@@ -417,6 +418,12 @@ class DatabaseClient:
                                 claim.get("observed_at") or claim.get("fetched_at"),
                                 "VERIFIED",
                                 claim.get("method") or "website",
+                                "Observed verbatim on the company's public website page",
+                                org_id,
+                                company_id,
+                                f"company.{c_field}" if not c_field.startswith("company.") else c_field,
+                                c_val[:300],
+                                c_url,
                             ),
                         )
                         cur.execute("RELEASE SAVEPOINT company_claim_sp")

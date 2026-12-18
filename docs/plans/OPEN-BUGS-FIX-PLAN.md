@@ -39,3 +39,10 @@ Leave `L1/L2/L4/L6` OFF until these three are stable.
 ## Decisions needed from you
 - Audit trail: SUPER_ADMIN ko dikhana hai ya sirf PLATFORM_ADMIN? (memory me "single user, no roles" likha hai.)
 - Same company, 2 campaigns: do rows rakhni hain (campaign label ke saath) ya ek company = ek lead?
+
+## Rollout log
+
+### 2026-12-18 — EXTRACT_L5_PATTERNS ON (dev only, via env var on start-all; not persisted)
+- Offline bench OFF -> ON: whatsapp tp 0 -> 7 (recall 0 -> 0.875, fp 0); email/phone/person unchanged. Address precision 0.18 -> 0.12 (fp 9 -> 15): JSON-LD `streetAddress` adds a street-only claim next to the full address. Fix added: `_drop_prefix_fragments` keeps street-only fragments from shadowing `company.full_address` (claims still keep the JSON-LD evidence). Bench exit code stays 1 (known open provenance gate, 9 ungrounded in both modes).
+- Live Cherish refresh (free-only, paidApiCalls 0): mainEmail, both phones, whatsappNumber `+923716502018`, hasWhatsappBusiness true, fullAddress, city Lahore, province Punjab all saved.
+- Open after L5: `publicContacts` returns emails/whatsapps/addresses empty while phones repeat 8x (claims are re-added on every refresh, not deduped); `crawlNotReadCount` still 3 until L3. Next flag: EXTRACT_L0_DOMAIN_FIX after re-checking AG-PRE-01..03.

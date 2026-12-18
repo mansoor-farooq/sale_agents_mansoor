@@ -169,6 +169,34 @@ describe('LeadsService RBAC & Workflows', () => {
       expect(res.id).toBe('lead-1');
     });
 
+    it('publicContacts keeps one entry per value and source page, split by field', async () => {
+      const claim = (field: string, value: string, sourceUrl: string, retrievedAt: string) => ({
+        orgId, subjectId: 'co-1', subjectType: 'COMPANY', field, value, sourceUrl,
+        excerpt: 'x'.repeat(300), retrievedAt: new Date(retrievedAt), observedAt: null,
+      });
+      prisma.lead.findFirst.mockResolvedValue({
+        id: 'lead-1', orgId, assignedToId: repUser.id,
+        company: { claims: [
+          claim('company.phone', '+92-300', 'https://a.test/', '2026-12-18T08:00:00Z'),
+          claim('company.phone', '+92-300', 'https://a.test/', '2026-12-18T09:00:00Z'),
+          claim('company.phone', '+92-300', 'https://a.test/contact', '2026-12-18T09:00:00Z'),
+          claim('company.email', 'info@a.test', 'https://a.test/', '2026-12-18T09:00:00Z'),
+          claim('company.whatsapp', '+92-301', 'https://a.test/', '2026-12-18T09:00:00Z'),
+          claim('company.address', '1 Main Road', 'https://a.test/', '2026-12-18T09:00:00Z'),
+        ] },
+        decisionMakers: [],
+      });
+
+      const { publicContacts } = await service.findOne(repUser, 'lead-1');
+
+      expect(publicContacts.phones).toHaveLength(2);
+      expect(publicContacts.phones[0].observedAt).toEqual(new Date('2026-12-18T09:00:00Z'));
+      expect(publicContacts.emails.map((e) => e.value)).toEqual(['info@a.test']);
+      expect(publicContacts.whatsapps.map((e) => e.value)).toEqual(['+92-301']);
+      expect(publicContacts.addresses.map((e) => e.value)).toEqual(['1 Main Road']);
+      expect(publicContacts.emails[0].excerpt).toHaveLength(200);
+    });
+
     it('returns source excerpts for each person field on the lead', async () => {
       prisma.lead.findFirst.mockResolvedValue({
         id: 'lead-1', orgId, assignedToId: repUser.id,

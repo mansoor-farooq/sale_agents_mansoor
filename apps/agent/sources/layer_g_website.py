@@ -261,6 +261,8 @@ class WebsiteAnalyzerSource(BaseSource):
             ]
 
         l5_enabled = is_feature_enabled("EXTRACT_L5_PATTERNS")
+        if l5_enabled:
+            all_addresses = _drop_prefix_fragments(all_addresses)
         if contact_extraction and all_emails and not company.main_email:
             company.main_email = all_emails[0]
         if contact_extraction and all_phones and not company.main_phone:
@@ -418,6 +420,27 @@ class WebsiteAnalyzerSource(BaseSource):
             payload["signals"] = [s.model_dump(mode="json") for s in signals]
             self.cache.set("website_analysis", cache_key, payload)
         return company, signals
+
+
+def _drop_prefix_fragments(addresses: list[str]) -> list[str]:
+    """Remove street-only fragments (e.g. JSON-LD streetAddress) that are just the start of
+    a fuller address seen on the same site, so the full address is never shadowed.
+
+    Order of the remaining addresses is preserved; nothing is invented or merged.
+    """
+    unique = list(dict.fromkeys(addresses))
+    kept: list[str] = []
+    for addr in unique:
+        key = addr.strip().casefold().rstrip(",. ")
+        is_fragment = any(
+            other is not addr
+            and len(other) > len(addr)
+            and other.strip().casefold().startswith(key + ",")
+            for other in unique
+        )
+        if not is_fragment:
+            kept.append(addr)
+    return kept
 
 
 def _provenance_text(claims: list[dict[str, str]], crawl: CrawlResult) -> str:
