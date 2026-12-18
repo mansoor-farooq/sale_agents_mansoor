@@ -158,6 +158,8 @@ class DiscoveryAgent(BaseAgent):
             "verified_only": verified_only,
             "job_signals_enabled": include_job_signals,
             "answered_sources": answered_sources,
+            "layer_report": list(query_params.get("_layer_report") or []),
+            "duplicates_folded": int(query_params.get("_layer_duplicates_folded") or 0),
             "source_errors": source_errors,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }

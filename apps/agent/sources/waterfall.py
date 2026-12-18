@@ -20,6 +20,7 @@ from sources.layer_g_website import WebsiteAnalyzerSource
 from sources.layer_h_jobs import JobSignalsSource
 from sources.layer_i_b2b import B2BProviderSource
 from sources.layer_j_osm import OSMOverpassSource
+from tools.layer_merge import merge_layers
 from sources.layer_k_places import GooglePlacesSource
 from sources.layer_l_wikidata import WikidataCandidateSource
 from sources.verdict_source import VerdictSource
@@ -142,19 +143,36 @@ class SourceWaterfall:
             verified_free_public_codes.intersection(seen_source_codes)
         )
 
+        layer_report: list[dict[str, Any]] = query_params.setdefault("_layer_report", [])
+
+        def _report(source_code: str, status: str, count: int = 0, reason: str | None = None, ms: int = 0) -> None:
+            layer_report.append({
+                "order": len(layer_report) + 1,
+                "source": source_code,
+                "status": status,
+                "count": count,
+                "reason": reason,
+                "duration_ms": ms,
+            })
+
         for source in sources:
             if len(discovered) >= limit:
                 if not run_all_verified_free_public_sources:
-                    break
+                    _report(source.code, "SKIPPED", reason="limit_reached")
+                    continue
                 if source.code not in verified_free_public_codes:
+                    _report(source.code, "SKIPPED", reason="limit_reached")
                     continue
             if not is_pakistan and source.code in pakistan_only_discovery:
                 logger.info("waterfall_source_skipped", source=source.code, reason="country_not_supported")
+                _report(source.code, "SKIPPED", reason="country_not_supported")
                 continue
             if source.code in guard.paused_codes:
+                _report(source.code, "SKIPPED", reason="paused_by_source_guard")
                 continue
             skip_reason = source_skip_reason(registry, source.code)
             if skip_reason:
+                _report(source.code, "SKIPPED", reason=skip_reason)
                 logger.info("waterfall_source_skipped", source=source.code, reason=skip_reason)
                 if skip_reason == "registry_unavailable":
                     source_errors.append({
@@ -168,6 +186,10 @@ class SourceWaterfall:
             try:
                 batch = await source.discover(query_params)
                 discovered.extend(batch)
+                # Fold duplicates now so the limit counts unique companies.
+                discovered, batch_folded = merge_layers(discovered)
+                query_params["_layer_duplicates_folded"] = int(query_params.get("_layer_duplicates_folded") or 0) + batch_folded
+                _report(source.code, "OK" if batch else "EMPTY", len(batch), ms=int((time.monotonic() - started) * 1000))
                 await guard.report_event(
                     source.code,
                     "SYNC_SUCCESS",
@@ -186,6 +208,7 @@ class SourceWaterfall:
                     "status": status,
                     "error": sanitize_incident_text(str(exc)),
                 })
+                _report(source.code, "ERROR", reason=f"HTTP {status}", ms=int((time.monotonic() - started) * 1000))
                 logger.warning("waterfall_discovery_http_error", source=source.code, status=status)
             except Exception as exc:
                 record_call(source.code, "discovery", status_from_exception(exc))
@@ -196,7 +219,13 @@ class SourceWaterfall:
                     "error": sanitize_incident_text(str(exc)),
                 })
                 source.record_source_failure()
+                _report(source.code, "ERROR", reason=type(exc).__name__, ms=int((time.monotonic() - started) * 1000))
                 logger.warning("waterfall_discovery_layer_failed", source=source.code, error=str(exc))
+
+        # Fold same-company records from different layers before the limit is
+        # applied, so duplicates never waste slots. Earlier layers win.
+        discovered, folded = merge_layers(discovered)
+        query_params["_layer_duplicates_folded"] = int(query_params.get("_layer_duplicates_folded") or 0) + folded
 
         if not run_all_verified_free_public_sources:
             return discovered[:limit]
